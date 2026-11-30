@@ -599,6 +599,7 @@ void creative_ae9_dead_notify(struct creative_chip *chip);
 void creative_ae9_dma_dump(struct creative_chip *chip, const char *why);
 void creative_ae9_dma_quiesce(struct creative_chip *chip);
 unsigned int creative_ae9_dma_stop_all(struct creative_chip *chip);
+unsigned int creative_ae9_sd_stop_running(struct creative_chip *chip, const char *why);
 void creative_ae9_dead_work(struct work_struct *w);
 void creative_ae9_health_notify(struct creative_chip *chip);
 void creative_ae9_r51_reset(struct creative_chip *chip);

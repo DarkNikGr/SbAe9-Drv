@@ -132,8 +132,9 @@ work on the AE-9, with fewer controls. Earlier pairings are in the
   packages on Ubuntu 24.04 to 26.10, Debian 13, openSUSE and AlmaLinux 10
   (kernels 6.8 to 7.3). No `iommu=pt` needed.
 - **Sound Blaster AE-7** (experimental, opt-in): PCI `1102:0010`, subsystem
-  `0x0081`. Tested on one card (ASMedia bridge) on Linux Mint 22 with a
-  XanMod 7.3 kernel. See [docs/AE7.md](docs/AE7.md).
+  `0x0081`. Tested on two cards: one with the ASMedia bridge (Linux Mint 22,
+  XanMod 7.3 kernel) and one with the Tsi381 bridge (Fedora 45, kernel 7.4;
+  headphones, DSP mode and Direct Mode so far). See [docs/AE7.md](docs/AE7.md).
 
 To see which bridge your card has:
 
@@ -312,6 +313,16 @@ This driver stands on other people's work:
   played.
 - **arkhodakov**: the head unit's start-up race (PR #3) and the source
   install's early load.
+- **[mstreurman](https://github.com/mstreurman)**: testing and reports on a
+  Tsi381-bridge AE-7, and a headphone profile measured with an ear cup
+  against a microphone.
+- **HandsomeHans**: help decoding the boot tables, and the report behind the
+  source install's command-line tools.
+- **[craciunoiuc](https://github.com/craciunoiuc)**
+  ([sound-blaster-ae7-linux](https://github.com/craciunoiuc/sound-blaster-ae7-linux)):
+  the shutdown interrupt storm, found and diagnosed on his AE-7 with the fix
+  this driver's is built on, the source install's firmware extractors, and
+  the softdep that switches the hand-over's fallback off.
 
 Everything Windows-side (timings, verb order, the head unit protocol) comes
 from our own VFIO captures of Creative's Windows driver; none of its code is

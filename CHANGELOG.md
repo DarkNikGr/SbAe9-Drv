@@ -3,7 +3,26 @@
 Driver for the Creative Sound Blaster AE-9 (out of tree). Pre-releases,
 tested on two cards (IDT bridge `10e3:8111`; ASMedia bridge `1b21:1080` since 0.9.8).
 Since 0.13.0 also the Sound Blaster AE-7, experimental and opt-in (tested on
-one card).
+two cards: ASMedia and Tsi381 bridge).
+
+## 0.13.1 (unreleased)
+
+- **No more interrupt storm at reboot and power-off** ("irq N: nobody
+  cared", then "Disabling IRQ #N"; AE-7 and AE-9). The driver told its
+  interrupt handler to stand down before it switched the card's interrupts
+  off. They now go off first, also before a suspend and between two resume
+  attempts. Found, diagnosed and first fixed by
+  [craciunoiuc](https://github.com/craciunoiuc) on his AE-7.
+- **A reboot stops every stream that still runs** (optical out, optical in,
+  What U Hear, the rear RCA input), not only the main playback and the mic.
+- **Source installs: `ae9-get-firmware` finds its extractors**
+  (`dkms-install.sh` installs them; by craciunoiuc).
+- **`ae9-ae7-enable` warns when a `softdep snd_hda_intel` line switches the
+  hand-over's fallback off**, when it turns the AE-7 on or parks it;
+  `--status` shows it, for an AE-9 too. Reported by craciunoiuc.
+- **`ae9-ae7-enable --status` lists what other AE-7 fixes left behind**, and
+  [docs/AE7.md](docs/AE7.md#coming-from-another-ae-7-fix) says what to do
+  with it.
 
 ## 0.13.0 (2026-11-25)
 AE-7 experimental: the Sound Blaster AE-7 runs on this driver, opt-in. 🧪

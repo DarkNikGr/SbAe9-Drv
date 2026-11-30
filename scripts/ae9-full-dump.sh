@@ -13,6 +13,11 @@
 #       system.txt: versions and install, kernel-log.txt: the driver's lines
 #       from this boot) and ae9-report-<time>.tar.gz of it, to attach to an
 #       issue
+#   ALLOW_PLAYING_CHIPIO=0 ae9-full-dump -> skips the ChipIO sections while
+#       a stream runs (they're read while playing by default)
+#   ae9-full-dump --card AE7   -> that card (an ALSA id or number) when the
+#       driver runs two; the default is the one its debugfs reads
+# The options combine (--report --card AE7).
 # From a development checkout (scripts/ae9-full-dump.sh with a .tmp folder
 # next to it) the default is .tmp/logs instead. ~ is the home of the user who
 # ran sudo, and the folder and file belong to that user.
@@ -26,13 +31,21 @@
 # Needs the driver loaded (debugfs mounted, as on most distributions).
 # Each run also leaves an "ae9-full-dump: saved <file>" line in the kernel log.
 set -u
-REPORT=0
-case "${1:-}" in
-"") ;;
---report) REPORT=1 ;;
-*) echo "usage: ae9-full-dump [--report]" >&2; exit 2 ;;
-esac
-[ "$(id -u)" = 0 ] || exec sudo ${AE9_DUMP_DIR:+AE9_DUMP_DIR="$AE9_DUMP_DIR"} "$0" "$@"
+REPORT=0 WANTCARD=""
+usage() { echo "usage: ae9-full-dump [--report] [--card ID]" >&2; exit 2; }
+args=("$@")
+while [ $# -gt 0 ]; do
+	case $1 in
+	--report) REPORT=1 ;;
+	--card) [ $# -ge 2 ] || usage; WANTCARD=$2; shift ;;
+	--card=*) WANTCARD=${1#--card=} ;;
+	*) usage ;;
+	esac
+	shift
+done
+set -- "${args[@]}"
+[ "$(id -u)" = 0 ] || exec sudo ${AE9_DUMP_DIR:+AE9_DUMP_DIR="$AE9_DUMP_DIR"} \
+	${ALLOW_PLAYING_CHIPIO:+ALLOW_PLAYING_CHIPIO="$ALLOW_PLAYING_CHIPIO"} "$0" "$@"
 U=${SUDO_USER:-$USER}
 H=$(getent passwd "$U" | cut -d: -f6)
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -54,16 +67,48 @@ P=/sys/module/snd_hda_codec_creative_ae9/parameters
 
 dbg() { echo "$1" > $CMD; cat $CMD; }
 asuser() { sudo -u "$U" XDG_RUNTIME_DIR=/run/user/$(id -u "$U") "$@"; }
+exec 3>&2	# the terminal, while the dump's own output goes to the file
 sec() { printf '\n===== %s =====\n' "$1"; }
 # the card's sysfs: sound card (cardN, the one our driver registered), its
 # ALSA id (AE9, or AE7 for a Sound Blaster AE-7), its PCI device, and the
 # PCI name PipeWire uses (alsa_output.pci-0000_06_00.0.*)
-SCARD="" ID=AE9
+SCARD="" ID=AE9 CARDS=()
 for c in /sys/class/sound/card[0-9]*; do
 	[ "$(basename "$(readlink -f "$c/device/driver" 2>/dev/null)")" = snd-hda-codec-creative-ae9 ] || continue
-	SCARD=${c##*/}; ID=$(cat "$c/id"); break
+	CARDS+=("${c##*/}")
 done
+# the card the debugfs files (state, cmd) act on: the driver points them at
+# the card it set up last, so with two cards ask it. A codec read (GET
+# vendor ID, no effect) whose log line carries that card's PCI address.
+DBGPCI=""
+pci_of() { basename "$(readlink -f "/sys/class/sound/$1/device")"; }
+# The driver's replies to the debugfs reads land in the kernel log. Read the
+# kernel's own buffer (dmesg; we're root), not the journal: a journald that
+# stopped taking kernel lines (seen 2026-11-25) left those sections empty.
+if [ ${#CARDS[@]} -gt 1 ]; then
+	echo "verb 0x100f0000" > $CMD 2>/dev/null
+	sleep 0.3
+	DBGPCI=$(dmesg 2>/dev/null |
+		grep -oE 'creative-ae9 [0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]: dbg verb 0x100f0000' |
+		tail -1 | cut -d' ' -f2 | sed 's/:$//')
+fi
+for c in "${CARDS[@]}"; do
+	if [ -n "$WANTCARD" ]; then
+		[ "$WANTCARD" = "$(cat /sys/class/sound/$c/id)" ] || [ "$WANTCARD" = "${c#card}" ] || continue
+	elif [ -n "$DBGPCI" ]; then
+		[ "$(pci_of $c)" = "$DBGPCI" ] || continue
+	fi
+	SCARD=$c; ID=$(cat "/sys/class/sound/$c/id"); break
+done
+if [ -n "$WANTCARD" ] && [ -z "$SCARD" ]; then
+	echo "no card \"$WANTCARD\" on this driver; it runs: $(for c in "${CARDS[@]}"; do printf '%s (%s) ' "$(cat /sys/class/sound/$c/id)" "${c#card}"; done)" >&2
+	exit 1
+fi
+[ -z "$SCARD" ] && [ ${#CARDS[@]} -gt 0 ] && { SCARD=${CARDS[0]}; ID=$(cat "/sys/class/sound/$SCARD/id"); }
 [ -n "$SCARD" ] || echo "note: no card registered by the driver; the ALSA sections stay empty" >&2
+# NODBG: the debugfs sections would read the other card; skip them
+NODBG=0
+[ -n "$DBGPCI" ] && [ -n "$SCARD" ] && [ "$(pci_of $SCARD)" != "$DBGPCI" ] && NODBG=1
 case $ID in AE7) BOARD=AE-7 ;; *) BOARD=AE-9 ;; esac
 DEV=$(readlink -f "/sys/class/sound/$SCARD/device" 2>/dev/null)
 ae9pci=$(basename "$DEV" | tr : _)
@@ -71,9 +116,25 @@ ae9pci=$(basename "$DEV" | tr : _)
 {
 echo "# $BOARD full dump $(date -Is), kernel $(uname -r), card $ID ${SCARD:-(not registered)}"
 echo "# driver $(cat /sys/module/snd_hda_codec_creative_ae9/version) $(cat /sys/module/snd_hda_codec_creative_ae9/srcversion)"
+if [ ${#CARDS[@]} -gt 1 ]; then
+	printf '# the driver runs %d cards:' ${#CARDS[@]}
+	for c in "${CARDS[@]}"; do printf ' %s (%s, %s)' "$(cat /sys/class/sound/$c/id)" "$c" "$(pci_of $c)"; done
+	echo "; this dump: $ID (another: --card ID)"
+	if [ -z "$DBGPCI" ]; then echo "# which card the debugfs sections read is unknown (no log line): they may be another card's"
+	elif [ $NODBG = 1 ]; then echo "# the debugfs sections (driver state, registers, ChipIO, codec) are skipped: they read the card at $DBGPCI"
+	else echo "# the debugfs sections read this card ($DBGPCI)"; fi
+fi
+
+# who holds a stream open: "2082 (pipewire)"
+owner() { local p; p=$(sed -n 's/^owner_pid *: *//p' "$1" 2>/dev/null); [ -n "$p" ] && echo "$p ($(cat /proc/$p/comm 2>/dev/null || echo gone))"; }
+# how long ago a stream started: tstamp - trigger_time (both CLOCK_MONOTONIC)
+started() { awk '/^trigger_time:/ {t = $2} /^tstamp/ {n = $3} END {if (t != "" && n != "") printf "%.1f s ago", n - t}' "$1" 2>/dev/null; }
 
 sec "ALSA playback stream"
 for f in hw_params sw_params status; do echo "--- $f"; cat "/proc/asound/$ID/pcm0p/sub0/$f"; done
+st=/proc/asound/$ID/pcm0p/sub0/status
+grep -qE "^state: (RUNNING|DRAINING|PREPARED|PAUSED)" $st 2>/dev/null &&
+	echo "--- held by $(owner $st); started $(started $st) (a start, or a Direct Mode switch restarting it, can add a few to pw-top's ERR below)"
 sec "ALSA capture streams and optical out"
 # every recording device and the optical out (the driver's device numbers),
 # "closed" when nothing has it open
@@ -88,7 +149,7 @@ for d in "${DEVS[@]}"; do
 	f=/proc/asound/$ID/pcm$n/sub0
 	echo "--- hw:$ID,${n%?} ${d#* }"
 	if [ "$(cat $f/status 2>/dev/null)" = closed ] || [ ! -r $f/status ]; then echo closed
-	else cat $f/hw_params $f/status 2>/dev/null; fi
+	else cat $f/hw_params $f/status 2>/dev/null; echo "held by $(owner $f/status)"; fi
 done
 
 sec "ALSA controls"
@@ -100,7 +161,8 @@ sec "Driver parameters"
 for f in $P/*; do printf '%-22s %s\n' "$(basename $f)" "$(cat $f 2>/dev/null)"; done
 
 sec "Driver state (debugfs state: modes, counters, router streams, chip flags)"
-cat /sys/kernel/debug/creative_ae9/state 2>/dev/null || echo "(no state file: driver older than 0.12.6)"
+if [ $NODBG = 1 ]; then echo "skipped: debugfs reads the card at $DBGPCI (dump that one with --card)"
+else cat /sys/kernel/debug/creative_ae9/state 2>/dev/null || echo "(no state file: driver older than 0.12.6)"; fi
 
 sec "PipeWire"
 asuser pactl list sinks short
@@ -129,8 +191,20 @@ udevadm info "/sys/class/sound/$SCARD" 2>/dev/null | grep -E "ACP_|PULSE_" | sed
 asuser LC_ALL=C pactl list cards 2>/dev/null |
 	awk -v t="alsa_card.pci-$ae9pci" '/^Card #/ {p = 0} $1 == "Name:" {p = ($2 == t)} p && /Active Profile:/ {sub(/^\t/, ""); print}'
 echo "--- PipeWire / WirePlumber config files (names only)"
-find "$H/.config/pipewire" "$H/.config/wireplumber" /etc/pipewire /etc/wireplumber -type f 2>/dev/null |
-	sed "s|^$H|~|"
+CONFS=$(find "$H/.config/pipewire" "$H/.config/wireplumber" /etc/pipewire /etc/wireplumber -type f 2>/dev/null)
+echo "$CONFS" | sed "s|^$H|~|"
+# the lines in them that change how the card is driven: suspend (off keeps
+# the card's stream running with nothing playing), ALSA buffer settings,
+# rates and quantum, and what a filter (an EQ) plays into. Only the active
+# files (.conf, .lua); no comments.
+echo "--- the settings in them that touch the card (file:line)"
+echo "$CONFS" | grep -E '\.(conf|lua)$' | while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	rel=$f; [ "${f#"$H"/}" != "$f" ] && rel="~/${f#"$H"/}"
+	grep -nE 'suspend|api\.alsa\.|audio\.(rate|format|channels|position|allowed-rates)|clock\.|quantum|target\.object|node\.target|period|headroom|priority\.(driver|session)|filter-graph|filter\.' "$f" 2>/dev/null |
+		grep -vE '^[0-9]+: *(#|--|//)' | head -40 |
+		awk -v p="$rel" '{gsub(/[[:space:]]+/, " "); print p ":" $0}'
+done
 
 sec "System and PCI (read only; the card isn't touched)"
 echo "up $(cut -d. -f1 /proc/uptime) s, load $(cut -d' ' -f1-3 /proc/loadavg), suspends since boot $(cat /sys/power/suspend_stats/success 2>/dev/null)"
@@ -171,13 +245,21 @@ else
 	echo "--- AER: off for this card (no AER service on root port $root: no AER capability there, the firmware kept AER, or pci=noaer): the AER counts above can't move; UESta/CESta (lspci) still show error bits"
 fi
 
-sec "HDA controller and playback stream SD4 (BAR0; the AE-9's stream layout)"
+if [ $NODBG = 1 ]; then
+sec "Registers, ChipIO and codec state skipped"
+echo "skipped: the driver's debugfs reads the card at $DBGPCI, not this one (dump that one with --card)"
+else
+sec "HDA controller and playback stream SD4 (BAR0)"
 for o in 0x08 0x0c 0x0e 0x20 0x24 0x40 0x4c 0x58 0x5c 0x100 0x104 0x108 0x10c 0x110 0x118 0x11c; do
 	printf '%-6s %s\n' "$o" "$(dbg "r0 $o" | grep -o '= 0x[0-9a-f]*')"
 done
 echo "--- SD4 position x3 (should change while playing)"
 for i in 1 2 3; do dbg "r0 0x104" | grep -o '0x[0-9a-f]*$'; sleep 0.2; done | tr '\n' ' '; echo
-echo "--- capture streams: SD0 (hw:AE9,0 head unit mic: XLR/TRS + 3.5 mm mic jack), SD1 (hw:AE9,1 optical in), SD2 (hw:AE9,2 What U Hear), SD3 (hw:AE9,3 head unit rear RCA in) (the AE-9's)"
+if [ "$ID" = AE7 ]; then
+	echo "--- capture streams: SD0 (hw:AE7,0 card Line-in / Mic-in jack), SD2 (hw:AE7,2 What U Hear); SD1 and SD3 have no AE-7 device"
+else
+	echo "--- capture streams: SD0 (hw:AE9,0 head unit mic: XLR/TRS + 3.5 mm mic jack), SD1 (hw:AE9,1 optical in), SD2 (hw:AE9,2 What U Hear), SD3 (hw:AE9,3 head unit rear RCA in)"
+fi
 for o in 0x80 0x84 0x88 0x90 0xa0 0xa4 0xb0 0xc0 0xc4 0xd0 0xe0 0xe4 0xe8 0xf0; do printf '%-6s %s\n' "$o" "$(dbg "r0 $o" | grep -o '= 0x[0-9a-f]*')"; done
 if [ "$ID" != AE7 ]; then	# the AE-7 has no optical out on this driver
 echo "--- optical out stream SD6 (hw:AE9,4)"
@@ -189,19 +271,38 @@ for o in 0x4 0x1c 0x20c 0x304 0x320 0xc0c 0xc14; do printf '%-6s %s\n' "$o" "$(d
 
 # ChipIO reads go through codec 1 one verb at a time; hundreds of them
 # (the router scan) while audio plays killed codec 1 on 2026-11-07 22:30
-# (CORB timeouts, IOMMU faults, PSU cycle needed). Skip them while any AE-9
-# stream runs (DRAINING too: its DMA still runs); ALLOW_PLAYING_CHIPIO=1
-# forces them.
-# Not consistent with the debugfs state above, which reads always (~300
-# ChipIO and ~80 router XRAM reads, through the driver's locks): the
-# 2026-11-07 death predates the RIRB fix (0.12.10) that turned out to be
-# behind the reads' "wear", and since then about 20 dumps read the state
-# while audio played without a problem. Kept until a card test shows the
-# scan below is safe while playing too.
-playing=$(grep -lsE "^state: (RUNNING|DRAINING)" /proc/asound/"$ID"/pcm*/sub*/status 2>/dev/null | tr '\n' ' ')
+# (CORB timeouts, IOMMU faults, PSU cycle needed). That predates the RIRB
+# fix (0.12.10) behind the reads' "wear". Card test 2026-11-25 (0.13.0, the
+# AE-9, Tsi381): 9 dumps with the full scan while playing, DSP mode 48 kHz
+# with SBX off and on, Direct Mode 192 kHz, 3 back to back: 0 unsteady
+# reads, 0 verb timeouts, 0 DSP fails, 0 DAC NACKs, no IOMMU faults, nothing
+# heard. The same test on an AE-7 (2026-11-26, 0.13.0, Kyr's Tsi381 card:
+# 8 dumps, DSP mode 48 kHz SBX off and on, Direct Mode 192 kHz, 3 back to
+# back): 0 verb timeouts, 0 DSP fails, no DAC NACKs after bring-up, router
+# tables alike, audio fine throughout. So both read them while playing;
+# ALLOW_PLAYING_CHIPIO=0 skips them while a stream runs (DRAINING too: its
+# DMA still runs).
+ALLOW_PLAYING_CHIPIO=${ALLOW_PLAYING_CHIPIO:-1}
+running() { grep -lsE "^state: (RUNNING|DRAINING)" /proc/asound/"$ID"/pcm*/sub*/status 2>/dev/null | tr '\n' ' '; }
+holders() { local f; for f in $1; do owner $f; done | sort -u | tr '\n' ' '; }
+# /proc/asound/AE9/pcm0p/sub0/status -> pcm0p
+short() { for f in $1; do f=${f%/sub*}; printf '%s ' "${f##*/}"; done; }
+playing=$(running)
+holder=$(holders "$playing")
 if [ -n "$playing" ] && [ "${ALLOW_PLAYING_CHIPIO:-0}" != 1 ]; then
 sec "ChipIO sections skipped"
-echo "skipped: $BOARD stream(s) running ($playing). Stop playback and dump again for them."
+echo "skipped (ALLOW_PLAYING_CHIPIO=0): $BOARD stream(s) running ($(short "$playing" | sed 's/ $//')), held by ${holder:-?}"
+if echo "$holder" | grep -qE '\((pipewire|wireplumber)[^)]*\)'; then
+	# a "no suspend" setting: session.suspend-timeout-seconds = 0 (or
+	# "...": 0 in Lua), or a rule turning node suspend off
+	nosusp=$(echo "$CONFS" | grep -E '\.(conf|lua)$' | while IFS= read -r f; do
+		grep -qE 'suspend-timeout-seconds"?[]]?[[:space:]]*[=:][[:space:]]*0([^0-9.]|$)|suspend-node"?[[:space:]]*[=:][[:space:]]*false' "$f" 2>/dev/null &&
+			{ [ "${f#"$H"/}" != "$f" ] && printf '~/%s ' "${f#"$H"/}" || printf '%s ' "$f"; }
+	done)
+	echo "Nothing playing? PipeWire keeps the card's stream running anyway when its suspend is turned off${nosusp:+ (here: $nosusp)}, or while a filter such as an EQ is linked to the card (\"links into\" above)."
+else
+	echo "Stop that program's playback and dump again for them."
+fi
 else
 sec "ChipIO: I2S clocks, stream setup, SRC, router apply"
 for a in 0x189000 0x189004 0x189008 0x189024 0x189028 0x18b008 0x18a020 0x18a024 0x18a028 0x19042c; do
@@ -233,6 +334,9 @@ echo "--- BAR2 0x800 block (codec 2): 0x86c bit 0 enable, 0x89c bit 0 ack, 0x800
 for o in 0x800 0x804 0x86c 0x89c; do printf '%-6s %s\n' "$o" "$(dbg "r2 $o" | grep -o '= 0x[0-9a-f]*')"; done
 
 sec "ChipIO: DSP (DBGCNTL x4, fw flags, overlay check, DMA)"
+# DBGCNTL moves between reads on a running DSP: 0x470000, 0x490000,
+# 0x4d0000, and also 0xbd..0000 or 0x8e..0000, are all seen on healthy
+# cards; 0x0 every time is not.
 for a in 0x100e30 0x100e30 0x100e30 0x100e30 0x801c 0x40004 0x3f3b4 0x110f00 0x110f04 0x110f08 0x110ff0 0x110ff8; do
 	printf '%-9s %s\n' "$a" "$(dbg "chipior $a" | grep -o '=0x[0-9a-f]*')"
 done
@@ -260,7 +364,6 @@ done
 fi
 
 sec "Codec converter state (GET verbs; replies in the log section below)"
-SINCE=$(date '+%Y-%m-%d %H:%M:%S')
 # codec 1: DACs 0x02-0x04, 0x05, mic ADC 0x07, What U Hear ADC 0x0a;
 # codec 2: optical out 0x05, head unit rear RCA in ADC 0x08, optical in 0x09
 CNODES="1:0x02 1:0x03 1:0x04 1:0x05 1:0x07 1:0x0a 2:0x05 2:0x08 2:0x09"
@@ -273,16 +376,23 @@ for cn in $CNODES; do
 	done
 done
 sleep 0.5
-journalctl -k --since "$SINCE" --no-pager | grep -o 'dbg verb.*' | awk '{
+# our replies are the last dbg verb lines (one per verb sent)
+nv=$(( $(echo $CNODES | wc -w) * 4 ))
+dmesg 2>/dev/null | grep -o 'dbg verb.*' | tail -$nv | awk '{
 	v=strtonum($3); cad=rshift(v,28); n=and(rshift(v,20),0xff); c=and(rshift(v,8),0xfff)
 	if (and(rshift(v,16),0xf)==0xa) c=0xa00
 	printf "codec %d node 0x%02x verb 0x%03x -> %s %s\n", cad, n, c, $5, $6 }'
 
+fi	# NODBG
+
 sec "Driver log (last 60 lines, no head-unit chatter or debugfs reads)"
-# local time to the millisecond, then the message without the device prefix
-journalctl -k -b -o short-iso-precise --no-hostname --no-pager | grep -E "creative.ae9" |
+# local time to the millisecond, then the message without the device prefix;
+# from the kernel's buffer (the journal can miss lines), the journal if
+# dmesg can't give times
+{ dmesg --time-format iso 2>/dev/null ||
+  journalctl -k -b -o short-iso-precise --no-hostname --no-pager; } | grep -E "creative.ae9" |
 	grep -vE "hu_debug|head unit: volume|dbg (verb|dacr)" | tail -60 |
-	sed -E 's/^([0-9T:-]+\.[0-9]{3})[0-9]*[+-][0-9:]+ kernel: /\1 /
+	sed -E 's/^([0-9T:-]+)[.,]([0-9]{3})[0-9]*[+-][0-9:]+ (kernel: )?/\1.\2 /
 		s/^([^ ]+ )snd-hda-codec-creative-ae9 [0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]: /\1/'
 } > "$OUT" 2>&1
 chown "$U": "$OUT"
@@ -319,8 +429,19 @@ lspci -nnk -d 1102: 2>/dev/null
 } > "$RDIR/system.txt" 2>&1
 # this boot's driver lines and IOMMU faults (no host name)
 {
-journalctl -k -b -o short-monotonic --no-hostname --no-pager 2>/dev/null |
-	grep -iE "creative.ae9|ae9-full-dump|AMD-Vi|DMAR|IO_PAGE_FAULT" | grep -vE "dbg verb|hu_debug"
+KPAT="creative.ae9|ae9-full-dump|AMD-Vi|DMAR|IO_PAGE_FAULT"
+jl=$(journalctl -k -b -o short-monotonic --no-hostname --no-pager 2>/dev/null |
+	grep -iE "$KPAT" | grep -vE "dbg verb|hu_debug")
+[ -n "$jl" ] && echo "$jl"
+# lines the journal doesn't have (a journald that stopped taking kernel
+# lines, or none at all): the kernel's buffer after the journal's last one
+last=$(echo "$jl" | grep -o '^\[ *[0-9.]*\]' | tail -1 | tr -d '[] ')
+newer=$(dmesg 2>/dev/null | awk -v t="${last:-0}" '{s = $0; sub(/^\[ */, "", s); split(s, a, "]"); if (a[1] + 0 > t + 0) print}' |
+	grep -iE "$KPAT" | grep -vE "dbg verb|hu_debug")
+if [ -n "$newer" ]; then
+	echo "--- newer than the journal's last line (dmesg, the kernel's own buffer: not written to the journal yet, or a journald that stopped taking kernel lines)"
+	echo "$newer"
+fi
 # how the last boot left the card (a dark card after a warm reboot)
 echo "--- previous boot: the driver's last 40 lines"
 journalctl -k -b -1 -o short-monotonic --no-hostname --no-pager 2>/dev/null |

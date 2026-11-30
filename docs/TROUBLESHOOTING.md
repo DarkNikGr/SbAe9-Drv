@@ -136,6 +136,19 @@ reported so far. To boot:
    source parks it too
    ([AE7.md](AE7.md#the-asmedia-bridge-and-the-kernels-driver)).
 
+**`irq N: nobody cared` at reboot or power-off** (any card, 0.13.0 and
+older; `creative_ae9_irq_handler` under `handlers:`, then
+`Disabling IRQ #N`). A kernel warning, not a panic: the driver stopped
+answering the card's interrupts before switching them off. Fixed in 0.13.1.
+After an update, the first reboot can still show it (the old module is the
+one shutting down).
+
+**`snd_hda_intel` sometimes takes the card at boot, with a
+`softdep snd_hda_intel` line in `/etc/modprobe.d/`.** That line switches off
+this driver's modprobe fallback (AE-9 and AE-7). `ae9-ae7-enable --status`
+shows it, on an AE-9 too; what to do is in
+[AE7.md](AE7.md#known-limits).
+
 **The volume jumps for a few seconds at login** (any card): the login
 screen (LightDM, GDM, ...) runs its own PipeWire and WirePlumber, which set
 the card's hardware volume ("Master") to their own level; when your desktop
@@ -182,8 +195,11 @@ files to read in `~/ae9-dumps/ae9-report-<time>/` and one
 `ae9-report-<time>.tar.gz` of them to attach. Both work on an AE-7 too
 (0.13.0+).
 
-- Stop all audio first: while something plays it skips the chip readings,
-  which can freeze the audio during playback.
+- It reads everything while audio plays too (AE-9 and AE-7), so take it
+  while the problem is audible if you can.
+- Two cards on the driver (an AE-9 and an AE-7): `--card AE7` (or `AE9`)
+  picks one; without it, the dump takes the card the driver's debugfs
+  reads.
 - Take one while the problem is happening (and one when it's fine, if you
   can) and attach them to your
   [issue](https://github.com/3xHelix/SbAe9-Drv/issues).

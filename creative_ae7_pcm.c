@@ -254,7 +254,7 @@ static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (CREATIVE_PCM_STREAM_TAG & 0xf) << 20;
-	writel(ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, buf_size);
 	creative_hda_writew(chip, base + AZX_REG_SD_LVI, runtime->periods - 1);

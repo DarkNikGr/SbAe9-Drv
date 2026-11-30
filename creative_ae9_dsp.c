@@ -21,6 +21,7 @@
 #include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
+#include <linux/iopoll.h>
 #include <linux/jiffies.h>
 #include <linux/ktime.h>
 #include <linux/slab.h>
@@ -305,7 +306,6 @@ static int chipio_send(struct creative_chip *chip, unsigned int reg,
 	return -EIO;
 }
 
-static unsigned int curr_chip_addx;
 
 /*
  * Many paths move the hardware ChipIO address behind this cache (raw verb
@@ -324,7 +324,6 @@ static int chipio_write_address(struct creative_chip *chip,
 		res = chipio_send(chip, VENDOR_CHIPIO_ADDRESS_HIGH,
 				  chip_addx >> 16);
 
-	curr_chip_addx = (res < 0) ? ~0U : chip_addx;
 	return res;
 }
 
@@ -336,7 +335,6 @@ static int chipio_write_data(struct creative_chip *chip, unsigned int data)
 	if (res != -EIO)
 		res = chipio_send(chip, VENDOR_CHIPIO_DATA_HIGH, data >> 16);
 
-	curr_chip_addx = (res != -EIO) ? (curr_chip_addx + 4) : ~0U;
 	return res;
 }
 
@@ -351,7 +349,6 @@ static int chipio_read_data(struct creative_chip *chip, unsigned int *data)
 		*data = dsp_read(chip, WIDGET_CHIP_CTRL,
 				 VENDOR_CHIPIO_HIC_READ_DATA, 0);
 
-	curr_chip_addx = (res != -EIO) ? (curr_chip_addx + 4) : ~0U;
 	return res;
 }
 
@@ -813,7 +810,6 @@ static int scp_wait_not_busy(struct creative_chip *chip, unsigned int verb,
 	}
 }
 
-static unsigned int scp_last_pr, scp_last_st;	/* for the logs */
 
 static int scp_read_word(struct creative_chip *chip, u32 *w)
 {
@@ -821,12 +817,12 @@ static int scp_read_word(struct creative_chip *chip, u32 *w)
 	int ret;
 
 	ret = scp_wait_not_busy(chip, VENDOR_DSPIO_SCP_POST_READ_DATA, 0, &r);
-	scp_last_pr = r;
+	chip->scp_last_pr = r;
 	if (ret)
 		return ret;
 	usleep_range(600, 800);	/* Windows' 0x702 -> 0xF02 was never under 0.6 ms */
 	ret = scp_wait_not_busy(chip, VENDOR_DSPIO_STATUS, 0, &r);
-	scp_last_st = r;
+	chip->scp_last_st = r;
 	if (ret)
 		return ret;
 	if (r == VENDOR_STATUS_DSPIO_SCP_RESPONSE_QUEUE_EMPTY)
@@ -862,7 +858,6 @@ static bool scp_hdr_ok(u32 h)
 	return h != ~0U && (h & BIT(25)) && ((h >> 27) & 0x1f) <= SCP_MAX_DATA_WORDS;
 }
 
-static unsigned int scp_last_cnt;	/* queue words after the last header */
 
 /*
  * Read one reply exactly as Windows does (FUN_00027ce0 / FUN_00027e9c):
@@ -900,11 +895,11 @@ static int scp_read_reply(struct creative_chip *chip, u32 *hdr, u32 *data,
 			if (scp_read_word(chip, &w))
 				break;
 		dev_info_ratelimited(chip->dev, "scp: not a reply header 0x%08x (post-read 0x%x, status 0x%x); %u queued word(s) discarded\n",
-				     *hdr, scp_last_pr, scp_last_st, k);
+				     *hdr, chip->scp_last_pr, chip->scp_last_st, k);
 		return -EBADMSG;
 	}
 	size = (*hdr >> 27) & 0x1f;
-	scp_last_cnt = scp_queue_words(chip);
+	chip->scp_last_cnt = scp_queue_words(chip);
 	for (i = 0; i < size; i++) {
 		ret = scp_read_word(chip, &w);
 		if (ret) {
@@ -1080,7 +1075,7 @@ static int dspio_scp_unlocked(struct creative_chip *chip, int mod_id,
 				if (time_after(jiffies, timeout)) {
 					dev_info_ratelimited(chip->dev,
 						"scp GET mid=0x%02x req=0x%02x: no reply announced (queue looked at %u times; post-read 0x%x, status 0x%x)\n",
-						mod_id, req, peeks, scp_last_pr, scp_last_st);
+						mod_id, req, peeks, chip->scp_last_pr, chip->scp_last_st);
 					return -EIO;
 				}
 				if (creative_ae9_gone(chip, "SCP reply wait"))
@@ -1156,15 +1151,15 @@ have_reply:
 			dev_info_ratelimited(chip->dev,
 				"scp GET mid=0x%02x req=0x%02x: our reply not read (%d, last hdr 0x%08x, %u dropped; post-read 0x%x, status 0x%x)\n",
 				mod_id, req, got, got >= 0 ? scp_reply.hdr : 0, dropped,
-				scp_last_pr, scp_last_st);
+				chip->scp_last_pr, chip->scp_last_st);
 			return -EIO;
 		}
 		/* words still queued after our reply = replies nobody read:
 		 * read them out to "queue empty", as Windows' work item does,
 		 * so nothing old is left for the next GET */
-		if (scp_last_cnt > (unsigned int)got && scp_last_cnt <= 32) {
+		if (chip->scp_last_cnt > (unsigned int)got && chip->scp_last_cnt <= 32) {
 			u32 h, junk[SCP_MAX_DATA_WORDS];
-			unsigned int k, left = scp_last_cnt - got;
+			unsigned int k, left = chip->scp_last_cnt - got;
 
 			for (k = 0; k < 8; k++) {
 				int n = scp_read_reply(chip, &h, junk, ARRAY_SIZE(junk));
@@ -1325,7 +1320,7 @@ int creative_dsp_scp_probe(struct creative_chip *chip, unsigned int mid,
 			 i, n == -EAGAIN ? "QUEUE EMPTY" : n < 0 ? "READ FAILED" :
 			 (hdr ^ want) & 0x00ffffff ? "NOT OURS" : "ok",
 			 hdr, data[0], t_ann < 0 ? "NOT (" : "after ", t_ann, tries,
-			 scp_last_pr, scp_last_st);
+			 chip->scp_last_pr, chip->scp_last_st);
 	}
 	mutex_unlock(&chip->scp_mutex);
 	dev_info(chip->dev, "scpprobe 0x%02x/0x%02x src 0x%02x x%u wait %u us: %u ok, %u queue empty, %u not ours, %u read failed, %u unannounced\n",
@@ -1354,7 +1349,7 @@ int creative_dsp_scp_send(struct creative_chip *chip, u32 hdr,
 /* Raw ChipIO verb replays move the hardware address behind our cache. */
 void creative_dsp_chipio_addr_invalidate(void)
 {
-	curr_chip_addx = ~0U;
+	/* Every ChipIO access now writes its address explicitly. */
 }
 
 static int scp_get_u32(struct creative_chip *chip, unsigned int mid,
@@ -1403,18 +1398,18 @@ static void xfer_stream_run(struct creative_chip *chip, unsigned int sdoff,
 {
 	void __iomem *sd = chip->hda_regs + sdoff;
 
-	writel(SD_CTL_STREAM_RESET, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, SD_CTL_STREAM_RESET, sd + AZX_REG_SD_CTL);
 	udelay(50);
-	writel(0, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, 0, sd + AZX_REG_SD_CTL);
 	udelay(50);
-	writel(tag << 20, sd + AZX_REG_SD_CTL);
-	writel(OVL_BUF_BYTES, sd + AZX_REG_SD_CBL);
-	writew(OVL_BDL_ENTRIES - 1, sd + AZX_REG_SD_LVI);
-	writew(OVL_FMT, sd + AZX_REG_SD_FORMAT);
-	writel(lower_32_bits(bdl_dma), sd + AZX_REG_SD_BDLPL);
-	writel(upper_32_bits(bdl_dma), sd + AZX_REG_SD_BDLPU);
+	ae9_writel_flush(chip, tag << 20, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, OVL_BUF_BYTES, sd + AZX_REG_SD_CBL);
+	ae9_writew_flush(chip, OVL_BDL_ENTRIES - 1, sd + AZX_REG_SD_LVI);
+	ae9_writew_flush(chip, OVL_FMT, sd + AZX_REG_SD_FORMAT);
+	ae9_writel_flush(chip, lower_32_bits(bdl_dma), sd + AZX_REG_SD_BDLPL);
+	ae9_writel_flush(chip, upper_32_bits(bdl_dma), sd + AZX_REG_SD_BDLPU);
 	wmb();
-	writel((tag << 20) | SD_CTL_DMA_START, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (tag << 20) | SD_CTL_DMA_START, sd + AZX_REG_SD_CTL);
 	wmb();
 }
 
@@ -1433,7 +1428,7 @@ static bool xfer_stream_stop(struct creative_chip *chip, unsigned int sdoff,
 	unsigned int i;
 	u32 ctl = 0;
 
-	writel(tag << 20, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, tag << 20, sd + AZX_REG_SD_CTL);
 	for (i = 0; i < 1000; i++) {
 		ctl = readl(sd + AZX_REG_SD_CTL);
 		if (!(ctl & SD_CTL_DMA_START))
@@ -1448,14 +1443,14 @@ static bool xfer_stream_stop(struct creative_chip *chip, unsigned int sdoff,
 			 sdoff, ctl);
 		return false;
 	}
-	writel(SD_CTL_STREAM_RESET, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, SD_CTL_STREAM_RESET, sd + AZX_REG_SD_CTL);
 	for (i = 0; i < 100 && !(readl(sd + AZX_REG_SD_CTL) & SD_CTL_STREAM_RESET); i++)
 		udelay(10);
-	writel(0, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, 0, sd + AZX_REG_SD_CTL);
 	for (i = 0; i < 100 && (readl(sd + AZX_REG_SD_CTL) & SD_CTL_STREAM_RESET); i++)
 		udelay(10);
-	writel(0, sd + AZX_REG_SD_BDLPL);
-	writel(0, sd + AZX_REG_SD_BDLPU);
+	ae9_writel_flush(chip, 0, sd + AZX_REG_SD_BDLPL);
+	ae9_writel_flush(chip, 0, sd + AZX_REG_SD_BDLPU);
 	readl(sd + AZX_REG_SD_CTL);	/* flush the posted writes */
 	return true;
 }
@@ -2425,6 +2420,8 @@ static int dsp_kick(struct creative_chip *chip)
 {
 	unsigned int reg, halt_state;
 
+	if (ae9_is_zxr(chip))
+		return 0;
 	if (!chip->hs_done || !chip->hs_ok)
 		return dsp_set_run_state(chip);
 	if (chip->dsp_halted)
@@ -2491,6 +2488,11 @@ static void dspload_post_setup(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 /* stream descriptor 5 / tag 7, or Windows' descriptor 4 / tag 1 */
 #define DSPLOAD_STREAM_BASE	0x100	/* Windows: descriptor 4, as for playback */
+static unsigned int dspload_stream_base(const struct creative_chip *chip)
+{
+	return ae9_is_zxr(chip) ? chip->playback_stream_base : DSPLOAD_STREAM_BASE;
+}
+
 #define DSPLOAD_STREAM_TAG	1
 #define DSPLOAD_BUF_SIZE	(256 * 1024)
 
@@ -2510,23 +2512,23 @@ struct ae9_dma_engine {
 static void dma_program(struct ae9_dma_engine *dma)
 {
 	struct creative_chip *chip = dma->chip;
-	void __iomem *sd = chip->hda_regs + DSPLOAD_STREAM_BASE;
+	void __iomem *sd = chip->hda_regs + dspload_stream_base(chip);
 	u32 ctl;
 
 	ctl = readl(sd + AZX_REG_SD_CTL) & ~SD_CTL_DMA_START;
-	writel((ctl | SD_CTL_STREAM_RESET) & SD_CTL_WMASK, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl | SD_CTL_STREAM_RESET) & SD_CTL_WMASK, sd + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
-	writel((ctl & ~SD_CTL_STREAM_RESET) & SD_CTL_WMASK, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl & ~SD_CTL_STREAM_RESET) & SD_CTL_WMASK, sd + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
 
-	writel((dma->stream_tag & 0xf) << 20, sd + AZX_REG_SD_CTL);
-	writel(dma->buf_size, sd + AZX_REG_SD_CBL);
-	writew(63, sd + AZX_REG_SD_LVI);	/* 64 BDL entries, as Windows */
-	writew(dma->hda_format, sd + AZX_REG_SD_FORMAT);
-	writel(lower_32_bits(dma->bdl_dma), sd + AZX_REG_SD_BDLPL);
-	writel(upper_32_bits(dma->bdl_dma), sd + AZX_REG_SD_BDLPU);
+	ae9_writel_flush(chip, (dma->stream_tag & 0xf) << 20, sd + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, dma->buf_size, sd + AZX_REG_SD_CBL);
+	ae9_writew_flush(chip, 63, sd + AZX_REG_SD_LVI);	/* 64 BDL entries, as Windows */
+	ae9_writew_flush(chip, dma->hda_format, sd + AZX_REG_SD_FORMAT);
+	ae9_writel_flush(chip, lower_32_bits(dma->bdl_dma), sd + AZX_REG_SD_BDLPL);
+	ae9_writel_flush(chip, upper_32_bits(dma->bdl_dma), sd + AZX_REG_SD_BDLPU);
 	wmb();
 }
 
@@ -2568,29 +2570,29 @@ static int dma_prepare(struct ae9_dma_engine *dma)
 	wmb();
 
 	/* reset stream descriptor */
-	ctl = readl(chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL) & SD_CTL_WMASK;
+	ctl = readl(chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL) & SD_CTL_WMASK;
 	ctl &= ~SD_CTL_DMA_START;
-	writel(ctl | SD_CTL_STREAM_RESET,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, ctl | SD_CTL_STREAM_RESET,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
-	writel(ctl & ~SD_CTL_STREAM_RESET,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, ctl & ~SD_CTL_STREAM_RESET,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
 
 	/* program descriptor: tag, CBL, LVI, format (16-bit!), BDL ptr */
-	writel((dma->stream_tag & 0xf) << 20,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
-	writel(dma->buf_size,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CBL);
-	writew(63, chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_LVI);
-	writew(dma->hda_format,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_FORMAT);
-	writel(lower_32_bits(dma->bdl_dma),
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_BDLPL);
-	writel(upper_32_bits(dma->bdl_dma),
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_BDLPU);
+	ae9_writel_flush(chip, (dma->stream_tag & 0xf) << 20,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, dma->buf_size,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CBL);
+	ae9_writew_flush(chip, 63, chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_LVI);
+	ae9_writew_flush(chip, dma->hda_format,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_FORMAT);
+	ae9_writel_flush(chip, lower_32_bits(dma->bdl_dma),
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_BDLPL);
+	ae9_writel_flush(chip, upper_32_bits(dma->bdl_dma),
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_BDLPU);
 	wmb();
 	return 0;
 }
@@ -2600,18 +2602,27 @@ static void dma_cleanup(struct ae9_dma_engine *dma)
 	struct creative_chip *chip = dma->chip;
 	u32 ctl;
 
-	ctl = readl(chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL) & SD_CTL_WMASK;
-	writel(ctl & ~SD_CTL_DMA_START,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ctl = readl(chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL) & SD_CTL_WMASK;
+	ae9_writel_flush(chip, ctl & ~SD_CTL_DMA_START,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 	/* Windows resets the download stream right after the transfer */
-	writel(SD_CTL_STREAM_RESET,
-	       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, SD_CTL_STREAM_RESET,
+	       chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
-	writel(0, chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, 0, chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 	udelay(50);
+	if (ae9_is_zxr(chip) &&
+	    readl_poll_timeout(chip->hda_regs + dspload_stream_base(chip) +
+			       AZX_REG_SD_CTL, ctl,
+			       ctl != U32_MAX && !(ctl & SD_CTL_DMA_START),
+			       50, 20000)) {
+		pci_clear_master(chip->pci);
+		WRITE_ONCE(chip->card_hung, true);
+		dev_err(chip->dev, "ZxR: firmware DMA did not stop; bus mastering disabled\n");
+	}
 	if (dma->buf)
 		dma_free_coherent(chip->dev, ae9_dma_size(chip, DSPLOAD_BUF_SIZE), dma->buf,
 				  dma->buf_dma);
@@ -2624,13 +2635,13 @@ static void dma_cleanup(struct ae9_dma_engine *dma)
 static void dma_run(struct ae9_dma_engine *dma, bool run)
 {
 	struct creative_chip *chip = dma->chip;
-	u32 ctl = readl(chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	u32 ctl = readl(chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 
 	if (run)
 		ctl |= SD_CTL_DMA_START;
 	else
 		ctl &= ~SD_CTL_DMA_START;
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + dspload_stream_base(chip) + AZX_REG_SD_CTL);
 	wmb();
 }
 
@@ -2763,16 +2774,16 @@ static int dspxfr_one_seg(struct creative_chip *chip,
 			dev_warn(chip->dev, "dspxfr: DSP DMA did not start\n");
 			return -EIO;
 		}
-		lpib0 = readl(chip->hda_regs + DSPLOAD_STREAM_BASE +
+		lpib0 = readl(chip->hda_regs + dspload_stream_base(chip) +
 			      AZX_REG_SD_LPIB);
 		dma_run(dma, true);
 		usleep_range(2000, 3000);
-		lpib1 = readl(chip->hda_regs + DSPLOAD_STREAM_BASE +
+		lpib1 = readl(chip->hda_regs + dspload_stream_base(chip) +
 			      AZX_REG_SD_LPIB);
 		dev_info(chip->dev,
 			 "dspxfr chunk: addx=0x%x words=%u LPIB %x->%x sd_ctl=%x\n",
 			 chip_addx, run_size_words, lpib0, lpib1,
-			 readl(chip->hda_regs + DSPLOAD_STREAM_BASE +
+			 readl(chip->hda_regs + dspload_stream_base(chip) +
 			       AZX_REG_SD_CTL));
 		if (creative_ae9_gone(chip, "firmware chunk start"))
 			return -ENODEV;
@@ -2865,10 +2876,10 @@ static int dspxfr_image(struct creative_chip *chip,
 	dma.hda_format = hda_format;
 
 	/* set node 0x15 (chip ctrl) converter format */
-	verb_send(chip,
-		creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
-				  VENDOR_CHIPIO_STREAM_FORMAT,
-				  hda_format & 0xffff), &response);
+	status = verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
+			   VENDOR_CHIPIO_STREAM_FORMAT, hda_format), &response);
+	if (ae9_is_zxr(chip) && status)
+		return status;
 
 	status = dma_prepare(&dma);
 	dev_info(chip->dev, "dspxfr: dma_prepare ret=%d\n", status);
@@ -2876,15 +2887,29 @@ static int dspxfr_image(struct creative_chip *chip,
 		return status;
 
 	/* Windows binds node 0x15 to the load stream before allocating ports */
-	verb_send(chip,
-		  creative_ae9_verb(CAD, WIDGET_CHIP_CTRL, 0x706,
-				    (dma.stream_tag << 4)), &response);
+	if (!ae9_is_zxr(chip))
+		verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL, 0x706,
+			  dma.stream_tag << 4), &response);
 
 	status = dsp_allocate_ports_format(chip, hda_format, &port_map_mask);
 	dev_info(chip->dev, "dspxfr: alloc_ports ret=%d port_map_mask=0x%x\n",
 		 status, port_map_mask);
-	if (status < 0)
+	if (status < 0) {
+		if (ae9_is_zxr(chip))
+			goto unbind;
 		goto exit;
+	}
+	if (ae9_is_zxr(chip)) {
+		/* The upstream ZxR path allocates ports before binding. */
+		if (!port_map_mask || port_map_mask == U32_MAX) {
+			status = -ENOSPC;
+			goto unbind;
+		}
+		status = verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
+				   0x706, dma.stream_tag << 4), &response);
+		if (status)
+			goto unbind;
+	}
 	/*
 	 * If the DSP is cold (no firmware running yet), port allocation
 	 * returns 0 because the ChipIO port allocator isn't initialised.
@@ -2922,6 +2947,7 @@ static int dspxfr_image(struct creative_chip *chip,
 
 	/* free the ports, then unbind, as Windows does (capture seq 4534-4538)
 	 * and upstream ca0132's dspxfr_image does */
+unbind:
 	verb_send(chip,
 		creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
 				  VENDOR_CHIPIO_PORT_FREE_SET, 0x10), &response);
@@ -2988,6 +3014,8 @@ static bool dspload_is_loaded(struct creative_chip *chip)
 		return false;
 	return data == 1;
 }
+
+#include "creative_zxr_dsp.c"
 
 /* ------------------------------------------------------------------ */
 /* DSP parameter set (SCP) + output routing				  */
@@ -3551,20 +3579,21 @@ int creative_dsp_prepare(struct creative_chip *chip)
 	 * -EINVAL. Explicitly stop and reset it here regardless of state.
 	 */
 	{
-		u32 ctl = readl(chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL) & SD_CTL_WMASK;
+		void __iomem *sd = chip->hda_regs + dspload_stream_base(chip);
+		u32 ctl = readl(sd + AZX_REG_SD_CTL) & SD_CTL_WMASK;
 		/* Stop DMA */
-		writel(ctl & ~SD_CTL_DMA_START,
-		       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+		ae9_writel_flush(chip, ctl & ~SD_CTL_DMA_START,
+		       sd + AZX_REG_SD_CTL);
 		wmb();
 		udelay(50);
 		/* Assert stream reset */
-		writel(ctl | SD_CTL_STREAM_RESET,
-		       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+		ae9_writel_flush(chip, ctl | SD_CTL_STREAM_RESET,
+		       sd + AZX_REG_SD_CTL);
 		wmb();
 		udelay(100);
 		/* Deassert stream reset */
-		writel(ctl & ~(SD_CTL_DMA_START | SD_CTL_STREAM_RESET),
-		       chip->hda_regs + DSPLOAD_STREAM_BASE + AZX_REG_SD_CTL);
+		ae9_writel_flush(chip, ctl & ~(SD_CTL_DMA_START | SD_CTL_STREAM_RESET),
+		       sd + AZX_REG_SD_CTL);
 		wmb();
 		udelay(50);
 	}
@@ -3661,7 +3690,7 @@ static int dspio_set_uint_param(struct creative_chip *chip, int mod_id,
  * VoiceFx, Creative's installer; names from its string table). Value 0 is
  * the on switch (0x95/0x0a), then Creative's 8 values for reqs 0x0b-0x12.
  * Robot matches Windows' captured values. */
-static const struct { const char *name; u32 vals[9]; } cv_voicefx[] = {
+static const struct creative_ae9_voicefx_preset cv_voicefx[] = {
 	{ "Neutral",       { 0x00000000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3F800000, 0x3F800000, 0x3F800000, 0x00000000, 0x00000000 } },
 	{ "Male",          { 0x3F800000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3F19999A, 0x3F866666, 0x3F800000, 0x00000000, 0x00000000 } },
 	{ "Female",        { 0x3F800000, 0x43C80000, 0x44AF0000, 0x450AC000, 0x4017AE14, 0x3F6B851F, 0x3F800000, 0x00000000, 0x00000000 } },
@@ -3681,6 +3710,13 @@ static const struct { const char *name; u32 vals[9]; } cv_voicefx[] = {
 	{ "Chipmunk",      { 0x3F800000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3F800000, 0x3F1A043A, 0x3F800000, 0x00000000, 0x00000000 } },
 	{ "Robot",         { 0x3F800000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3FB26E98, 0x3F800000, 0xBC070111, 0x00000000, 0x00000000 } },
 };
+
+const struct creative_ae9_voicefx_preset *
+creative_ae9_voicefx_presets(unsigned int *count)
+{
+	*count = ARRAY_SIZE(cv_voicefx);
+	return cv_voicefx;
+}
 
 /* Mic EQ presets: 8 band gains (dB) for the bands Windows sets at boot
  * (0x1c-0x23 = 62 Hz ... 6 kHz). Captured: DM-1; the other nine presets

@@ -1,0 +1,853 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// ZxR sequences adapted from Linux v7.3.3 sound/hda/codecs/ca0132.c.
+// Copyright (c) 2011 Creative Technology Ltd. (original CA0132 code)
+// Included by creative_zxr_core.c for its CORB verb helpers.
+
+static void zxr_bar2_init(struct creative_chip *chip)
+{
+	static const struct { u16 offset; u32 value; } init[] = {
+		{ 0x400, 0 }, { 0x408, 0 }, { 0x40c, 0 },
+		{ 0x01c, 0x00880480 }, { 0xc0c, 0x80 },
+		{ 0xc00, 0x30 }, { 0xc04, 0 }, { 0xc0c, 0 },
+		{ 0xc0c, 3 }, { 0xc0c, 3 }, { 0xc0c, 3 },
+		{ 0xc08, 1 }, { 0xc08, 0xf1 }, { 0xc08, 1 },
+		{ 0xc08, 0xc7 }, { 0xc08, 0xc1 }, { 0xc04, 0x80 },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(init); i++)
+		creative_ext_writel(chip, init[i].offset, init[i].value);
+}
+
+static int zxr_chip_status(struct creative_chip *chip, u32 *status)
+{
+	return zxr_read(chip, ZXR_MAIN_CAD, WIDGET_CHIP_CTRL,
+			VENDOR_CHIPIO_STATUS, 0, status);
+}
+
+static int zxr_param(struct creative_chip *chip, u8 id, u8 val)
+{
+	u32 status;
+	int err, io_err;
+
+	if (id < 32 && val < 8)
+		return zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_SET,
+				     (val << 5) | id);
+
+	err = read_poll_timeout(zxr_chip_status, io_err, io_err || !status,
+				1000, 100000, false, chip, &status);
+	if (err || io_err)
+		return err ?: io_err;
+	err = zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_EX_ID_SET, id);
+	if (err)
+		return err;
+	return zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, val);
+}
+
+static int zxr_rate(struct creative_chip *chip, u8 connection, u8 rate)
+{
+	int err = zxr_param(chip, CONTROL_PARAM_CONN_POINT_ID, connection);
+
+	return err ?: zxr_param(chip, CONTROL_PARAM_CONN_POINT_SR, rate);
+}
+
+static int zxr_8051_write(struct creative_chip *chip, u16 addr,
+			  u16 write_verb, u8 value)
+{
+	int err;
+
+	err = zxr_chip_verb(chip, VENDOR_CHIPIO_8051_ADDRESS_LOW, addr & 0xff);
+	if (!err)
+		err = zxr_chip_verb(chip, VENDOR_CHIPIO_8051_ADDRESS_HIGH,
+				    addr >> 8);
+	return err ?: zxr_chip_verb(chip, write_verb, value);
+}
+
+static int zxr_pll(struct creative_chip *chip, u8 reg, u8 val)
+{
+	return zxr_8051_write(chip, reg, VENDOR_CHIPIO_PLL_PMU_WRITE, val);
+}
+
+static int zxr_mute_pins(struct creative_chip *chip)
+{
+	static const u8 pins[] = { ZXR_ACM_HP_PIN, ZXR_REAR_HP_PIN,
+				   ZXR_FRONT_PIN, 0x11 };
+	unsigned int i;
+	u32 ctl;
+	int err;
+
+	for (i = 0; i < ARRAY_SIZE(pins); i++) {
+		err = zxr_write(chip, pins[i], AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
+		if (err)
+			return err;
+		err = zxr_read(chip, ZXR_MAIN_CAD, pins[i],
+			       AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
+		if (err || (ctl & (AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)))
+			return err ?: -EIO;
+	}
+	return zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE, 0);
+}
+
+/* ca0132_init_verbs0/1 as used by QUIRK_ZXR, before the firmware. */
+static int zxr_init_verbs(struct creative_chip *chip)
+{
+	static const struct { u16 verb; u8 value; } init[] = {
+		{ 0x70d, 0xf0 }, { 0x70e, 0xfe }, { 0x707, 0x75 },
+		{ 0x707, 0xd3 }, { 0x707, 0x09 }, { 0x707, 0x53 },
+		{ 0x707, 0xd4 }, { 0x707, 0xef }, { 0x707, 0x75 },
+		{ 0x707, 0xd3 }, { 0x707, 0x09 }, { 0x707, 0x02 },
+		{ 0x707, 0x37 }, { 0x707, 0x78 }, { 0x53c, 0xce },
+		{ 0x575, 0xc9 }, { 0x53d, 0xce }, { 0x5b7, 0xc9 },
+		{ 0x70d, 0xe8 }, { 0x70e, 0xfe }, { 0x707, 0x02 },
+		{ 0x707, 0x68 }, { 0x707, 0x62 }, { 0x53a, 0xce },
+		{ 0x546, 0xc9 }, { 0x53b, 0xce }, { 0x5e8, 0xc9 },
+		{ 0x70d, 0x20 }, { 0x70e, 0x19 }, { 0x707, 0x00 },
+		{ 0x539, 0xce }, { 0x546, 0xc9 }, { 0x70d, 0xb7 },
+		{ 0x70e, 0x09 }, { 0x707, 0x10 }, { 0x70d, 0xaf },
+		{ 0x70e, 0x09 }, { 0x707, 0x01 }, { 0x707, 0x05 },
+		{ 0x70d, 0x73 }, { 0x70e, 0x09 }, { 0x707, 0x14 },
+		{ 0x6ff, 0xc4 },
+	};
+	unsigned int i;
+	int err;
+
+	for (i = 0; i < ARRAY_SIZE(init); i++) {
+		err = zxr_chip_verb(chip, init[i].verb, init[i].value);
+		if (err)
+			return err;
+	}
+	return 0;
+}
+
+static int zxr_set_clocks(struct creative_chip *chip)
+{
+	static const struct { u8 reg, value; } pll[] = {
+		{ 0x43, 0x08 }, { 0x40, 0x0c }, { 0x41, 0x0b },
+		{ 0x42, 0x07 }, { 0x45, 0x0d },
+		/* chipio_enable_clocks() just before loading the DSP. */
+		{ 0x00, 0xff }, { 0x05, 0x0b }, { 0x06, 0xff },
+	};
+	unsigned int i;
+	int err;
+
+	err = creative_dsp_chipio_write(chip, 0x189000, 0x1f100);
+	if (err)
+		return err;
+	msleep(50);
+	err = creative_dsp_chipio_write(chip, 0x18900c, 0x1f100);
+	if (err)
+		return err;
+	msleep(50);
+	/* Keep the ASI routing set by the driver (zxr_pre_dsp_setup). */
+	err = zxr_8051_write(chip, 0xfa92, VENDOR_CHIPIO_8051_DATA_WRITE, 0x22);
+	err = err ?: zxr_pll(chip, 0x51, 0x98);
+	err = err ?: zxr_chip_verb(chip, 0x725, 0x82);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_ASI, 3);
+	err = err ?: creative_dsp_chipio_write(chip, 0x18902c, 0);
+	if (err)
+		return err;
+	msleep(50);
+	err = creative_dsp_chipio_write(chip, 0x18902c, 3);
+	if (err)
+		return err;
+	msleep(50);
+	for (i = 0; i < ARRAY_SIZE(pll); i++) {
+		err = zxr_pll(chip, pll[i].reg, pll[i].value);
+		if (err)
+			return err;
+	}
+	return 0;
+}
+
+static int zxr_read_power(struct creative_chip *chip, u8 nid, u32 *state)
+{
+	return zxr_read(chip, ZXR_MAIN_CAD, nid, AC_VERB_GET_POWER_STATE, 0,
+			state);
+}
+
+static bool zxr_power_is_d0(u32 state)
+{
+	return !(state & (AC_PWRST_SETTING | AC_PWRST_ACTUAL | AC_PWRST_ERROR));
+}
+
+static int zxr_log_codec_power(struct creative_chip *chip, const char *stage,
+			       bool require_d0)
+{
+	static const u8 nids[] = { 0x01, ZXR_MIC_PIN, ZXR_ADC };
+	unsigned int i;
+	u32 state;
+	int err, ret = 0;
+
+	for (i = 0; i < ARRAY_SIZE(nids); i++) {
+		err = zxr_read_power(chip, nids[i], &state);
+		if (err) {
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR mic diag %s power nid=%#04x: read failed (%d)\n",
+					     stage, nids[i], err);
+			ret = ret ?: err;
+			continue;
+		}
+		if (require_d0 && !zxr_power_is_d0(state)) {
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR mic diag %s power nid=%#04x: D0 not confirmed (raw=0x%08x)\n",
+					     stage, nids[i], state);
+			ret = ret ?: -EIO;
+		} else if (!require_d0 || !chip->zxr_capture_diag_done) {
+			dev_info(chip->dev,
+				 "ZxR mic diag %s power nid=%#04x raw=0x%08x requested=D%u actual=D%u\n",
+				 stage, nids[i], state,
+				 FIELD_GET(AC_PWRST_SETTING, state),
+				 FIELD_GET(AC_PWRST_ACTUAL, state));
+		}
+	}
+	return ret;
+}
+
+static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
+			   bool enabled);
+static int zxr_set_mic_boost(struct creative_chip *chip, u8 boost);
+
+int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
+{
+	static const struct {
+		const char *name;
+		u8 nid;
+		u16 verb;
+		u16 param;
+	} reads[] = {
+		{ "pin_ctl", ZXR_MIC_PIN, AC_VERB_GET_PIN_WIDGET_CONTROL, 0 },
+		{ "amp_left", ZXR_MIC_PIN, AC_VERB_GET_AMP_GAIN_MUTE,
+		  AC_AMP_GET_INPUT | AC_AMP_GET_LEFT },
+		{ "amp_right", ZXR_MIC_PIN, AC_VERB_GET_AMP_GAIN_MUTE,
+		  AC_AMP_GET_INPUT | AC_AMP_GET_RIGHT },
+		{ "amp_left", ZXR_ADC, AC_VERB_GET_AMP_GAIN_MUTE,
+		  AC_AMP_GET_INPUT | AC_AMP_GET_LEFT },
+		{ "amp_right", ZXR_ADC, AC_VERB_GET_AMP_GAIN_MUTE,
+		  AC_AMP_GET_INPUT | AC_AMP_GET_RIGHT },
+		{ "format", ZXR_ADC, AC_VERB_GET_STREAM_FORMAT, 0 },
+		{ "binding", ZXR_ADC, AC_VERB_GET_CONV, 0 },
+	};
+	static const u32 input_regs[] = { 0x18b098, 0x18b09c };
+	unsigned int i;
+	u32 value;
+	u16 format;
+	u8 ctl;
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	err = zxr_log_codec_power(chip, "capture-prepare", true);
+	if (!err && chip->zxr_boost_dirty) {
+		err = zxr_set_mic_boost(chip, chip->zxr_mic_boost);
+		chip->zxr_boost_dirty = !!err;
+	}
+	if (!err && chip->zxr_capture_primed && chip->zxr_capture_dirty) {
+		err = zxr_set_capture(chip, chip->zxr_capture_volume,
+				      chip->zxr_capture_enabled);
+		chip->zxr_capture_dirty = !!err;
+	}
+	err = err ?: zxr_apply_infx(chip, &chip->zxr_infx_requested, binding);
+	if (err)
+		return err;
+
+	/* Replay the ADC mute transition once, after the final route is bound. */
+	if (!chip->zxr_capture_primed) {
+		err = zxr_set_capture(chip, chip->zxr_capture_volume, false);
+		if (!err && chip->zxr_capture_enabled)
+			err = zxr_set_capture(chip, chip->zxr_capture_volume, true);
+		chip->zxr_capture_dirty = !!err;
+		if (err) {
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: initial capture mute sequence failed (%d)\n",
+					     err);
+			return err;
+		}
+		chip->zxr_capture_primed = true;
+		dev_info(chip->dev, "ZxR: initial capture ADC %s\n",
+			 chip->zxr_capture_enabled ? "muted then unmuted" :
+			 "kept muted");
+	}
+	if (chip->zxr_capture_diag_done)
+		return 0;
+	chip->zxr_capture_diag_done = true;
+
+	dev_info(chip->dev,
+		 "ZxR mic diag capture-prepare controls boost=%u capture=%#04x/%#04x enabled=%u infx=%u\n",
+		 chip->zxr_mic_boost, chip->zxr_capture_volume[0],
+		 chip->zxr_capture_volume[1], chip->zxr_capture_enabled,
+		 chip->zxr_infx_applied.value[ZXR_INFX_MASTER]);
+	ctl = creative_hda_readb(chip,
+				CREATIVE_CAP_STREAM_BASE + AZX_REG_SD_CTL + 2);
+	format = creative_hda_readw(chip,
+				    CREATIVE_CAP_STREAM_BASE + AZX_REG_SD_FORMAT);
+	if (ctl == U8_MAX || format == U16_MAX)
+		dev_warn(chip->dev, "ZxR mic diag capture-prepare SD0 unreadable\n");
+	else
+		dev_info(chip->dev,
+			 "ZxR mic diag capture-prepare SD0 tag=%u format=%#06x\n",
+			 ctl >> 4, format);
+
+	for (i = 0; i < ARRAY_SIZE(reads); i++) {
+		err = zxr_read(chip, ZXR_MAIN_CAD, reads[i].nid, reads[i].verb,
+			       reads[i].param, &value);
+		if (err) {
+			dev_warn(chip->dev,
+				 "ZxR mic diag capture-prepare %s nid=%#04x: read failed (%d)\n",
+				 reads[i].name, reads[i].nid, err);
+			return 0;
+		}
+		dev_info(chip->dev,
+			 "ZxR mic diag capture-prepare %s nid=%#04x raw=0x%08x\n",
+			 reads[i].name, reads[i].nid, value);
+	}
+	for (i = 0; i < ARRAY_SIZE(input_regs); i++) {
+		err = creative_dsp_chipio_read(chip, input_regs[i], &value);
+		if (err || value == U32_MAX) {
+			dev_warn(chip->dev,
+				 "ZxR mic diag capture-prepare ChipIO %#x: read failed (%d)\n",
+				 input_regs[i], err ?: -EIO);
+			return 0;
+		}
+		dev_info(chip->dev,
+			 "ZxR mic diag capture-prepare ChipIO %#x raw=0x%08x\n",
+			 input_regs[i], value);
+	}
+	return 0;
+}
+
+static int zxr_wake_node(struct creative_chip *chip, u8 nid)
+{
+	u32 state;
+	int err, io_err;
+
+	err = zxr_read_power(chip, nid, &state);
+	if (err)
+		return dev_err_probe(chip->dev, err,
+				     "ZxR: power read failed for nid=%#04x\n",
+				     nid);
+	if (zxr_power_is_d0(state))
+		return 0;
+
+	if (FIELD_GET(AC_PWRST_SETTING, state) != AC_PWRST_D0) {
+		dev_info(chip->dev,
+			 "ZxR: request D0 nid=%#04x raw=0x%08x\n",
+			 nid, state);
+		err = zxr_write(chip, nid, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
+		if (err)
+			return dev_err_probe(chip->dev, err,
+					     "ZxR: D0 request failed for nid=%#04x\n",
+					     nid);
+	}
+
+	err = read_poll_timeout(zxr_read_power, io_err,
+				io_err || zxr_power_is_d0(state),
+				1000, 50000, false, chip, nid, &state);
+	if (err || io_err)
+		return dev_err_probe(chip->dev, err ?: io_err,
+				     "ZxR: D0 not confirmed for nid=%#04x (last raw=0x%08x)\n",
+				     nid, state);
+	return 0;
+}
+
+static int zxr_wake_codec(struct creative_chip *chip)
+{
+	bool wait = zxr_d0_wait && !chip->card;
+	int err;
+
+	zxr_log_codec_power(chip, "before-d0", false);
+	err = zxr_write(chip, 1, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
+	if (err)
+		return err;
+
+	/* The Windows warm-start trace waits after waking codec 1. */
+	if (wait)
+		msleep(2000);
+	return 0;
+}
+
+static int zxr_prepare_codec(struct creative_chip *chip)
+{
+	static const u8 flags[] = {
+		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
+		0x80 | CONTROL_FLAG_ADC_B_96KHZ, 0x80 | CONTROL_FLAG_ADC_C_96KHZ,
+		0x80 | CONTROL_FLAG_SRC_RATE_96KHZ, CONTROL_FLAG_IDLE_ENABLE,
+		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
+		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
+	};
+	unsigned int i;
+	int err;
+
+	err = zxr_wake_codec(chip);
+	err = err ?: zxr_mute_pins(chip);
+	err = err ?: zxr_chip_verb(chip, VENDOR_CHIPIO_FLAG_SET,
+				   CONTROL_FLAG_IDLE_ENABLE);
+	err = err ?: creative_dsp_chipio_write(chip, 0x18b0a4, 0xc2);
+	if (err)
+		return err;
+
+	/* ca0132_init_chip() resets the main AFG twice. Require the analog
+	 * pins disabled again after reset.
+	 */
+	zxr_log_codec_power(chip, "before-reset", false);
+	err = zxr_write(chip, 1, AC_VERB_SET_CODEC_RESET, 0);
+	err = err ?: zxr_write(chip, 1, AC_VERB_SET_CODEC_RESET, 0);
+	err = err ?: zxr_write(chip, 1, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
+	if (!err)
+		zxr_log_codec_power(chip, "after-reset", false);
+	err = err ?: zxr_mute_pins(chip);
+	/*
+	 * Mic nodes that were already in D3 can remain asleep after the
+	 * group reset. Wake the pin before its converter.
+	 */
+	err = err ?: zxr_wake_node(chip, ZXR_MIC_PIN);
+	err = err ?: zxr_wake_node(chip, ZXR_ADC);
+	if (err)
+		return err;
+	zxr_log_codec_power(chip, "after-mic-d0", false);
+
+	zxr_bar2_init(chip);
+	err = zxr_rate(chip, ZXR_WUH_CONN, ZXR_SR_48);
+	err = err ?: zxr_rate(chip, 0x0b, ZXR_SR_48);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_SPDIF1_SOURCE, 0);
+	err = err ?: zxr_param(chip, 0, 0);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_VIP_SOURCE, 0);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_PORTA_160OHM_GAIN, 6);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_PORTD_160OHM_GAIN, 6);
+	if (err)
+		return err;
+	for (i = 0; i < ARRAY_SIZE(flags); i++) {
+		err = zxr_chip_verb(chip, VENDOR_CHIPIO_FLAG_SET, flags[i]);
+		if (err)
+			return err;
+	}
+
+	err = zxr_chip_verb(chip, VENDOR_CHIPIO_CT_EXTENSIONS_ENABLE, 1);
+	err = err ?: zxr_write(chip, ZXR_DAC, 0x797, 0);
+	err = err ?: zxr_write(chip, ZXR_DAC, 0x798, 0);
+	err = err ?: zxr_pll(chip, 0x49, 0x88);
+	err = err ?: zxr_init_verbs(chip);
+	return err ?: zxr_set_clocks(chip);
+}
+
+static int zxr_stream(struct creative_chip *chip, u8 id, bool on)
+{
+	int err = zxr_param(chip, CONTROL_PARAM_STREAM_ID, id);
+
+	return err ?: zxr_param(chip, CONTROL_PARAM_STREAM_CONTROL, on);
+}
+
+static int zxr_scp(struct creative_chip *chip, u8 module, u8 request, u32 value)
+{
+	u32 hdr = module | (0x20 << 8) | (request << 17) | BIT(27);
+
+	return creative_dsp_scp_send(chip, hdr, &value, 1);
+}
+
+int creative_zxr_prepare_wuh(struct creative_chip *chip)
+{
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	/* Windows wakes the internal input pin before its converter. */
+	err = zxr_wake_node(chip, ZXR_WUH_PIN);
+	err = err ?: zxr_wake_node(chip, ZXR_WUH_ADC);
+	if (err)
+		return err;
+
+	chip->zxr_wuh_pin_touched = true;
+	err = zxr_write(chip, ZXR_WUH_PIN, AC_VERB_SET_PIN_WIDGET_CONTROL,
+			AC_PINCTL_IN_EN);
+	/* The ZxR Windows trace and ca0132 select source 2.0 at 48 kHz. */
+	err = err ?: zxr_rate(chip, ZXR_WUH_CONN, ZXR_SR_48);
+	return err ?: zxr_scp(chip, 0x31, 0x00, 0x40000000);
+}
+
+static void zxr_release_wuh(struct creative_chip *chip)
+{
+	int detach, pin_off;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (!chip->zxr_wuh_pin_touched)
+		return;
+
+	detach = zxr_write(chip, ZXR_WUH_ADC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	pin_off = zxr_write(chip, ZXR_WUH_PIN, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
+	if (detach || pin_off)
+		dev_warn(chip->dev, "ZxR: What U Hear shutdown incomplete (%d)\n",
+			 detach ?: pin_off);
+}
+
+struct zxr_route_entry {
+	u8 slot;
+	u32 value;
+};
+
+static int zxr_remap(struct creative_chip *chip, u8 stream,
+		     const struct zxr_route_entry *map, unsigned int count)
+{
+	DECLARE_BITMAP(slots, ZXR_ROUTE_WORDS);
+	int head, slot, err;
+	unsigned int i;
+
+	/* The 8051 can allocate the routes after it starts the stream.
+	 * The Linux table addresses words relative to the first slot.
+	 * Check that those words belong to this stream before writing.
+	 */
+	err = read_poll_timeout(ae9_8051_xram_byte, head, head != 0xff,
+				25000, 500000, false, chip, 0x1578 + stream);
+	if (err || head < 0)
+		return err ?: head;
+
+	bitmap_zero(slots, ZXR_ROUTE_WORDS);
+	slot = head;
+	for (i = 0; i < 12 && slot != 0xff; i++) {
+		if (slot < 0)
+			return slot;
+		if (test_and_set_bit(slot, slots))
+			return -EIO;
+		slot = ae9_8051_xram_byte(chip, 0x1478 + slot);
+	}
+	for (i = 0; i < count; i++) {
+		unsigned int target = head + map[i].slot;
+
+		if (target >= ZXR_ROUTE_WORDS || !test_bit(target, slots))
+			return -EIO;
+	}
+	for (i = 0; i < count; i++) {
+		err = creative_dsp_chipio_write(chip,
+				0x190000 + 4 * (head + map[i].slot), map[i].value);
+		if (err)
+			return err;
+	}
+	return creative_dsp_chipio_write(chip, 0x19042c, 1);
+}
+
+static int zxr_disable_dsp_dma(struct creative_chip *chip)
+{
+	u32 active;
+	unsigned int i;
+	int err;
+
+	err = creative_dsp_chipio_read(chip, DSPDMAC_CHNLSTART_INST_OFFSET, &active);
+	if (err || active == U32_MAX)
+		return err ?: -EIO;
+	for (i = 0; i < DSPDMAC_DMA_CFG_CHANNEL_COUNT; i++) {
+		if (!(active & BIT(i)))
+			continue;
+		err = zxr_scp(chip, 0x80, 10, i);
+		if (err)
+			return err;
+	}
+	return 0;
+}
+
+static bool zxr_diag_chipio_read(struct creative_chip *chip, const char *stage,
+				 u32 addr, u32 *value)
+{
+	int err = creative_dsp_chipio_read(chip, addr, value);
+
+	/* The transport can also report a failed data read as all ones. */
+	if (!err && *value == U32_MAX) {
+		creative_dsp_chipio_addr_invalidate();
+		err = -EIO;
+	}
+	if (err)
+		dev_warn(chip->dev, "ZxR diag %s ChipIO addr=0x%06x error=%d\n",
+			 stage, addr, err);
+	return !err;
+}
+
+static void zxr_log_stream_routes(struct creative_chip *chip, const char *stage,
+				  u8 stream)
+{
+	DECLARE_BITMAP(seen, ZXR_ROUTE_WORDS);
+	unsigned int i;
+	u32 word;
+	int slot, refs;
+
+	slot = ae9_8051_xram_byte(chip, 0x1578 + stream);
+	if (slot < 0) {
+		dev_warn(chip->dev, "ZxR diag %s stream=0x%02x head error=%d\n",
+			 stage, stream, slot);
+		return;
+	}
+	refs = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(stream));
+	dev_info(chip->dev, "ZxR diag %s stream=0x%02x head=0x%02x xram_refs=%d\n",
+		 stage, stream, slot, refs);
+	bitmap_zero(seen, ZXR_ROUTE_WORDS);
+	for (i = 0; i < 12 && slot != 0xff; i++) {
+		if (test_and_set_bit(slot, seen)) {
+			dev_warn(chip->dev,
+				 "ZxR diag %s stream=0x%02x repeated slot=0x%02x\n",
+				 stage, stream, slot);
+			return;
+		}
+		if (!zxr_diag_chipio_read(chip, stage, 0x190000 + 4 * slot, &word))
+			return;
+		dev_info(chip->dev,
+			 "ZxR diag %s stream=0x%02x slot=0x%02x word=0x%08x "
+			 "src=0x%02x dst=0x%02x state=%u\n",
+			 stage, stream, slot, word, word & 0xff, (word >> 8) & 0xff,
+			 (word >> 16) & 3);
+		slot = ae9_8051_xram_byte(chip, 0x1478 + slot);
+		if (slot < 0) {
+			dev_warn(chip->dev,
+				 "ZxR diag %s stream=0x%02x next slot error=%d\n",
+				 stage, stream, slot);
+			return;
+		}
+	}
+	if (slot != 0xff)
+		dev_warn(chip->dev, "ZxR diag %s stream=0x%02x list exceeded 12 slots\n",
+			 stage, stream);
+}
+
+static void zxr_log_mic_state(struct creative_chip *chip, const char *stage)
+{
+	u32 word, aar, wfr, channels = 0;
+	unsigned int i;
+
+	if (chip->card)
+		return;
+	if (zxr_diag_chipio_read(chip, stage, DSPDMAC_CHNLSTART_INST_OFFSET, &word)) {
+		channels = word & DSPDMAC_CHNLSTART_EN_MASK;
+		dev_info(chip->dev, "ZxR diag %s dma start=0x%08x enabled=0x%03x\n",
+			 stage, word, channels);
+	}
+	if (zxr_diag_chipio_read(chip, stage, DSPDMAC_ACTIVE_INST_OFFSET, &word)) {
+		aar = FIELD_GET(DSPDMAC_ACTIVE_AAR_MASK, word);
+		wfr = FIELD_GET(DSPDMAC_ACTIVE_WFR_MASK, word);
+		channels |= aar | wfr;
+		dev_info(chip->dev, "ZxR diag %s dma active=0x%08x aar=0x%03x wfr=0x%03x\n",
+			 stage, word, aar, wfr);
+	}
+	for (i = 0; i < DSPDMAC_AUD_CHSEL_CHANNEL_COUNT; i++) {
+		if ((channels & BIT(i)) &&
+		    zxr_diag_chipio_read(chip, stage, DSPDMAC_AUDCHSEL_INST_OFFSET(i), &word))
+			dev_info(chip->dev, "ZxR diag %s dma channel=%u audchsel=0x%08x\n",
+				 stage, i, word);
+	}
+
+	zxr_log_stream_routes(chip, stage, 0x03);
+	zxr_log_stream_routes(chip, stage, 0x04);
+}
+
+static int zxr_start_dsp_streams(struct creative_chip *chip)
+{
+	static const u8 streams[] = { 0x0c, 0x03, 0x04 };
+	unsigned int i;
+	int err;
+	u32 on;
+
+	for (i = 0; i < ARRAY_SIZE(streams); i++) {
+		err = zxr_param(chip, CONTROL_PARAM_STREAM_ID, streams[i]);
+		err = err ?: zxr_read(chip, ZXR_MAIN_CAD, WIDGET_CHIP_CTRL,
+				      VENDOR_CHIPIO_PARAM_GET,
+				      CONTROL_PARAM_STREAM_CONTROL, &on);
+		if (err)
+			return err;
+		if (on) {
+			err = zxr_param(chip, CONTROL_PARAM_STREAM_CONTROL, 0);
+			if (err)
+				return err;
+		}
+	}
+	err = zxr_disable_dsp_dma(chip);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, streams[0]);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS, 6);
+	if (err)
+		return err;
+	/* Keep the firmware DMA allocation order used by ca0132. */
+	for (i = 0; i < ARRAY_SIZE(streams); i++) {
+		err = zxr_stream(chip, streams[i], true);
+		if (err)
+			return err;
+		msleep(75);
+	}
+	return 0;
+}
+
+static int zxr_set_mic_boost(struct creative_chip *chip, u8 boost)
+{
+	int err;
+
+	/* Match the two input amp writes from the ZxR Windows driver. */
+	err = zxr_write(chip, ZXR_MIC_PIN, AC_VERB_SET_AMP_GAIN_MUTE,
+			AC_AMP_SET_INPUT | AC_AMP_SET_LEFT | boost);
+	return err ?: zxr_write(chip, ZXR_MIC_PIN, AC_VERB_SET_AMP_GAIN_MUTE,
+				AC_AMP_SET_INPUT | AC_AMP_SET_RIGHT | boost);
+}
+
+static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
+			   bool enabled)
+{
+	const u16 adc = AC_AMP_SET_INPUT | (enabled ? 0 : AC_AMP_MUTE);
+	u32 left = ae9_int_f32((int)volume[0] - ZXR_CAPTURE_ZERO_DB);
+	u32 right = ae9_int_f32((int)volume[1] - ZXR_CAPTURE_ZERO_DB);
+	int err;
+
+	/* Windows clears fractional gain before programming each channel. */
+	err = zxr_write(chip, ZXR_ADC, 0x797, 0);
+	err = err ?: zxr_write(chip, ZXR_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
+			       adc | AC_AMP_SET_LEFT | volume[0]);
+	err = err ?: zxr_write(chip, ZXR_ADC, 0x798, 0);
+	err = err ?: zxr_write(chip, ZXR_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
+			       adc | AC_AMP_SET_RIGHT | volume[1]);
+	err = err ?: zxr_scp(chip, 0x37, 0x01, 0); /* DSP unmute */
+	err = err ?: zxr_scp(chip, 0x37, 0x02, left);
+	return err ?: zxr_scp(chip, 0x37, 0x03, right);
+}
+
+static int zxr_set_mic1_direct(struct creative_chip *chip)
+{
+	int err;
+
+	err = zxr_rate(chip, 0x03, ZXR_SR_96); /* MICIN1 */
+	err = err ?: zxr_rate(chip, 0x0c, ZXR_SR_96); /* MICOUT1 */
+	return err ?: zxr_scp(chip, 0x80, 0x00, 0x40400000);
+}
+
+static int zxr_setup_mic(struct creative_chip *chip)
+{
+	const u16 inputs = AC_AMP_SET_INPUT | AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT;
+	int err;
+
+	/* Initialize the direct rear-mic path. */
+	err = zxr_stream(chip, 0x03, false);
+	err = err ?: zxr_stream(chip, 0x04, false);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_VIP_SOURCE, 0);
+	err = err ?: zxr_scp(chip, 0x80, 0x05, 0);
+	err = err ?: zxr_set_mic1_direct(chip);
+	err = err ?: zxr_stream(chip, 0x03, true);
+	err = err ?: zxr_stream(chip, 0x04, true);
+	err = err ?: creative_dsp_chipio_write(chip, 0x18b098, 0x0c);
+	err = err ?: creative_dsp_chipio_write(chip, 0x18b09c, 0xcc);
+	err = err ?: zxr_write(chip, ZXR_MIC_PIN, AC_VERB_SET_PIN_WIDGET_CONTROL,
+			       AC_PINCTL_IN_EN | AC_PINCTL_VREF_80);
+	if (err)
+		return err;
+	err = zxr_write(chip, ZXR_MIC_PIN, AC_VERB_SET_AMP_GAIN_MUTE, inputs);
+	err = err ?: zxr_set_mic_boost(chip, chip->zxr_mic_boost);
+	chip->zxr_boost_dirty = !!err;
+	if (err)
+		return err;
+	err = zxr_set_capture(chip, chip->zxr_capture_volume,
+			      chip->zxr_capture_enabled);
+	chip->zxr_capture_dirty = !!err;
+	return err;
+}
+
+/* Keep the Windows status read at each voice processor transition. */
+static void zxr_read_infx_status(struct creative_chip *chip, u32 value)
+{
+	const u32 status_get = 0x80 | (0x20 << 8) | BIT(16) |
+			       (0x3d << 17) | BIT(27);
+	unsigned int announcements = atomic_read(&chip->scp_unsol);
+	unsigned long start = jiffies;
+	int err;
+
+	err = creative_dsp_scp_send(chip, status_get, &value, 1);
+	if (err) {
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: InFX status 0x80/0x3d read failed (%d)\n",
+				     err);
+		return;
+	}
+	dev_info_ratelimited(chip->dev,
+			     "ZxR: InFX status 0x80/0x3d read in %u ms (%u DSP announcements)\n",
+			     jiffies_to_msecs(jiffies - start),
+			     atomic_read(&chip->scp_unsol) - announcements);
+}
+
+static int zxr_enable_infx(struct creative_chip *chip, bool focus, bool restart)
+{
+	const u32 enabled = 0x3f800000;
+	int err;
+
+	/* Focus selects the two-channel voice route observed on the ZxR. */
+	err = zxr_stream(chip, 0x03, false);
+	err = err ?: zxr_stream(chip, 0x04, false);
+	if (restart) {
+		/* Windows stops the voice processor when changing the mic mode. */
+		err = err ?: zxr_param(chip, CONTROL_PARAM_VIP_SOURCE, 0);
+		err = err ?: zxr_scp(chip, 0x80, 0x05, 0);
+		if (!err)
+			zxr_read_infx_status(chip, 0);
+	}
+	err = err ?: zxr_rate(chip, 0x03, ZXR_SR_16); /* MICIN1 */
+	err = err ?: zxr_rate(chip, 0x0c, ZXR_SR_16); /* MICOUT1 */
+	err = err ?: zxr_scp(chip, 0x80, 0x00, focus ? 0x40000000 : enabled);
+	err = err ?: zxr_scp(chip, 0x80, 0x05, enabled);
+	if (!err)
+		zxr_read_infx_status(chip, enabled);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_VIP_SOURCE, 1);
+	if (err)
+		return err;
+
+	msleep(60);
+	err = zxr_stream(chip, 0x03, true);
+	return err ?: zxr_stream(chip, 0x04, true);
+}
+
+static int zxr_setup_headphones(struct creative_chip *chip)
+{
+	int err;
+
+	creative_ext_writew(chip, 0x320, 0x002);
+	creative_ext_writew(chip, 0x320, 0x103);
+	creative_ext_writew(chip, 0x320, 0x105);
+	creative_ext_writew(chip, 0x320, 0x101); /* GPIO 1: high gain */
+	err = zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
+	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
+	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	err = err ?: zxr_write(chip, ZXR_ACM_HP_PIN,
+			       AC_VERB_SET_PIN_WIDGET_CONTROL,
+			       AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN);
+	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
+}
+
+static int zxr_route_acm(struct creative_chip *chip)
+{
+	static const struct zxr_route_entry dac[] = {
+		{ 0, 0x1f8c0 }, { 1, 0x1f9c1 }, { 2, 0x1fac6 }, { 3, 0x1fbc7 },
+	};
+	static const struct zxr_route_entry dsp[] = {
+		{ 2, 0x140c2 }, { 3, 0x141c3 }, { 4, 0x150c4 }, { 5, 0x151c5 },
+		{ 8, 0x142c8 }, { 9, 0x143c9 }, { 10, 0x152ca }, { 11, 0x153cb },
+	};
+	int err;
+
+	/* Keep the analog outputs off while programming the DSP and relays. */
+	err = zxr_mute_pins(chip);
+	err = err ?: zxr_scp(chip, 0x96, 0x3a, 0x3f800000);
+	/* Match ca0132's mic setup before the first DSP stream allocation. */
+	err = err ?: zxr_set_mic1_direct(chip);
+	err = err ?: zxr_rate(chip, 0x05, ZXR_SR_96); /* MICIN2 */
+	err = err ?: zxr_rate(chip, 0x0e, ZXR_SR_96); /* MICOUT2 */
+	err = err ?: zxr_scp(chip, 0x80, 0x01, 0);
+	if (!err)
+		zxr_log_mic_state(chip, "before-start");
+	err = err ?: zxr_start_dsp_streams(chip);
+	if (!err)
+		zxr_log_mic_state(chip, "after-start");
+	err = err ?: creative_dsp_chipio_write(chip, 0x18a020, 0x43);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, 0x14);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_SOURCE_CONN, 0x48);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, 0x91);
+	err = err ?: zxr_rate(chip, 0x48, ZXR_SR_96);
+	err = err ?: zxr_rate(chip, 0x91, ZXR_SR_96);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, 0x14);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS, 2);
+	err = err ?: zxr_stream(chip, 0x14, true);
+	err = err ?: zxr_remap(chip, 0x14, dac, ARRAY_SIZE(dac));
+	err = err ?: zxr_remap(chip, 0x0c, dsp, ARRAY_SIZE(dsp));
+	err = err ?: zxr_scp(chip, 0x32, 0, 0x40000000);
+	err = err ?: zxr_scp(chip, 0x80, 4, 0);
+	/* Disable the two internal mic-to-output loopback paths. */
+	err = err ?: zxr_scp(chip, 0x37, 0x08, 0x3f800000);
+	err = err ?: zxr_scp(chip, 0x37, 0x10, 0x3f800000);
+	err = err ?: zxr_setup_mic(chip);
+	if (!err)
+		zxr_log_mic_state(chip, "after-mic");
+	return err ?: zxr_setup_headphones(chip);
+}

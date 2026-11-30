@@ -64,6 +64,31 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define CREATIVE_AE9_DRV_VERSION	"0.13.0"
 #define CREATIVE_AE9_DRV_DESC		"Creative Sound Blaster AE-9 (and AE-7, experimental) HDA controller"
 
+#define ZXR_CAPTURE_TAG 2
+#define ZXR_WUH_ADC 0x0a
+
+/* What U Hear: extra capture slot 1, HDA input descriptor 2. */
+#define AE9_XCAP_WUH 1
+#define AE9_WUH_STREAM_IDX 2
+
+enum zxr_infx_control {
+	ZXR_INFX_MASTER,
+	ZXR_INFX_NR,
+	ZXR_INFX_NR_LEVEL,
+	ZXR_INFX_AEC,
+	ZXR_INFX_SVM,
+	ZXR_INFX_SVM_LEVEL,
+	ZXR_INFX_FOCUS,
+	ZXR_INFX_FOCUS_WIDTH,
+	ZXR_INFX_MORPH,
+	ZXR_INFX_MORPH_PRESET,
+	ZXR_INFX_COUNT,
+};
+
+struct zxr_infx_state {
+	u8 value[ZXR_INFX_COUNT];
+};
+
 /* ------------------------------------------------------------------ */
 /* PCI BAR assignment (varies by device variant)			  */
 /* ------------------------------------------------------------------ */
@@ -85,6 +110,7 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define CREATIVE_REG_STREAM_ENABLE	0x304	/* stream enable bitmask */
 #define CREATIVE_REG_STREAM_RESET	0x305	/* stream reset bitmask */
 #define CREATIVE_REG_STREAM_INT_BASE	0x454	/* per-stream int base addr */
+#define CREATIVE_CAP_STREAM_BASE	0x80	/* input stream descriptor 0 */
 
 /*
  * A playback stream's DMA FIFO, for debugfs (creative_ae9_pcm.c): SDnFIFOS
@@ -149,6 +175,10 @@ struct creative_ae9_bar_layout {
 /* Main driver data structure					  */
 /* ------------------------------------------------------------------ */
 struct creative_chip {
+	bool posted_flush, trace_owner;
+	unsigned int scp_last_pr, scp_last_st, scp_last_cnt;
+	bool zxr_capture_dirty, zxr_boost_dirty;
+	char dbg_result[512];
 	struct pci_dev		*pci;
 	struct device		*dev;
 	struct snd_card		*card;
@@ -586,7 +616,35 @@ struct creative_chip {
 	/* the board (creative_ae9_board.h): last, so no field above moves */
 	const struct ae9_board	*board;
 	struct ae7_state	ae7;
+	struct mutex		zxr_mutex;
+	spinlock_t		zxr_start_lock; /* capture START versus route changes */
+	bool			zxr_codec_valid;
+	bool			zxr_streams_touched;
+	bool			zxr_irq_registered;
+	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
+	u8			zxr_capture_volume[2];
+	u8			zxr_mic_boost;
+	bool			zxr_capture_enabled;
+	/* In the applied state, MASTER is the effective VIP route. */
+	struct zxr_infx_state	zxr_infx_requested, zxr_infx_applied;
+	bool			zxr_infx_valid;
+	bool			zxr_capture_primed; /* under zxr_mutex */
+	bool			zxr_capture_diag_done; /* under zxr_mutex */
+	struct snd_pcm		*zxr_wuh_pcm;
+	u16			zxr_wuh_format;
+	bool			zxr_wuh_pin_touched; /* under zxr_mutex */
 };
+
+extern const struct ae9_board ae9_board_zxr;
+int creative_zxr_load_firmware(struct creative_chip *chip);
+int creative_zxr_pcm_init(struct creative_chip *chip);
+int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
+int creative_zxr_prepare_wuh(struct creative_chip *chip);
+
+static inline bool ae9_is_zxr(const struct creative_chip *chip)
+{
+	return chip->board == &ae9_board_zxr;
+}
 
 /*
  * Has the card dropped off the bus? An ASMedia-bridge AE-9 (bugzilla
@@ -756,7 +814,7 @@ int creative_dsp_chipio_read(struct creative_chip *chip,
 			     unsigned int addx, unsigned int *data);
 int creative_dsp_prepare(struct creative_chip *chip);
 int creative_dsp_load_firmware(struct creative_chip *chip);
-void creative_ae9_vlog(u32 val, u32 ex, bool is_resp);
+void creative_ae9_vlog(struct creative_chip *chip, u32 val, u32 ex, bool is_resp);
 u16 creative_ae9_stream_format(unsigned int channels, unsigned int bits,
 				unsigned int rate);
 void creative_ae9_cap_irq(struct creative_chip *chip);
@@ -767,6 +825,15 @@ int creative_dsp_scp_send(struct creative_chip *chip, u32 hdr,
 			  const u32 *data, unsigned int count);
 void creative_dsp_chipio_addr_invalidate(void);
 int creative_dsp_boot_handshake(struct creative_chip *chip);
+
+struct creative_ae9_voicefx_preset {
+	const char *name;
+	u32 vals[9];
+};
+
+const struct creative_ae9_voicefx_preset *
+creative_ae9_voicefx_presets(unsigned int *count);
+u32 fx_f32(s32 num, u32 den);
 
 /*
  * debug=0 (default): startup, user actions and problems only. debug=1:
@@ -840,13 +907,13 @@ int creative_dsp_ca0113_read_checked(struct creative_chip *chip, u8 group, u8 re
  * BAR2 writes read the card's ID register (0x4) instead, because reading
  * back the head-unit UART data register (0xc00) would lose a byte.
  */
-extern bool ae9_posted_flush;
+
 
 static inline void creative_hda_writel(struct creative_chip *chip,
 				       unsigned int reg, u32 val)
 {
 	writel(val, chip->hda_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readl(chip->hda_regs + reg);
 	wmb(); /* docs/history/Creative.md §2.2: barrier after every write */
 }
@@ -863,7 +930,7 @@ static inline void creative_ext_writel(struct creative_chip *chip,
 				       unsigned int reg, u32 val)
 {
 	writel(val, chip->ext_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readl(chip->ext_regs + 0x4);
 	wmb(); /* docs/history/Creative.md §2.2: barrier after every write */
 }
@@ -880,7 +947,7 @@ static inline void creative_ext_writeb(struct creative_chip *chip,
 				       unsigned int reg, u8 val)
 {
 	writeb(val, chip->ext_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readl(chip->ext_regs + 0x4);
 	wmb();
 }
@@ -897,7 +964,7 @@ static inline void creative_ext_writew(struct creative_chip *chip,
 				       unsigned int reg, u16 val)
 {
 	writew(val, chip->ext_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readl(chip->ext_regs + 0x4);
 	wmb();
 }
@@ -906,7 +973,7 @@ static inline void creative_hda_writeb(struct creative_chip *chip,
 				       unsigned int reg, u8 val)
 {
 	writeb(val, chip->hda_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readb(chip->hda_regs + reg);
 	wmb();
 }
@@ -923,7 +990,7 @@ static inline void creative_hda_writew(struct creative_chip *chip,
 				       unsigned int reg, u16 val)
 {
 	writew(val, chip->hda_regs + reg);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readw(chip->hda_regs + reg);
 	wmb();
 }
@@ -941,32 +1008,25 @@ static inline u16 creative_hda_readw(struct creative_chip *chip,
  * and ring registers, BAR2 0x304): the same register read back after the
  * write. Defined after the wrappers above, so they keep the plain writes.
  */
-static inline void ae9_writel_flush(u32 v, void __iomem *a)
+static inline void ae9_writel_flush(struct creative_chip *chip, u32 v, void __iomem *a)
 {
 	writel(v, a);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readl(a);
 }
 
-static inline void ae9_writew_flush(u16 v, void __iomem *a)
+static inline void ae9_writew_flush(struct creative_chip *chip, u16 v, void __iomem *a)
 {
 	writew(v, a);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readw(a);
 }
 
-static inline void ae9_writeb_flush(u8 v, void __iomem *a)
+static inline void ae9_writeb_flush(struct creative_chip *chip, u8 v, void __iomem *a)
 {
 	writeb(v, a);
-	if (ae9_posted_flush)
+	if (chip->posted_flush)
 		(void)readb(a);
 }
-
-#undef writel
-#undef writew
-#undef writeb
-#define writel(v, a)	ae9_writel_flush(v, a)
-#define writew(v, a)	ae9_writew_flush(v, a)
-#define writeb(v, a)	ae9_writeb_flush(v, a)
 
 #endif /* __CREATIVE_AE9_H */

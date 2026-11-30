@@ -235,13 +235,13 @@ void creative_ae9_dma_quiesce(struct creative_chip *chip)
 		if (!(ctl & SD_CTL_DMA_START))
 			continue;
 		/* RUN, IOCE, FEIE, DEIE off */
-		writel(ctl & SD_CTL_WMASK & ~(SD_CTL_DMA_START | 0x1c),
+		ae9_writel_flush(chip, ctl & SD_CTL_WMASK & ~(SD_CTL_DMA_START | 0x1c),
 		       chip->hda_regs + base + AZX_REG_SD_CTL);
 		ae9_sd_wait_stopped(chip, base, "at the hang");
 		stopped |= 1u << i;
 	}
 	/* no stream interrupts either (keep CIE/GIE for the controller) */
-	writel(readl(chip->hda_regs + AZX_REG_INTCTL) & 0xc0000000,
+	ae9_writel_flush(chip, readl(chip->hda_regs + AZX_REG_INTCTL) & 0xc0000000,
 	       chip->hda_regs + AZX_REG_INTCTL);
 	dev_err(chip->dev, "card stopped answering: stream DMA stopped (descriptors 0x%x)\n", stopped);
 }
@@ -417,13 +417,13 @@ static void creative_ae9_stream_reset(struct creative_chip *chip,
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~SD_CTL_DMA_START;
 	ctl |= SD_CTL_STREAM_RESET;
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 
 	udelay(50);
 
 	ctl &= ~SD_CTL_STREAM_RESET;
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 
 	udelay(50);
@@ -451,14 +451,14 @@ static void creative_ae9_stream_start(struct creative_chip *chip,
 		spin_lock_irqsave(&chip->lock, flags);
 		intctl = readl(chip->hda_regs + AZX_REG_INTCTL);
 		intctl |= (1 << stream_idx);
-		writel(intctl, chip->hda_regs + AZX_REG_INTCTL);
+		ae9_writel_flush(chip, intctl, chip->hda_regs + AZX_REG_INTCTL);
 		spin_unlock_irqrestore(&chip->lock, flags);
 	}
 
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~SD_CTL_STREAM_RESET;
 	ctl |= SD_CTL_DMA_START | 0x04;  /* DMA_START + IOCE (period interrupt) */
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 }
 
@@ -469,7 +469,7 @@ static void creative_ae9_stream_stop(struct creative_chip *chip,
 
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~SD_CTL_DMA_START;
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	ae9_sd_wait_stopped(chip, base, "after stop");
 }
@@ -2086,7 +2086,7 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 
 		ctl &= ~(0xf << 20);
 		ctl |= ((CREATIVE_PCM_STREAM_TAG & 0xf) << 20);
-		writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+		ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 		wmb();
 	}
 
@@ -2388,7 +2388,7 @@ static int creative_ae9_opt_prepare(struct snd_pcm_substream *substream)
 
 		ctl &= ~(0xf << 20);
 		ctl |= ((CREATIVE_OPT_STREAM_TAG & 0xf) << 20);
-		writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+		ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 		wmb();
 	}
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, buf_size);
@@ -2455,7 +2455,7 @@ void creative_ae9_opt_irq(struct creative_chip *chip)
 
 	if (!sts)
 		return;
-	writeb(sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
 	if ((sts & SD_INT_COMPLETE) && chip->opt_substream)
 		snd_pcm_period_elapsed(chip->opt_substream);
 }
@@ -2577,7 +2577,6 @@ static void creative_ae9_opt_new(struct creative_chip *chip)
 /* Windows' 96 kHz recording is the stream format 0x831 and the same	  */
 /* format on node 0x07, nothing else (VM capture 2026-11-05).		  */
 /* ------------------------------------------------------------------ */
-#define CREATIVE_CAP_STREAM_BASE	0x80	/* input stream descriptor 0 */
 #define CREATIVE_CAP_BDL_MAX		8
 
 /*
@@ -2759,7 +2758,7 @@ static int creative_ae9_cap_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (CREATIVE_CAP_STREAM_TAG & 0xf) << 20;
-	writel((ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, period * periods);
 	creative_hda_writew(chip, base + AZX_REG_SD_LVI, periods - 1);
@@ -2855,7 +2854,7 @@ void creative_ae9_cap_irq(struct creative_chip *chip)
 
 	if (!sts)
 		return;
-	writeb(sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
 	if ((sts & SD_INT_COMPLETE) && chip->capture_substream)
 		snd_pcm_period_elapsed(chip->capture_substream);
 }
@@ -2892,7 +2891,7 @@ static const struct ae9_xcap ae9_xcaps[3] = {
 	  SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 	  SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_192000,
 	  44100, 192000, AE9_SPDIF_IN_PIN },
-	{ "AE-9 What U Hear", 0xc0, 3, 1, 0x0a,
+	{ "AE-9 What U Hear", 0x80 + 0x20 * AE9_WUH_STREAM_IDX, 3, 1, 0x0a,
 	  SNDRV_PCM_RATE_48000, 48000, 48000, 0 },
 	/* no 176.4 kHz: ADC 0x08's rate list (param 0x0a = 0x000a05e4, also in
 	 * Windows' boot read) has
@@ -2902,7 +2901,6 @@ static const struct ae9_xcap ae9_xcaps[3] = {
 	  SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_192000,
 	  44100, 192000, 0 },
 };
-#define AE9_XCAP_WUH	1
 
 /*
  * What U Hear at 96 kHz: only the stream and ADC 0x0a format change, as
@@ -3108,7 +3106,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (x->tag & 0xf) << 20;
-	writel(ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	format = creative_ae9_stream_format(runtime->channels, 24, runtime->rate);
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, period * periods);
@@ -3284,15 +3282,17 @@ static const struct snd_pcm_ops creative_ae9_xcap_ops = {
 /* Called from the IRQ handler: acknowledge extra input stream i, notify ALSA. */
 void creative_ae9_xcap_irq(struct creative_chip *chip, unsigned int i)
 {
+	struct snd_pcm_substream *substream;
 	unsigned int base = ae9_xcaps[i].base;
 	u8 sts = readb(chip->hda_regs + base + AZX_REG_SD_STS);
 
 	if (!sts)
 		return;
-	writeb(sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
-	if ((sts & SD_INT_COMPLETE) && chip->xcap[i].substream) {
+	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	substream = READ_ONCE(chip->xcap[i].substream);
+	if ((sts & SD_INT_COMPLETE) && substream) {
 		WRITE_ONCE(chip->xcap[i].irqs, chip->xcap[i].irqs + 1);
-		snd_pcm_period_elapsed(chip->xcap[i].substream);
+		snd_pcm_period_elapsed(substream);
 	}
 }
 
@@ -3537,8 +3537,10 @@ int creative_ae9_pcm_init(struct creative_chip *chip)
 	struct snd_pcm *pcm;
 	int ret;
 
-	chip->playback_stream_tag = CREATIVE_PCM_STREAM_TAG;
-	chip->playback_stream_base = CREATIVE_PCM_STREAM_BASE;
+	if (!ae9_is_zxr(chip)) {
+		chip->playback_stream_tag = CREATIVE_PCM_STREAM_TAG;
+		chip->playback_stream_base = CREATIVE_PCM_STREAM_BASE;
+	}
 	if (ae9_has_op(chip, pcm_init))
 		return chip->board->ops->pcm_init(chip);
 
@@ -3620,3 +3622,4 @@ static void creative_ae9_pcm_free(struct snd_pcm *pcm)
 
 /* the AE-7 (experimental): its pcm part, on this file's helpers */
 #include "creative_ae7_pcm.c"
+#include "creative_zxr_pcm.c"

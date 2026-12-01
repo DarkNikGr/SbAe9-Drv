@@ -622,9 +622,12 @@ struct creative_chip {
 	bool			zxr_streams_touched;
 	bool			zxr_irq_registered;
 	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
+	bool			zxr_hp_high_gain; /* under zxr_mutex */
+	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	u8			zxr_capture_volume[2];
 	u8			zxr_mic_boost;
 	bool			zxr_capture_enabled;
+	bool			zxr_mic_needs_setup; /* under zxr_mutex */
 	/* In the applied state, MASTER is the effective VIP route. */
 	struct zxr_infx_state	zxr_infx_requested, zxr_infx_applied;
 	bool			zxr_infx_valid;
@@ -638,6 +641,7 @@ struct creative_chip {
 extern const struct ae9_board ae9_board_zxr;
 int creative_zxr_load_firmware(struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
+int creative_zxr_recover_capture(struct creative_chip *chip);
 int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
 int creative_zxr_prepare_wuh(struct creative_chip *chip);
 

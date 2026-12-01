@@ -328,16 +328,23 @@ static const struct creative_ae9_bar_layout *ae9_board_lookup(struct pci_dev *pd
 	bool known = false;
 	unsigned int i;
 
-	if (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI) {
-		if (!zxr || strcmp(zxr, pci_name(pdev)) ||
-		    pdev->vendor != PCI_VENDOR_ID_CREATIVE ||
-		    pdev->device != DEVICE_Z_AE5 ||
-		    pdev->subsystem_vendor != PCI_VENDOR_ID_CREATIVE ||
-		    pci_resource_len(pdev, 0) < 0x4000 ||
+	if (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI &&
+	    pdev->vendor == PCI_VENDOR_ID_CREATIVE &&
+	    pdev->device == DEVICE_Z_AE5 &&
+	    pdev->subsystem_vendor == PCI_VENDOR_ID_CREATIVE) {
+		if (!zxr || strcmp(zxr, pci_name(pdev))) {
+			dev_info(&pdev->dev,
+				 "Creative Z-series card: this slot was not selected for ZxR support\n");
+			return NULL;
+		}
+		if (pci_resource_len(pdev, 0) < 0x4000 ||
 		    pci_resource_len(pdev, 2) < ae9_layout.ext_min_size ||
 		    !(pci_resource_flags(pdev, 0) & IORESOURCE_MEM) ||
-		    !(pci_resource_flags(pdev, 2) & IORESOURCE_MEM))
+		    !(pci_resource_flags(pdev, 2) & IORESOURCE_MEM)) {
+			dev_warn(&pdev->dev,
+				 "ZxR candidate has invalid BAR0/BAR2 resources\n");
 			return NULL;
+		}
 		return &ae9_layout;
 	}
 
@@ -5637,7 +5644,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	}
 
 	if (ae9_is_zxr(chip)) {
-		dev_info(chip->dev, "ZxR: PCM ready (headphones and microphone)\n");
+		dev_info(chip->dev, "ZxR: ACM PCMs registered\n");
 		return 0;
 	}
 

@@ -221,7 +221,8 @@ static int zxr_pcm_hw_free(struct snd_pcm_substream *substream)
 	mutex_lock(&chip->zxr_mutex);
 	if (zxr_pcm_bdl(chip, path, &bdl_dma)) {
 		err = zxr_pcm_fence(chip, base);
-		if (!err && !zxr_pcm_ready(chip))
+		if (!err && !zxr_pcm_ready(chip) &&
+		    (path != ZXR_PCM_MIC || !chip->zxr_mic_needs_setup))
 			err = zxr_converter(chip, path, AC_VERB_SET_CHANNEL_STREAMID, 0);
 		zxr_pcm_free_bdl(chip, path);
 	}
@@ -267,6 +268,11 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 
 	if (path == ZXR_PCM_WUH)
 		tag = ae9_xcaps[AE9_XCAP_WUH].tag;
+	if (path == ZXR_PCM_MIC) {
+		err = creative_zxr_recover_capture(chip);
+		if (err)
+			goto out;
+	}
 	creative_ae9_stream_reset(chip, base);
 	for (i = 0; i < runtime->periods; i++) {
 		dma_addr_t addr = runtime->dma_addr + i * ZXR_PERIOD_BYTES;

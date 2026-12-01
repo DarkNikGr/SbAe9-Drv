@@ -68,22 +68,30 @@ static int zxr_pll(struct creative_chip *chip, u8 reg, u8 val)
 	return zxr_8051_write(chip, reg, VENDOR_CHIPIO_PLL_PMU_WRITE, val);
 }
 
+static int zxr_set_output_pin(struct creative_chip *chip, u8 nid, u16 mode)
+{
+	u32 ctl;
+	int err;
+
+	err = zxr_write(chip, nid, AC_VERB_SET_PIN_WIDGET_CONTROL, mode);
+	err = err ?: zxr_read(chip, ZXR_MAIN_CAD, nid,
+			      AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
+	if (err)
+		return err;
+	return (ctl & (AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)) == mode ? 0 : -EIO;
+}
+
 static int zxr_mute_pins(struct creative_chip *chip)
 {
 	static const u8 pins[] = { ZXR_ACM_HP_PIN, ZXR_REAR_HP_PIN,
 				   ZXR_FRONT_PIN, 0x11 };
 	unsigned int i;
-	u32 ctl;
 	int err;
 
 	for (i = 0; i < ARRAY_SIZE(pins); i++) {
-		err = zxr_write(chip, pins[i], AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
+		err = zxr_set_output_pin(chip, pins[i], 0);
 		if (err)
 			return err;
-		err = zxr_read(chip, ZXR_MAIN_CAD, pins[i],
-			       AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
-		if (err || (ctl & (AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)))
-			return err ?: -EIO;
 	}
 	return zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE, 0);
 }
@@ -314,7 +322,7 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 	return 0;
 }
 
-static int zxr_wake_node(struct creative_chip *chip, u8 nid)
+static int zxr_wake_node(struct creative_chip *chip, u8 nid, bool *stayed_asleep)
 {
 	u32 state;
 	int err, io_err;
@@ -341,10 +349,32 @@ static int zxr_wake_node(struct creative_chip *chip, u8 nid)
 	err = read_poll_timeout(zxr_read_power, io_err,
 				io_err || zxr_power_is_d0(state),
 				1000, 50000, false, chip, nid, &state);
-	if (err || io_err)
+	if (err || io_err) {
+		/* Distinguish an answering widget from a transport timeout. */
+		if (stayed_asleep && err && !io_err)
+			*stayed_asleep = true;
 		return dev_err_probe(chip->dev, err ?: io_err,
 				     "ZxR: D0 not confirmed for nid=%#04x (last raw=0x%08x)\n",
 				     nid, state);
+	}
+	return 0;
+}
+
+static int zxr_wake_mic(struct creative_chip *chip, bool *stayed_asleep)
+{
+	int err = zxr_wake_node(chip, ZXR_MIC_PIN, stayed_asleep);
+
+	return err ?: zxr_wake_node(chip, ZXR_ADC, stayed_asleep);
+}
+
+static int zxr_require_group_d0(struct creative_chip *chip)
+{
+	u32 state;
+	int err = zxr_read_power(chip, 1, &state);
+
+	if (err || !zxr_power_is_d0(state))
+		return dev_err_probe(chip->dev, err ?: -EIO,
+				     "ZxR: audio function group not in D0\n");
 	return 0;
 }
 
@@ -373,6 +403,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
 		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
 	};
+	bool mic_asleep = false;
 	unsigned int i;
 	int err;
 
@@ -398,11 +429,19 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	 * Mic nodes that were already in D3 can remain asleep after the
 	 * group reset. Wake the pin before its converter.
 	 */
-	err = err ?: zxr_wake_node(chip, ZXR_MIC_PIN);
-	err = err ?: zxr_wake_node(chip, ZXR_ADC);
+	err = err ?: zxr_wake_mic(chip, &mic_asleep);
+	if (mic_asleep) {
+		err = zxr_require_group_d0(chip);
+		if (!err) {
+			chip->zxr_mic_needs_setup = true;
+			dev_warn(chip->dev,
+				 "ZxR: mic still asleep; will retry on capture prepare\n");
+		}
+	}
 	if (err)
 		return err;
-	zxr_log_codec_power(chip, "after-mic-d0", false);
+	if (!mic_asleep)
+		zxr_log_codec_power(chip, "after-mic-d0", false);
 
 	zxr_bar2_init(chip);
 	err = zxr_rate(chip, ZXR_WUH_CONN, ZXR_SR_48);
@@ -448,8 +487,8 @@ int creative_zxr_prepare_wuh(struct creative_chip *chip)
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	/* Windows wakes the internal input pin before its converter. */
-	err = zxr_wake_node(chip, ZXR_WUH_PIN);
-	err = err ?: zxr_wake_node(chip, ZXR_WUH_ADC);
+	err = zxr_wake_node(chip, ZXR_WUH_PIN, NULL);
+	err = err ?: zxr_wake_node(chip, ZXR_WUH_ADC, NULL);
 	if (err)
 		return err;
 
@@ -736,6 +775,26 @@ static int zxr_setup_mic(struct creative_chip *chip)
 	return err;
 }
 
+int creative_zxr_recover_capture(struct creative_chip *chip)
+{
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (!chip->zxr_mic_needs_setup)
+		return 0;
+
+	err = zxr_require_group_d0(chip);
+	err = err ?: zxr_wake_mic(chip, NULL);
+	err = err ?: zxr_setup_mic(chip);
+	if (err)
+		return err;
+
+	chip->zxr_mic_needs_setup = false;
+	zxr_route_valid(chip, true);
+	dev_info(chip->dev, "ZxR: mic woke and direct capture route restored\n");
+	return 0;
+}
+
 /* Keep the Windows status read at each voice processor transition. */
 static void zxr_read_infx_status(struct creative_chip *chip, u32 value)
 {
@@ -792,17 +851,16 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 {
 	int err;
 
-	creative_ext_writew(chip, 0x320, 0x002);
-	creative_ext_writew(chip, 0x320, 0x103);
-	creative_ext_writew(chip, 0x320, 0x105);
-	creative_ext_writew(chip, 0x320, 0x101); /* GPIO 1: high gain */
+	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x002);
+	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x103);
+	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x105);
+	zxr_set_headphone_gain(chip, false);
 	err = zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	err = err ?: zxr_write(chip, ZXR_ACM_HP_PIN,
-			       AC_VERB_SET_PIN_WIDGET_CONTROL,
-			       AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN);
+			       AC_VERB_SET_PIN_WIDGET_CONTROL, ZXR_HEADPHONE_PIN_ON);
 	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
 }
 
@@ -846,8 +904,10 @@ static int zxr_route_acm(struct creative_chip *chip)
 	/* Disable the two internal mic-to-output loopback paths. */
 	err = err ?: zxr_scp(chip, 0x37, 0x08, 0x3f800000);
 	err = err ?: zxr_scp(chip, 0x37, 0x10, 0x3f800000);
-	err = err ?: zxr_setup_mic(chip);
-	if (!err)
-		zxr_log_mic_state(chip, "after-mic");
+	if (!err && !chip->zxr_mic_needs_setup) {
+		err = zxr_setup_mic(chip);
+		if (!err)
+			zxr_log_mic_state(chip, "after-mic");
+	}
 	return err ?: zxr_setup_headphones(chip);
 }

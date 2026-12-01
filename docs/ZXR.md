@@ -2,20 +2,34 @@
 
 This test mode adds one duplex ALSA PCM for the ACM headphone and
 microphone jacks. Both directions are stereo S16_LE at 48 kHz. The
-headphone relay is set to high gain. The hardware Master Playback Volume
-starts at -24 dB and can reach 0 dB. Start with the ACM knob low, as the
-desktop can restore its previous volume when PipeWire starts. The
+headphone relay starts in low gain. The hardware Master Playback Volume
+starts at -36 dB on a fresh probe and can reach 0 dB. Start with the ACM
+knob low when testing because the desktop can restore a saved volume. The
 microphone uses analog bias. On a fresh probe, both channels start with
 +10 dB pin boost, following the ZxR Windows trace. The ADC and DSP
 capture level start at +9 dB, matching the saved native Linux mixer level.
 DBPro identity is reported when it responds. The exposed endpoints are
 the ACM and the main codec's What U Hear loopback.
 
+`ACM 600 Ohm Gain` switches the headphone relay to high gain for
+high-impedance headphones. Set both Master channels to -36 dB or lower
+before enabling the switch. The driver briefly disables the headphone
+pin during a change and starts again in low gain after resume. If a
+change fails and the output stays silent, select Off again to retry the
+pin. ALSA can replay a saved mixer switch setting before WirePlumber
+restores the output level. Save the switch off for low-impedance
+headphones.
+
 `Mic Gain Capture Volume` adjusts both input pin channels together in
 10 dB steps up to +30 dB. `Capture Volume` adjusts the ADC and DSP together in 1 dB
 steps from -90 to +9 dB. `Capture Switch` mutes both ADC channels.
 The driver reapplies these settings after resume. PipeWire may use
 `Capture Volume` for its input slider.
+
+If the codec's audio function group reaches D0 while a microphone widget
+remains asleep, the driver starts the headphones and registers the PCMs.
+It retries the microphone setup at capture preparation. If the mic is
+still unavailable, the headphone-only PipeWire profile remains available.
 
 Select the ZxR in alsamixer and open the capture controls (F4), or show
 all controls with F5. `Enable InFX` selects the voice processor. Each
@@ -70,6 +84,13 @@ ZxR kit. The rule matches the standalone driver only. The **Analog
 Stereo Duplex + What U Hear** profile exposes the mic and the loopback
 as separate sources, and the mic-only duplex profile is available as a
 fallback. The boot addon and the desktop files are separate artifacts.
+
+For WirePlumber 0.5, install `config/50-ae9-safe-volume.conf` in
+`/etc/wireplumber/wireplumber.conf.d/` when setting up the ZxR from source.
+It starts new output routes at -36 dB. WirePlumber 0.4 uses
+`config/51-ae9-safe-volume.lua` in `/etc/wireplumber/main.lua.d/` for the
+same default on all new output routes. WirePlumber can still restore a
+previously saved volume.
 
 Build the module for the kernel you intend to boot. The addon below is for
 an initramfs-tools image with uncompressed stock audio modules and

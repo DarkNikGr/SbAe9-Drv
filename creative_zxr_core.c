@@ -19,11 +19,15 @@
 #define ZXR_MIC_PIN		0x12
 #define ZXR_DAC			0x02
 #define ZXR_ACM_PIN_DAC		0x03
+#define ZXR_DIRECT_DAC		0x06
+#define ZXR_DECODE_LOOP		0x0c
 #define ZXR_ADC			0x07
 #define ZXR_WUH_PIN		0x13
 #define ZXR_WUH_CONN		0x0a
 #define ZXR_SR_16		0x04
+#define ZXR_SR_44_1		0x08
 #define ZXR_SR_48		0x09
+#define ZXR_SR_88_2		0x0a
 #define ZXR_SR_96		0x0b
 #define ZXR_SR_192		0x0e
 #define ZXR_ROUTE_WORDS		256
@@ -203,20 +207,27 @@ static const struct snd_kcontrol_new zxr_master_volume = {
 	.tlv.p = zxr_volume_tlv,
 };
 
-static int zxr_set_headphone_gain(struct creative_chip *chip, bool high)
+static int zxr_gpio_command(struct creative_chip *chip, u16 command)
 {
-	u16 command = ZXR_HP_GAIN_PIN | (high ? BIT(8) : 0);
 	u16 reply;
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	creative_ext_writew(chip, ZXR_GPIO_CTL, command);
 	/* This register echoes the last GPIO command. */
 	reply = creative_ext_readw(chip, ZXR_GPIO_CTL);
-	chip->zxr_hp_gain_valid = false;
 	if (reply == U16_MAX)
 		return -ENODEV;
-	if ((reply & ZXR_GPIO_CMD_MASK) != command)
-		return -EIO;
+	return (reply & ZXR_GPIO_CMD_MASK) == command ? 0 : -EIO;
+}
+
+static int zxr_set_headphone_gain(struct creative_chip *chip, bool high)
+{
+	int err = zxr_gpio_command(chip, ZXR_HP_GAIN_PIN | (high ? BIT(8) : 0));
+
+	if (err) {
+		chip->zxr_hp_gain_valid = false;
+		return err;
+	}
 	chip->zxr_hp_high_gain = high;
 	chip->zxr_hp_gain_valid = true;
 	return 0;
@@ -242,6 +253,16 @@ static void zxr_route_valid(struct creative_chip *chip, bool valid)
 	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
 }
 
+static void zxr_output_valid(struct creative_chip *chip, bool valid)
+{
+	unsigned long flags;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	spin_lock_irqsave(&chip->zxr_start_lock, flags);
+	chip->zxr_output_valid = valid;
+	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
+}
+
 /* Capture close and hw_free serialize with mixer updates on zxr_mutex. */
 static void zxr_capture_xrun(struct creative_chip *chip)
 {
@@ -254,19 +275,227 @@ static void zxr_capture_xrun(struct creative_chip *chip)
 
 static void zxr_capture_unprepare(struct creative_chip *chip)
 {
-	if (READ_ONCE(chip->cap_format)) {
-		WRITE_ONCE(chip->cap_format, 0);
+	unsigned long flags;
+	bool prepared;
+
+	spin_lock_irqsave(&chip->zxr_start_lock, flags);
+	prepared = chip->cap_format != 0;
+	WRITE_ONCE(chip->cap_format, 0);
+	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
+	if (prepared)
 		zxr_capture_xrun(chip);
-	}
 }
 
 static int zxr_apply_infx(struct creative_chip *chip,
 			  const struct zxr_infx_state *requested, u8 binding);
-static void zxr_outfx_restore(struct creative_chip *chip);
+static int zxr_outfx_restore(struct creative_chip *chip, bool speakers);
 
 #include "creative_zxr_seq.c"
 #include "creative_zxr_infx.c"
 #include "creative_zxr_outfx.c"
+
+int creative_zxr_unbind_playback(struct creative_chip *chip)
+{
+	int detach = 0, mute = 0, stop = 0;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (chip->zxr_direct_cleanup)
+		mute = zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+	if (chip->zxr_playback_nid) {
+		detach = zxr_write(chip, chip->zxr_playback_nid,
+				   AC_VERB_SET_CHANNEL_STREAMID, 0);
+		if (!detach)
+			chip->zxr_playback_nid = 0;
+	}
+	if (chip->zxr_direct_cleanup) {
+		stop = zxr_stop_playback_route(chip);
+		chip->zxr_direct_cleanup = mute || stop;
+	}
+	return mute ?: detach ?: stop;
+}
+
+int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
+			       u8 tag, unsigned int rate)
+{
+	bool direct = chip->zxr_output == ZXR_DIRECT;
+	u8 nid = direct ? ZXR_DIRECT_DAC : ZXR_DAC;
+	u32 binding;
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	/* Keep RCA off until the Direct clock, tag and routes are ready. */
+	if (chip->zxr_playback_nid && chip->zxr_playback_nid != nid) {
+		err = creative_zxr_unbind_playback(chip);
+		if (err)
+			return err;
+	}
+	if (direct)
+		chip->zxr_direct_cleanup = true;
+	err = direct ? zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0) : 0;
+	if (direct)
+		err = err ?: zxr_wake_node(chip, nid, NULL);
+	err = err ?: zxr_write(chip, nid, AC_VERB_SET_STREAM_FORMAT, format);
+	if (direct) {
+		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_1, 0x15);
+		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_2, 0x12);
+		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_3, 0x80);
+		/* Windows clears the CA0132 decode-loop flag for this PCM. */
+		err = err ?: zxr_chip_verb(chip, VENDOR_CHIPIO_FLAG_SET, ZXR_DECODE_LOOP);
+		err = err ?: zxr_stop_playback_route(chip);
+		err = err ?: zxr_direct_clock(chip, rate == 192000);
+	}
+	if (!err) {
+		/* A timeout can leave the tag programmed. Keep the NID for cleanup. */
+		chip->zxr_playback_nid = nid;
+		err = zxr_write(chip, nid, AC_VERB_SET_CHANNEL_STREAMID, tag << 4);
+	}
+	if (direct) {
+		err = err ?: zxr_read(chip, ZXR_MAIN_CAD, nid, AC_VERB_GET_CONV, 0, &binding);
+		if (!err && binding != (u32)tag << 4)
+			err = -EIO;
+		err = err ?: zxr_direct_route(chip, rate);
+		err = err ?: zxr_enable_rca_pins(chip);
+		if (err) {
+			int detach = creative_zxr_unbind_playback(chip);
+
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: Direct prepare failed (%d), cleanup %d\n",
+					     err, detach);
+		}
+	}
+	return err;
+}
+
+static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
+{
+	int err;
+
+	err = zxr_mute_pins(chip);
+	err = err ?: zxr_scp(chip, 0x96, 0x3a, 0x3f800000);
+	if (output == ZXR_DIRECT) {
+		err = err ?: zxr_outfx_bypass(chip);
+		if (!err) {
+			/* A timed-out stop may already have removed the route. */
+			chip->zxr_processed_route_ready = false;
+			err = zxr_stop_playback_route(chip);
+		}
+		err = err ?: zxr_set_dsp_playback_ref(chip, false);
+		/* Unmute during prepare, once the new converter is ready. */
+		return err ?: zxr_select_rca(chip);
+	}
+	if (!chip->zxr_processed_route_ready)
+		err = err ?: zxr_restore_processed_route(chip);
+	if (output == ZXR_HEADPHONES)
+		err = err ?: zxr_scp(chip, 0x80, 0x04, 0); /* headphones */
+	return err ?: zxr_setup_output(chip, output == ZXR_SPEAKERS);
+}
+
+static int zxr_output_info(struct snd_kcontrol *kc,
+			   struct snd_ctl_elem_info *info)
+{
+	static const char * const names[] = {
+		[ZXR_HEADPHONES] = "Headphones",
+		[ZXR_SPEAKERS] = "Speakers",
+		[ZXR_DIRECT] = "Direct Stereo",
+	};
+
+	return snd_ctl_enum_info(info, 1, ARRAY_SIZE(names), names);
+}
+
+static int zxr_output_get(struct snd_kcontrol *kc,
+			  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.enumerated.item[0] = chip->zxr_output;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_output_put(struct snd_kcontrol *kc,
+			  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	unsigned int output = value->value.enumerated.item[0];
+	struct snd_pcm_runtime *runtime;
+	enum zxr_output previous;
+	bool change_dac;
+	int err, recovery, retries = 0;
+
+	if (output > ZXR_DIRECT)
+		return -EINVAL;
+retry:
+	mutex_lock(&chip->zxr_mutex);
+	previous = chip->zxr_output;
+	change_dac = (previous == ZXR_DIRECT) != (output == ZXR_DIRECT);
+	err = zxr_mixer_ready(chip);
+	if (err || (chip->zxr_output_valid && output == previous))
+		goto out;
+
+	runtime = chip->playback_substream ? chip->playback_substream->runtime : NULL;
+	/* ALSA publishes PREPARED after our prepare callback returns. Never
+	 * wait for its transaction lock while holding the driver's mutex.
+	 */
+	if (change_dac && runtime && !mutex_trylock(&runtime->buffer_mutex)) {
+		mutex_unlock(&chip->zxr_mutex);
+		if (++retries == 20)
+			return -EBUSY;
+		usleep_range(1000, 2000);
+		goto retry;
+	}
+	if (change_dac || !chip->zxr_output_valid) {
+		zxr_output_valid(chip, false);
+		err = creative_zxr_stop_playback(chip, change_dac);
+		if (change_dac && runtime)
+			mutex_unlock(&runtime->buffer_mutex);
+		if (!err && change_dac)
+			err = creative_zxr_unbind_playback(chip);
+		if (err) {
+			zxr_mute_pins(chip);
+			goto out;
+		}
+	}
+	/* Both processed outputs use the same DAC and DMA stream. */
+	err = zxr_apply_output(chip, output);
+	if (err) {
+		recovery = zxr_apply_output(chip, previous);
+		if (recovery) {
+			int stop_err, mute_err;
+
+			zxr_output_valid(chip, false);
+			stop_err = creative_zxr_stop_playback(chip, false);
+			mute_err = zxr_mute_pins(chip);
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: output recovery failed (%d), DMA stop %d, output mute %d\n",
+					     recovery, stop_err, mute_err);
+		} else {
+			zxr_output_valid(chip, true);
+		}
+		goto out;
+	}
+	chip->zxr_output = output;
+	zxr_output_valid(chip, true);
+	err = 1;
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_output = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Output Select",
+	.info = zxr_output_info,
+	.get = zxr_output_get,
+	.put = zxr_output_put,
+};
+
+static int zxr_add_playback_controls(struct creative_chip *chip)
+{
+	int err = zxr_add_outfx_controls(chip);
+
+	return err ?: snd_ctl_add(chip->card, snd_ctl_new1(&zxr_output, chip));
+}
 
 static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
 				  struct snd_ctl_elem_value *value)
@@ -298,6 +527,13 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
+	if (chip->zxr_output != ZXR_HEADPHONES || !chip->zxr_output_valid) {
+		if (high)
+			err = -EBUSY;
+		else if (!chip->zxr_hp_gain_valid || chip->zxr_hp_high_gain)
+			err = -EIO;
+		goto out;
+	}
 	was_valid = chip->zxr_hp_gain_valid;
 	was_high = chip->zxr_hp_high_gain;
 	if (was_valid && high == was_high) {
@@ -579,13 +815,18 @@ static int zxr_add_controls(struct creative_chip *chip)
 	return err;
 }
 
-static int zxr_hold_reset(struct creative_chip *chip)
+int creative_zxr_hold_reset(struct creative_chip *chip)
 {
 	u32 ctl;
+	int err;
 
 	creative_hda_writel(chip, AZX_REG_GCTL, 0);
-	return readl_poll_timeout(chip->hda_regs + AZX_REG_GCTL, ctl,
-				  !(ctl & AZX_GCTL_RESET), 1000, 20000);
+	err = readl_poll_timeout(chip->hda_regs + AZX_REG_GCTL, ctl,
+				 !(ctl & AZX_GCTL_RESET), 1000, 20000);
+	chip->zxr_in_reset = !err;
+	if (!err)
+		creative_zxr_release_dma(chip);
+	return err;
 }
 
 static int zxr_hda_start(struct creative_chip *chip)
@@ -603,8 +844,11 @@ static int zxr_hda_start(struct creative_chip *chip)
 	chip->playback_stream_tag = 1;
 
 	creative_hda_writel(chip, AZX_REG_INTCTL, 0);
-	err = zxr_hold_reset(chip);
-	err = err ?: creative_ae9_hw_reset(chip);
+	err = creative_zxr_hold_reset(chip);
+	if (err)
+		return err;
+	chip->zxr_in_reset = false;
+	err = creative_ae9_hw_reset(chip);
 	if (err)
 		return err;
 
@@ -628,7 +872,7 @@ static int zxr_hda_start(struct creative_chip *chip)
 
 static int zxr_bringup(struct creative_chip *chip)
 {
-	int err;
+	int err, clock_err = 0;
 
 	mutex_lock(&chip->zxr_mutex);
 	if (!chip->card) {
@@ -647,6 +891,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	chip->zxr_streams_touched = false;
 	chip->zxr_mic_needs_setup = false;
 	zxr_route_valid(chip, false);
+	zxr_output_valid(chip, false);
 	chip->zxr_capture_primed = false;
 	chip->zxr_capture_diag_done = false;
 	chip->card_hung = false;
@@ -654,6 +899,11 @@ static int zxr_bringup(struct creative_chip *chip)
 	chip->corb_to_run = 0;
 	chip->codec_ok_mask = 0;
 	WRITE_ONCE(chip->pb_format, 0);
+	chip->zxr_playback_nid = 0;
+	chip->zxr_direct_cleanup = false;
+	chip->zxr_dsp_playback_ref = ZXR_DSP_REF_ABSENT;
+	chip->zxr_processed_route_ready = false;
+	chip->zxr_src_clock = 0;
 	WRITE_ONCE(chip->cap_format, 0);
 	WRITE_ONCE(chip->zxr_wuh_format, 0);
 	chip->zxr_wuh_pin_touched = false;
@@ -680,16 +930,52 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (err)
 		goto out;
 	chip->zxr_streams_touched = true;
-	err = zxr_route_acm(chip);
+	err = zxr_route_init(chip, &clock_err);
 	if (err) {
-		dev_err(chip->dev, "ZxR: ACM routing failed (%d)\n", err);
+		dev_err(chip->dev, "ZxR: routing failed (%d)\n", err);
 		goto out;
+	}
+	if (clock_err)
+		err = clock_err;
+	else if (chip->zxr_output == ZXR_DIRECT)
+		err = zxr_apply_output(chip, ZXR_DIRECT);
+	else
+		err = zxr_setup_output(chip, chip->zxr_output == ZXR_SPEAKERS);
+	if (creative_ae9_dead(chip))
+		err = -ENODEV;
+	if (err) {
+		int mute_err;
+
+		if (err == -ENODEV) {
+			dev_err(chip->dev, "ZxR: output routing failed (%d)\n", err);
+			goto out;
+		}
+		/* Keep capture available only after confirming the outputs are off. */
+		mute_err = zxr_mute_pins(chip);
+		if (creative_ae9_dead(chip))
+			mute_err = -ENODEV;
+		if (mute_err) {
+			dev_err(chip->dev,
+				"ZxR: output routing failed (%d), output mute failed (%d)\n",
+				err, mute_err);
+			err = mute_err;
+			goto out;
+		}
+		dev_warn(chip->dev, "ZxR: playback unavailable (%d); reselect the output to retry\n",
+			 err);
+		err = 0;
+	} else {
+		zxr_output_valid(chip, true);
 	}
 	memset(&chip->zxr_infx_applied, 0, sizeof(chip->zxr_infx_applied));
 	zxr_route_valid(chip, !chip->zxr_mic_needs_setup);
 	WRITE_ONCE(chip->dsp_done, 1);
 	WRITE_ONCE(chip->suspended, false);
-	dev_info(chip->dev, "ZxR: ACM headphones configured, microphone %s\n",
+	dev_info(chip->dev, "ZxR: %s, microphone %s\n",
+		 !chip->zxr_output_valid ? "playback unavailable" :
+		 chip->zxr_output == ZXR_DIRECT ? "RCA Direct Stereo selected" :
+		 chip->zxr_output == ZXR_SPEAKERS ? "RCA speakers configured" :
+		 "ACM headphones configured",
 		 chip->zxr_mic_needs_setup ? "waiting for D0" : "configured");
 out:
 	mutex_unlock(&chip->zxr_mutex);
@@ -699,13 +985,16 @@ out:
 static void zxr_shutdown(struct creative_chip *chip, const char *why)
 {
 	bool codec_io, was_valid, was_high;
+	unsigned int i;
 	int err = 0, mic_err, gain_err;
 
-	if (chip->pcm)
-		snd_pcm_suspend_all(chip->pcm);
-	if (chip->zxr_wuh_pcm)
-		snd_pcm_suspend_all(chip->zxr_wuh_pcm);
+	/* Remove and probe unwind can reach here after snd_card_free(). */
+	if (chip->card) {
+		for (i = 0; i < chip->npcms; i++)
+			snd_pcm_suspend_all(chip->pcms[i]);
+	}
 	mutex_lock(&chip->zxr_mutex);
+	zxr_output_valid(chip, false);
 	WRITE_ONCE(chip->dsp_done, 0);
 	ae9_irq_hands_off(chip);
 	if (chip->zxr_irq_registered)
@@ -740,8 +1029,9 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		if (!err && chip->zxr_streams_touched) {
 			err = zxr_stream(chip, 0x03, false);
 			err = err ?: zxr_stream(chip, 0x04, false);
-			err = err ?: zxr_stream(chip, 0x14, false);
-			err = err ?: zxr_stream(chip, 0x0c, false);
+			err = err ?: zxr_stop_playback_route(chip);
+			if (chip->zxr_dsp_playback_ref == ZXR_DSP_REF_OWNED)
+				err = err ?: zxr_stream(chip, ZXR_DSP_PLAYBACK_STREAM, false);
 			err = err ?: zxr_rate(chip, 0x41, ZXR_SR_192);
 			err = err ?: zxr_rate(chip, 0x91, ZXR_SR_192);
 			err = err ?: creative_dsp_chipio_write(chip, 0x18a020, 0x83);
@@ -754,7 +1044,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	}
 	if (chip->corb_buf)
 		creative_ae9_corb_free(chip);
-	err = zxr_hold_reset(chip);
+	err = creative_zxr_hold_reset(chip);
 	pci_clear_master(chip->pci);
 	if (err)
 		dev_warn(chip->dev, "ZxR: controller reset timed out (%d)\n", err);

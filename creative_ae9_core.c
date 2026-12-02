@@ -40,9 +40,10 @@ MODULE_LICENSE("GPL");
 MODULE_VERSION(CREATIVE_AE9_DRV_VERSION);
 
 #define CREATIVE_SUBSYS_ZXR_PCI	0x0010
+#define CREATIVE_SUBSYS_ZXR_PCI_ALT	0x0033
 
-/* The PCI subsystem ID is shared; only an explicitly selected BDF may
- * reach the codec identification step. Do not add it to the PCI table.
+/* The 0x0010 subsystem ID is shared with the Z series. Require an
+ * explicit BDF and verify the codec for both PCI subsystem IDs.
  */
 static char *zxr;
 module_param(zxr, charp, 0444);
@@ -50,7 +51,7 @@ MODULE_PARM_DESC(zxr, "Experimental ZxR takeover at this PCI address");
 
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
-static int zxr_add_outfx_controls(struct creative_chip *chip);
+static int zxr_add_playback_controls(struct creative_chip *chip);
 static void zxr_shutdown(struct creative_chip *chip, const char *why);
 
 /* seconds after a bring-up during which phantom power "on" is refused */
@@ -266,8 +267,7 @@ DEFINE_SEQ_ATTRIBUTE(vlog_seq);
  * driver on an AE-7 by itself. The AE-5 and AE-5 Plus are 1102:0012
  * (subsystems 0x0051, 0x0191), as are the Recon3D, Z and ZxR (in-tree
  * snd_hda_intel + ca0132). None of them may get the AE-9 bus reset, BAR2
- * set-up and Windows replay: ae9_board_lookup() refuses them if a
- * driver_override or new_id sends one here anyway.
+ * set-up and Windows replay. The ZxR has a separate, opt-in probe path.
  *
  * Creative's CtxHda.inf also lists 1102:0012 with the AE-9 and AE-7
  * subsystems, but every AE-9 and AE-7 seen is 1102:0010. The INF's
@@ -319,8 +319,18 @@ static const struct {
 #define AE9_REFUSED "%s (PCI %04x:%04x, subsystem %04x:%04x): %s. Leaving it alone; " \
 	"if a driver_override or new_id sent it here, remove that so its own driver can take it\n"
 
+static bool zxr_pci_match(const struct pci_dev *pdev)
+{
+	return pdev->vendor == PCI_VENDOR_ID_CREATIVE &&
+	       pdev->device == DEVICE_Z_AE5 &&
+	       pdev->subsystem_vendor == PCI_VENDOR_ID_CREATIVE &&
+	       (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI ||
+		pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI_ALT);
+}
+
 /* the AE-9's BAR layout, or NULL (logged) for any other device */
-static const struct creative_ae9_bar_layout *ae9_board_lookup(struct pci_dev *pdev)
+static const struct creative_ae9_bar_layout *
+ae9_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
 {
 	static const struct creative_ae9_bar_layout ae9_layout = {
 		.hda_bar = 0, .ext_bar = 2, .ext_min_size = 0x4000,
@@ -329,10 +339,7 @@ static const struct creative_ae9_bar_layout *ae9_board_lookup(struct pci_dev *pd
 	bool known = false;
 	unsigned int i;
 
-	if (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI &&
-	    pdev->vendor == PCI_VENDOR_ID_CREATIVE &&
-	    pdev->device == DEVICE_Z_AE5 &&
-	    pdev->subsystem_vendor == PCI_VENDOR_ID_CREATIVE) {
+	if (zxr_candidate) {
 		if (!zxr || strcmp(zxr, pci_name(pdev))) {
 			dev_info(&pdev->dev,
 				 "Creative Z-series card: this slot was not selected for ZxR support\n");
@@ -800,8 +807,8 @@ static void ae9_rt_ff_report(struct creative_chip *chip, unsigned int ff,
  */
 #define AE9_STABLE_TRIES	5
 
-static int ae9_chipio_read_stable(struct creative_chip *chip, u32 a, u32 *v,
-				  unsigned int *unsteady)
+static int ae9_chipio_read_pair(struct creative_chip *chip, u32 a, u32 *v,
+				unsigned int *unsteady)
 {
 	u32 prev, cur;
 	unsigned int i;
@@ -819,7 +826,16 @@ static int ae9_chipio_read_stable(struct creative_chip *chip, u32 a, u32 *v,
 		prev = cur;
 	}
 	*v = cur;
-	return 0;
+	return -EAGAIN;
+}
+
+static int ae9_chipio_read_stable(struct creative_chip *chip, u32 a, u32 *v,
+				  unsigned int *unsteady)
+{
+	int err = ae9_chipio_read_pair(chip, a, v, unsteady);
+
+	/* Existing routes also accept the last sample after bounded retries. */
+	return err == -EAGAIN ? 0 : err;
 }
 
 static void ae9_rt_write_checked(struct creative_chip *chip, u32 a, u32 want,
@@ -1641,25 +1657,31 @@ static int ae9_8051_queue_depth(struct creative_chip *chip)
  * Wait (up to ~100 ms) until the 8051 has worked through its queue. quiet:
  * a short wait goes to the debug log only (a giving up is always logged).
  */
-static void ae9_8051_wait_idle_q(struct creative_chip *chip, const char *why, bool quiet)
+static int ae9_8051_wait_idle_q(struct creative_chip *chip, const char *why, bool quiet)
 {
 	int d = 0, i;
 
 	mutex_lock(&chip->replay_mutex);
-	for (i = 0; i < 100; i++) {
+	for (i = 0; ; i++) {
 		d = ae9_8051_queue_depth(chip);
-		if (d <= 0)
+		if (d <= 0 || i == 100)
 			break;
 		mutex_unlock(&chip->replay_mutex);
 		usleep_range(1000, 1500);
 		mutex_lock(&chip->replay_mutex);
 	}
 	mutex_unlock(&chip->replay_mutex);
-	if (i && quiet && d <= 0)
+	if (d < 0)
+		dev_warn_ratelimited(chip->dev, "router chip: queue read failed (%s): %d\n",
+				     why, d);
+	else if (d > 0)
+		dev_info(chip->dev, "router chip: queue still busy after %d waits (%s)\n",
+			 i, why);
+	else if (i && quiet)
 		ae9_dbg(chip, "router chip: queue idle after %d ms (%s)\n", i, why);
 	else if (i)
-		dev_info(chip->dev, "router chip: queue idle after %d ms (%s)%s\n", i, why,
-			d > 0 ? ", gave up" : "");
+		dev_info(chip->dev, "router chip: queue idle after %d ms (%s)\n", i, why);
+	return d > 0 ? -ETIMEDOUT : d;
 }
 
 static void ae9_8051_wait_idle(struct creative_chip *chip, const char *why)
@@ -1681,6 +1703,11 @@ static int ae9_8051_xram_byte_locked(struct creative_chip *chip, u16 addr)
 		    creative_ae9_corb_send_verb_sync(chip, 0x11570e00 | (addr >> 8), &r) < 0 ||
 		    creative_ae9_corb_send_verb_sync(chip, 0x115f0700, &r) < 0)
 			break;
+		/* A failed HDA response is distinct from the XRAM byte 0xff. */
+		if (r == U32_MAX) {
+			prev = U32_MAX;
+			continue;
+		}
 		r &= 0xff;
 		if (r == prev) {
 			v = r;
@@ -5392,11 +5419,12 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 			      const struct pci_device_id *ent)
 {
 	const struct creative_ae9_bar_layout *layout;
+	bool zxr_candidate = zxr_pci_match(pdev);
 	struct creative_chip *chip;
 	int ret;
 
 	/* Select the board before enabling or mapping the function. */
-	layout = ae9_board_lookup(pdev);
+	layout = ae9_board_lookup(pdev, zxr_candidate);
 	if (!layout)
 		return -ENODEV;
 
@@ -5406,7 +5434,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 		return ret;
 	}
 
-	if (pdev->subsystem_device != CREATIVE_SUBSYS_ZXR_PCI)
+	if (!zxr_candidate)
 		pci_set_master(pdev);
 
 
@@ -5445,7 +5473,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
 	if (!chip)
 		return -ENOMEM;
-	if (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI)
+	if (zxr_candidate)
 		chip->board = &ae9_board_zxr;
 	else if (pdev->subsystem_device == CREATIVE_SUBSYS_AE7)
 		chip->board = &ae9_board_ae7;
@@ -5638,9 +5666,9 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	ret = snd_ctl_add(chip->card, snd_ctl_new1(&card_model_control, chip));
 	if (ret < 0)
 		dev_warn(chip->dev, "Card Model control not added (%d)\n", ret);
-	/* Append the ZxR effects after all existing control IDs. */
+	/* Preserve the ZxR mixer IDs when adding playback controls. */
 	if (ae9_is_zxr(chip)) {
-		ret = zxr_add_outfx_controls(chip);
+		ret = zxr_add_playback_controls(chip);
 		if (ret < 0)
 			goto err_card;
 	}
@@ -5990,6 +6018,11 @@ static void creative_ae9_remove(struct pci_dev *pdev)
 	/* Windows' shutdown */
 	if (!chip->suspended)
 		creative_ae9_win_shutdown(chip, "unload");
+	if (ae9_is_zxr(chip) && pci_dev_is_disconnected(pdev)) {
+		mutex_lock(&chip->zxr_mutex);
+		creative_zxr_release_dma(chip);
+		mutex_unlock(&chip->zxr_mutex);
+	}
 
 	/* and anything win_shutdown's own effect re-sends queued */
 	creative_ae9_stop_works(chip);

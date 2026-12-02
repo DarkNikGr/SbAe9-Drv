@@ -22,6 +22,7 @@
 #include <linux/hrtimer.h>
 #include <linux/bitmap.h>
 #include <sound/core.h>
+#include <sound/memalloc.h>
 #include <sound/hda_register.h>
 #include "creative_ae9_board.h"	/* the board layer: the AE-9, the AE-7 */
 
@@ -70,6 +71,31 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 /* What U Hear: extra capture slot 1, HDA input descriptor 2. */
 #define AE9_XCAP_WUH 1
 #define AE9_WUH_STREAM_IDX 2
+
+enum zxr_output {
+	ZXR_HEADPHONES,
+	ZXR_SPEAKERS,
+	ZXR_DIRECT,
+};
+
+enum zxr_dsp_playback_ref {
+	ZXR_DSP_REF_ABSENT,
+	ZXR_DSP_REF_OWNED,
+	ZXR_DSP_REF_UNKNOWN,
+};
+
+enum zxr_pcm_path {
+	ZXR_PCM_PLAYBACK,
+	ZXR_PCM_MIC,
+	ZXR_PCM_WUH,
+};
+
+struct zxr_retained_dma {
+	struct snd_dma_buffer audio;
+	void *bdl;
+	dma_addr_t addr;
+	size_t size;
+};
 
 enum zxr_infx_control {
 	ZXR_INFX_MASTER,
@@ -617,10 +643,21 @@ struct creative_chip {
 	const struct ae9_board	*board;
 	struct ae7_state	ae7;
 	struct mutex		zxr_mutex;
-	spinlock_t		zxr_start_lock; /* capture START versus route changes */
+	spinlock_t		zxr_start_lock; /* PCM START versus route changes */
+	struct zxr_retained_dma	zxr_retained[ZXR_PCM_WUH + 1];
+	bool			zxr_in_reset; /* confirmed GCTL reset; under zxr_mutex */
 	bool			zxr_codec_valid;
 	bool			zxr_streams_touched;
 	bool			zxr_irq_registered;
+	enum zxr_output		zxr_output; /* under zxr_mutex */
+	bool			zxr_output_valid; /* under zxr_start_lock */
+	bool			zxr_processed_route_ready; /* under zxr_mutex */
+	u8			zxr_src_clock; /* last verified clock, 0 if unknown */
+	u8			zxr_playback_nid; /* tag programmed or attempted */
+	bool			zxr_direct_cleanup; /* RCA pin and stream 0x14 */
+	enum zxr_dsp_playback_ref zxr_dsp_playback_ref; /* under zxr_mutex */
+	u8			zxr_dsp_ref_floor; /* count without our reference */
+	u8			zxr_dsp_ref_bindings; /* active 0x05 and 0x0b */
 	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
 	bool			zxr_hp_high_gain; /* under zxr_mutex */
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */
@@ -643,6 +680,12 @@ struct creative_chip {
 extern const struct ae9_board ae9_board_zxr;
 int creative_zxr_load_firmware(struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
+int creative_zxr_hold_reset(struct creative_chip *chip);
+void creative_zxr_release_dma(struct creative_chip *chip);
+int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare);
+int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
+			       u8 tag, unsigned int rate);
+int creative_zxr_unbind_playback(struct creative_chip *chip);
 int creative_zxr_recover_capture(struct creative_chip *chip);
 int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
 int creative_zxr_prepare_wuh(struct creative_chip *chip);

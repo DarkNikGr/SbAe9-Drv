@@ -491,6 +491,32 @@ static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
 	return err;
 }
 
+static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
+{
+	u32 target = muted ? 0x3f800000 : 0;
+	u32 mute = U32_MAX;
+	int attempt, err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	/* Verify the DSP applied the requested state before changing the layout. */
+	for (attempt = 0; attempt < 3; attempt++) {
+		if (attempt)
+			usleep_range(10000, 11000);
+		err = zxr_effect_scp(chip, 0x96, 0x3a, target);
+		err = err ?: creative_dsp_out_mute_get(chip, &mute);
+		if (err)
+			goto failed;
+		if (mute == target)
+			return 0;
+	}
+	err = -EIO;
+failed:
+	dev_warn_ratelimited(chip->dev,
+			     "ZxR: RCA DSP mute %#x not confirmed (%d, read %#x)\n",
+			     target, err, mute);
+	return err;
+}
+
 int creative_zxr_prepare_wuh(struct creative_chip *chip)
 {
 	int err;
@@ -680,6 +706,8 @@ static void zxr_log_mic_state(struct creative_chip *chip, const char *stage)
 	zxr_log_stream_routes(chip, stage, 0x04);
 }
 
+static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on);
+
 static int zxr_start_dsp_streams(struct creative_chip *chip)
 {
 	static const u8 streams[] = { 0x0c, 0x03, 0x04 };
@@ -707,7 +735,8 @@ static int zxr_start_dsp_streams(struct creative_chip *chip)
 		return err;
 	/* Keep the firmware DMA allocation order used by ca0132. */
 	for (i = 0; i < ARRAY_SIZE(streams); i++) {
-		err = zxr_stream(chip, streams[i], true);
+		err = i ? zxr_stream(chip, streams[i], true) :
+			  zxr_set_dsp_playback_ref(chip, true);
 		if (err)
 			return err;
 		msleep(75);
@@ -872,13 +901,326 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
-	if (!err)
-		zxr_outfx_restore(chip);
+	err = err ?: zxr_outfx_restore(chip, false);
 	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
 	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
 }
 
-static int zxr_route_acm(struct creative_chip *chip)
+static int zxr_select_rca(struct creative_chip *chip)
+{
+	bool was_valid = chip->zxr_hp_gain_valid;
+	bool was_high = chip->zxr_hp_high_gain;
+	int err;
+
+	/* Windows RCA stereo selection, with the other analog pins muted. */
+	err = zxr_gpio_command(chip, 0x102);
+	err = err ?: zxr_gpio_command(chip, 0x103);
+	err = err ?: zxr_gpio_command(chip, 0x005);
+	err = err ?: zxr_set_headphone_gain(chip, false);
+	zxr_headphone_gain_notify(chip, was_valid, was_high);
+	return err ?: zxr_param(chip, 0x0d, 0x24); /* DAC2PORT: speakers */
+}
+
+static int zxr_enable_rca_pins(struct creative_chip *chip)
+{
+	int err;
+
+	err = zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE,
+			AC_EAPDBTL_EAPD);
+	return err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, AC_PINCTL_OUT_EN);
+}
+
+static int zxr_setup_speakers(struct creative_chip *chip)
+{
+	int err;
+
+	err = zxr_select_rca(chip);
+	err = err ?: zxr_scp(chip, 0x96, 0x15, 0); /* no LFE redirection */
+	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
+	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	err = err ?: zxr_outfx_restore(chip, true);
+	err = err ?: zxr_enable_rca_pins(chip);
+	return err ?: zxr_speaker_mute(chip, false);
+}
+
+static int zxr_setup_output(struct creative_chip *chip, bool speakers)
+{
+	return speakers ? zxr_setup_speakers(chip) : zxr_setup_headphones(chip);
+}
+
+#define ZXR_PLAYBACK_STREAM	0x14
+#define ZXR_DIRECT_REF_STREAM	0x07
+#define ZXR_DSP_PLAYBACK_STREAM	0x0c
+#define ZXR_PLAYBACK_CP		0x48
+#define ZXR_RCA_SRC_CP		0x91
+#define ZXR_RCA_SRC_CTL		0x18a020
+#define ZXR_SRC_CLOCK_96	0x43
+#define ZXR_SRC_CLOCK_192	0x83
+#define ZXR_DIRECT_MAX_PAIRS	16
+
+static int zxr_check_idle_queue(struct creative_chip *chip)
+{
+	int depth;
+
+	lockdep_assert_held(&chip->replay_mutex);
+	depth = ae9_8051_queue_depth(chip);
+	return depth > 0 ? -ETIMEDOUT : depth;
+}
+
+static int zxr_idle_stream_refs(struct creative_chip *chip, u16 address)
+{
+	int refs;
+
+	/* A timed-out START may still be queued with the count at zero. */
+	refs = ae9_8051_wait_idle_q(chip, "ZxR playback reference", true);
+	if (refs)
+		return refs;
+	mutex_lock(&chip->replay_mutex);
+	refs = zxr_check_idle_queue(chip);
+	if (!refs)
+		refs = ae9_8051_xram_byte_locked(chip, address);
+	mutex_unlock(&chip->replay_mutex);
+	return refs;
+}
+
+static int zxr_stop_playback_route(struct creative_chip *chip)
+{
+	const u16 address = AE9_XRAM_STREAM_REFS(ZXR_PLAYBACK_STREAM);
+	int refs, err;
+
+	refs = zxr_idle_stream_refs(chip, address);
+	if (refs <= 0)
+		return refs;
+	if (refs != 1)
+		return -EBUSY;
+	err = zxr_stream(chip, ZXR_PLAYBACK_STREAM, false);
+	if (err)
+		return err;
+	err = read_poll_timeout(ae9_8051_xram_byte, refs, refs <= 0,
+				1000, 100000, false, chip, address);
+	return err ?: refs;
+}
+
+static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
+{
+	enum zxr_dsp_playback_ref target = on ? ZXR_DSP_REF_OWNED : ZXR_DSP_REF_ABSENT;
+	int refs, host, wuh, expected, actual, err, command_err;
+	u8 bindings;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (chip->zxr_dsp_playback_ref == target)
+		return 0;
+	/* Binds of DAC 0x02 and What U Hear can each contribute one ref.
+	 * zxr_mutex excludes new binds once their firmware work is idle.
+	 */
+	refs = zxr_idle_stream_refs(chip, AE9_XRAM_STREAM0C_REFS);
+	if (refs < 0 || refs >= U8_MAX)
+		return refs < 0 ? refs : -EIO;
+	host = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(0x05));
+	wuh = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(0x0b));
+	if (host < 0 || wuh < 0 || host == U8_MAX || wuh == U8_MAX ||
+	    refs < !!host + !!wuh)
+		return -EIO;
+	bindings = (host ? BIT(0) : 0) | (wuh ? BIT(1) : 0);
+	if (chip->zxr_dsp_playback_ref == ZXR_DSP_REF_UNKNOWN) {
+		if (bindings != chip->zxr_dsp_ref_bindings)
+			return -EAGAIN;
+		if (refs == chip->zxr_dsp_ref_floor)
+			chip->zxr_dsp_playback_ref = ZXR_DSP_REF_ABSENT;
+		else if (refs == chip->zxr_dsp_ref_floor + 1)
+			chip->zxr_dsp_playback_ref = ZXR_DSP_REF_OWNED;
+		else
+			return -EIO;
+		if (chip->zxr_dsp_playback_ref == target)
+			return 0;
+	}
+	if ((on && refs >= U8_MAX - 1) || (!on && refs <= !!host + !!wuh))
+		return -EIO;
+	if (on && !refs) {
+		err = zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_DSP_PLAYBACK_STREAM);
+		err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS, 6);
+		if (err)
+			return err;
+	}
+	/* What U Hear can hold a separate firmware reference to this stream. */
+	expected = refs + (on ? 1 : -1);
+	chip->zxr_dsp_ref_floor = on ? refs : expected;
+	chip->zxr_dsp_ref_bindings = bindings;
+	command_err = zxr_stream(chip, ZXR_DSP_PLAYBACK_STREAM, on);
+	err = read_poll_timeout(ae9_8051_xram_byte, actual,
+				actual == expected || creative_ae9_dead(chip), 1000, 100000,
+				false, chip, AE9_XRAM_STREAM0C_REFS);
+	if (!err && command_err && actual == expected)
+		actual = zxr_idle_stream_refs(chip, AE9_XRAM_STREAM0C_REFS);
+	if (!err && actual == expected && !creative_ae9_dead(chip)) {
+		chip->zxr_dsp_playback_ref = target;
+		return 0;
+	}
+	chip->zxr_dsp_playback_ref = ZXR_DSP_REF_UNKNOWN;
+	dev_warn_ratelimited(chip->dev,
+			     "ZxR: cannot verify DSP playback references (%d -> %d, expected %d)\n",
+			     refs, actual, expected);
+	return command_err ?: err ?: -EIO;
+}
+
+static int zxr_playback_route(struct creative_chip *chip, u8 dest, u8 rate)
+{
+	int err;
+
+	err = zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_PLAYBACK_STREAM);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_SOURCE_CONN, ZXR_PLAYBACK_CP);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, dest);
+	err = err ?: zxr_rate(chip, ZXR_PLAYBACK_CP, rate);
+	if (dest == ZXR_RCA_SRC_CP)
+		err = err ?: zxr_rate(chip, dest, ZXR_SR_96);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_PLAYBACK_STREAM);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS, 2);
+	return err ?: zxr_stream(chip, ZXR_PLAYBACK_STREAM, true);
+}
+
+static int zxr_write_src_clock(struct creative_chip *chip, u8 target)
+{
+	unsigned int unsteady = 0;
+	u32 active;
+	int err;
+
+	err = creative_dsp_chipio_write(chip, ZXR_RCA_SRC_CTL, target);
+	err = err ?: ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
+	return err ?: (active == target ? 0 : -EIO);
+}
+
+static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
+{
+	u8 target = high_rate ? ZXR_SRC_CLOCK_192 : ZXR_SRC_CLOCK_96;
+	unsigned int unsteady = 0;
+	bool reset;
+	u32 active;
+	int err, release;
+
+	err = ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
+	if (err || active == U32_MAX)
+		return err ?: -EIO;
+	reset = active != target || chip->zxr_src_clock != target;
+	chip->zxr_src_clock = 0;
+	if (reset) {
+		/* Windows holds the DAC in reset across the 96/192 kHz change. */
+		err = zxr_gpio_command(chip, 0x005);
+		err = err ?: zxr_gpio_command(chip, 0x002);
+		err = err ?: zxr_gpio_command(chip, 0x003);
+		usleep_range(10000, 15000);
+		err = err ?: zxr_gpio_command(chip, 0x000);
+	}
+	err = err ?: zxr_rate(chip, ZXR_RCA_SRC_CP, high_rate ? ZXR_SR_192 : ZXR_SR_96);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_DIRECT_REF_STREAM);
+	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, ZXR_RCA_SRC_CP);
+	if (reset) {
+		if (!high_rate)
+			err = err ?: zxr_gpio_command(chip, 0x004);
+		err = err ?: zxr_write_src_clock(chip, target);
+		if (high_rate)
+			err = err ?: zxr_gpio_command(chip, 0x104);
+		/* Release reset even after an uncertain command. */
+		usleep_range(10000, 11000);
+		release = zxr_gpio_command(chip, 0x100);
+		usleep_range(15000, 16000);
+		err = err ?: release;
+		err = err ?: zxr_gpio_command(chip, 0x005);
+		err = err ?: zxr_gpio_command(chip, 0x102);
+		err = err ?: zxr_gpio_command(chip, 0x103);
+	}
+	if (!err)
+		chip->zxr_src_clock = target;
+	return err;
+}
+
+static int zxr_direct_copy_routes(struct creative_chip *chip, unsigned int pairs,
+				  bool high_rate)
+{
+	struct zxr_route_entry entries[ZXR_DIRECT_MAX_PAIRS];
+	DECLARE_BITMAP(seen, ZXR_ROUTE_WORDS);
+	unsigned int n = 0, i, unsteady = 0;
+	int src, dest, err;
+
+	bitmap_zero(seen, ZXR_ROUTE_WORDS);
+	err = ae9_8051_wait_idle_q(chip, "ZxR Direct router", true);
+	if (err)
+		return err;
+	mutex_lock(&chip->replay_mutex);
+	err = zxr_check_idle_queue(chip);
+	if (err)
+		goto out;
+	err = -EIO;
+	src = ae9_8051_xram_byte_locked(chip, 0x1578 + ZXR_DIRECT_REF_STREAM);
+	dest = ae9_8051_xram_byte_locked(chip, 0x1578 + ZXR_PLAYBACK_STREAM);
+	while (src != 0xff && dest != 0xff) {
+		u32 from, to;
+
+		if (src < 0 || dest < 0 || n >= ARRAY_SIZE(entries) ||
+		    test_and_set_bit(src, seen) || test_and_set_bit(dest, seen))
+			goto out;
+		if (ae9_chipio_read_pair(chip, 0x190000 + 4 * src, &from, &unsteady) ||
+		    ae9_chipio_read_pair(chip, 0x190000 + 4 * dest, &to, &unsteady) ||
+		    (from >> 18) || (to >> 18) || !(from & BIT(16)) || !(to & BIT(16)))
+			goto out;
+		entries[n++] = (struct zxr_route_entry){ dest, (to & ~0xffU) | (from & 0xff) };
+		src = ae9_8051_xram_byte_locked(chip, AE9_XRAM_SLOT_NEXT + src);
+		dest = ae9_8051_xram_byte_locked(chip, AE9_XRAM_SLOT_NEXT + dest);
+	}
+	/* At 192 kHz the reference list ends before the destination does. */
+	if (n != pairs || src != 0xff || dest < 0 ||
+	    (dest != 0xff && (!high_rate || test_bit(dest, seen))))
+		goto out;
+	for (i = 0; i < n; i++) {
+		u32 addr = 0x190000 + 4 * entries[i].slot;
+		u32 actual;
+
+		if (creative_dsp_chipio_write(chip, addr, entries[i].value) ||
+		    ae9_chipio_read_pair(chip, addr, &actual, &unsteady) ||
+		    actual != entries[i].value)
+			goto out;
+	}
+	err = creative_dsp_chipio_write(chip, AE9_RT_APPLY, 1);
+out:
+	creative_dsp_chipio_addr_invalidate();
+	mutex_unlock(&chip->replay_mutex);
+	return err;
+}
+
+static int zxr_direct_route(struct creative_chip *chip, unsigned int rate)
+{
+	u8 cp_rate;
+	unsigned int pairs;
+	int err;
+
+	switch (rate) {
+	case 44100:
+		cp_rate = ZXR_SR_44_1;
+		pairs = 6;
+		break;
+	case 48000:
+		cp_rate = ZXR_SR_48;
+		pairs = 6;
+		break;
+	case 88200:
+		cp_rate = ZXR_SR_88_2;
+		pairs = 8;
+		break;
+	case 96000:
+		cp_rate = ZXR_SR_96;
+		pairs = 4;
+		break;
+	case 192000:
+		cp_rate = ZXR_SR_192;
+		pairs = 8;
+		break;
+	default:
+		return -EINVAL;
+	}
+	err = zxr_playback_route(chip, 0, cp_rate);
+	return err ?: zxr_direct_copy_routes(chip, pairs, rate == 192000);
+}
+
+static int zxr_processed_route(struct creative_chip *chip)
 {
 	static const struct zxr_route_entry dac[] = {
 		{ 0, 0x1f8c0 }, { 1, 0x1f9c1 }, { 2, 0x1fac6 }, { 3, 0x1fbc7 },
@@ -887,6 +1229,27 @@ static int zxr_route_acm(struct creative_chip *chip)
 		{ 2, 0x140c2 }, { 3, 0x141c3 }, { 4, 0x150c4 }, { 5, 0x151c5 },
 		{ 8, 0x142c8 }, { 9, 0x143c9 }, { 10, 0x152ca }, { 11, 0x153cb },
 	};
+	int err;
+
+	err = zxr_playback_route(chip, ZXR_RCA_SRC_CP, ZXR_SR_96);
+	err = err ?: zxr_remap(chip, ZXR_PLAYBACK_STREAM, dac, ARRAY_SIZE(dac));
+	err = err ?: zxr_remap(chip, ZXR_DSP_PLAYBACK_STREAM, dsp, ARRAY_SIZE(dsp));
+	chip->zxr_processed_route_ready = !err;
+	return err;
+}
+
+static int zxr_restore_processed_route(struct creative_chip *chip)
+{
+	int err;
+
+	err = zxr_stop_playback_route(chip);
+	err = err ?: zxr_direct_clock(chip, false);
+	err = err ?: zxr_set_dsp_playback_ref(chip, true);
+	return err ?: zxr_processed_route(chip);
+}
+
+static int zxr_route_init(struct creative_chip *chip, int *clock_err)
+{
 	int err;
 
 	/* Keep the analog outputs off while programming the DSP and relays. */
@@ -900,19 +1263,17 @@ static int zxr_route_acm(struct creative_chip *chip)
 	if (!err)
 		zxr_log_mic_state(chip, "before-start");
 	err = err ?: zxr_start_dsp_streams(chip);
-	if (!err)
-		zxr_log_mic_state(chip, "after-start");
-	err = err ?: creative_dsp_chipio_write(chip, 0x18a020, 0x43);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, 0x14);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_SOURCE_CONN, 0x48);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, 0x91);
-	err = err ?: zxr_rate(chip, 0x48, ZXR_SR_96);
-	err = err ?: zxr_rate(chip, 0x91, ZXR_SR_96);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, 0x14);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS, 2);
-	err = err ?: zxr_stream(chip, 0x14, true);
-	err = err ?: zxr_remap(chip, 0x14, dac, ARRAY_SIZE(dac));
-	err = err ?: zxr_remap(chip, 0x0c, dsp, ARRAY_SIZE(dsp));
+	if (err)
+		return err;
+	zxr_log_mic_state(chip, "after-start");
+	*clock_err = zxr_write_src_clock(chip, ZXR_SRC_CLOCK_96);
+	*clock_err = *clock_err ?: zxr_gpio_command(chip, 0x004);
+	if (*clock_err == -ENODEV || creative_ae9_dead(chip))
+		return -ENODEV;
+	if (!*clock_err) {
+		chip->zxr_src_clock = ZXR_SRC_CLOCK_96;
+		err = zxr_processed_route(chip);
+	}
 	err = err ?: zxr_scp(chip, 0x32, 0, 0x40000000);
 	err = err ?: zxr_scp(chip, 0x80, 4, 0);
 	/* Disable the two internal mic-to-output loopback paths. */
@@ -923,5 +1284,5 @@ static int zxr_route_acm(struct creative_chip *chip)
 		if (!err)
 			zxr_log_mic_state(chip, "after-mic");
 	}
-	return err ?: zxr_setup_headphones(chip);
+	return err;
 }

@@ -33,11 +33,14 @@ if [ ! -w "$override" ] || [ -L "$device/driver" ]; then
 fi
 if [ "$(cat "$device/vendor")" != 0x1102 ] ||
    [ "$(cat "$device/device")" != 0x0012 ] ||
-   [ "$(cat "$device/subsystem_vendor")" != 0x1102 ] ||
-   [ "$(cat "$device/subsystem_device")" != 0x0010 ]; then
+   [ "$(cat "$device/subsystem_vendor")" != 0x1102 ]; then
 	log "$bdf does not match the expected PCI IDs; skipping"
 	exit 0
 fi
+case "$(cat "$device/subsystem_device")" in
+	0x0010|0x0033) ;;
+	*) log "$bdf does not match a ZxR PCI subsystem ID; skipping"; exit 0 ;;
+esac
 case "$(cat "$override")" in
 	''|'(null)') ;;
 	*) log "$bdf already has a driver override; skipping"; exit 0 ;;

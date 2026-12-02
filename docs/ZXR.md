@@ -1,12 +1,13 @@
-# Experimental Sound Blaster ZxR ACM
+# Experimental Sound Blaster ZxR
 
-The main card and ACM headphone and microphone jacks use the stereo
+The front RCA output, ACM headphones and ACM microphone use the stereo
 duplex PCM `hw:CARD=ZxR,DEV=0`. ALSA exposes the rates reported by
 each converter in the ZxR Windows traces.
 
 | Endpoint | Sample rates (kHz) | PCM format |
 | --- | --- | --- |
-| Headphones | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Headphones and front RCA | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
 
@@ -25,24 +26,38 @@ knob low when testing because the desktop can restore a saved volume. The
 microphone uses analog bias. On a fresh probe, both channels start with
 +10 dB pin boost, following the ZxR Windows trace. The ADC and DSP
 capture level start at +9 dB, matching the saved native Linux mixer level.
-DBPro identity is reported when it responds. The exposed endpoints are
-the ACM and the main codec's What U Hear loopback.
+DBPro identity is reported when it responds.
+
+Choose Headphones or Speakers in the desktop sound settings when the
+ZxR PipeWire profile is installed, or use `Output Select` in alsamixer.
+Speakers routes playback to the front RCA connectors. A fresh driver
+probe starts on headphones. Switching between the two processed outputs
+briefly mutes playback while the existing PCM stream keeps running.
+If the switch and restoration of the previous route both fail, the
+driver stops playback. The selected output is reapplied on resume.
+If the playback clock cannot be verified at startup or resume, the driver
+keeps the outputs muted and continues microphone setup. Once the codec
+confirms the mute, select the desired output again with the ALSA
+`Output Select` control in alsamixer to retry playback.
 
 `ACM 600 Ohm Gain` switches the headphone relay to high gain for
 high-impedance headphones. Set both Master channels to -36 dB or lower
 before enabling the switch. The driver briefly disables the headphone
-pin during a change and starts again in low gain after resume. If a
-change fails and the output stays silent, select Off again to retry the
-pin. ALSA can replay a saved mixer switch setting before WirePlumber
-restores the output level. Save the switch off for low-impedance
-headphones.
+pin during a change and starts again in low gain after resume or an
+output change. The gain switch is available with the headphone output.
+If a gain change fails, select Off again to retry the pin. After an
+output change fails, reselect Headphones to recover the route before
+retrying the gain switch. ALSA can replay a saved mixer switch setting
+before WirePlumber restores the output level. Save the switch off for
+low-impedance headphones.
 
-### Headphone SBX and equalizer
+### Playback SBX and equalizer
 
 Select the ZxR in alsamixer and press F5. `SBX` enables the selected
 Surround, Dialog Plus, Smart Volume, Crystalizer and Bass effects on the
-stereo headphone stream. Each has a switch and a level. Smart Volume has
-Normal, Loud and Night modes. Each step on `FX Bass Crossover (10 Hz)`
+stereo playback stream on headphones or front RCA. Each has a switch and
+a level. Smart Volume has Normal, Loud and Night modes. Each step on
+`FX Bass Crossover (10 Hz)`
 adds 10 Hz (1 to 100 on the control, 10 to 1000 Hz). Playback Smart
 Volume and Mic Smart Volume are separate.
 
@@ -55,12 +70,39 @@ levels. Settings edited while an effect is off take effect when it is
 enabled. The driver restores the saved effects before releasing the DSP
 output mute on resume. If restoration fails, it tries to bypass all
 six effects and logs the error. The controls show the saved settings.
-Writing a setting again retries after a transport error. DSP effect
-writes are sent without an individual acknowledgment.
+Writing a setting again retries after a transport error. If the RCA
+effects cannot be recovered, the driver stops playback and tries to mute
+the RCA pin. Select Speakers again to retry the route. DSP effect writes
+are sent without an individual acknowledgment.
 
-The controls address the stereo headphone DSP path. Multichannel
-virtualization, Sound Blaster Command headphone profiles and the
-audible response of each effect at each host rate remain unverified.
+Multichannel virtualization, Sound Blaster Command headphone profiles and
+the audible response of each effect at each host rate remain unverified.
+
+### RCA Direct Stereo
+
+In pavucontrol, stop playback and select **RCA Direct Stereo** in the
+**Configuration** tab. Start at a low speaker volume for the first
+test. PipeWire applies volume and mute in software for this profile.
+The normal stereo duplex profile uses hardware Master volume and
+offers the Headphones and Speakers ports.
+
+Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
+controls retain the requested settings for the next processed playback.
+Returning to Speakers restores the saved SBX and EQ settings
+independently, including an EQ preset with SBX off. The output change
+requires the playback stream to prepare again. Explicitly ALSA-linked
+streams can also be stopped by the transition. Both Direct profiles
+include the microphone. The profile with What U Hear also includes
+loopback when PCM 2 is available. The loopback signal during Direct
+playback needs hardware validation.
+
+For raw ALSA use, select `Direct Stereo` with `Output Select` and use
+`hw:CARD=ZxR,DEV=1`. The raw Direct PCM is at line level. Reduce the
+analog speaker volume or use a software volume control before playing.
+Only one playback PCM can open at a time because they share the DMA
+descriptor. Use Speakers or Headphones with PCM 0. Select the matching
+output before preparing a raw stream. An inactive PCM accepts format
+probing for PipeWire and rejects playback until it is selected and prepared.
 
 ### Microphone
 
@@ -139,12 +181,22 @@ microphone endpoints remain on device 0. The loopback's position in the
 playback processing chain and its signal level need hardware validation.
 
 For desktop exposure, stage `config/creative-zxr.conf` in
-`/usr/share/alsa-card-profile/mixer/profile-sets/` and
+`/usr/share/alsa-card-profile/mixer/profile-sets/`,
+`config/creative-zxr-output.conf` and `config/creative-zxr-direct.conf` in
+`/usr/share/alsa-card-profile/mixer/paths/`, and
 `config/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
-ZxR kit. The rule matches the standalone driver only. The **Analog
-Stereo Duplex + What U Hear** profile exposes the mic and the loopback
-as separate sources, and the mic-only duplex profile is available as a
-fallback. The boot addon and the desktop files are separate artifacts.
+ZxR kit. The rule matches the standalone driver only. PipeWire exposes
+Headphones and Speakers as two ports on the stereo playback device.
+In pavucontrol, select either one under **Output Devices → Port**.
+The **Analog Stereo Duplex + What U Hear** profile exposes the mic and
+the loopback as separate sources, and the mic-only duplex profile is
+available as a fallback. The boot addon and the desktop files are
+separate artifacts.
+
+If the udev rule is already installed, the profile and its mixer paths
+can also be installed in the corresponding
+`~/.config/alsa-card-profile/mixer/` subdirectories. Restart the user
+WirePlumber service to apply the updated files in an active session.
 
 For WirePlumber 0.5, install `config/50-ae9-safe-volume.conf` in
 `/etc/wireplumber/wireplumber.conf.d/` when setting up the ZxR from source.
@@ -169,11 +221,13 @@ scripts/zxr-initramfs-addon.sh "$kernel" "/boot/initrd.img-$kernel" \
 For a one-shot boot, add `zxr_acm=0000:06:00.0` to the kernel command
 line, using the ZxR's actual PCI address, and load the addon after the
 unchanged base initrd with the bootloader. Keep the normal boot entry
-available. The address opts in only the selected ZxR. An AE-9 and an enabled AE-7
-can bind independently. The early addon snapshots the installed Creative
-module options and available AE firmware. Rebuild it after changing them. The PCI IDs are shared with other Creative boards, so the
-probe also requires the main codec subsystem ID `0x11020033` before
-programming board-specific registers. The early probe clears its
+available. The address opts in only the selected PCI slot. Both the early
+addon and the module accept PCI device `1102:0012` with subsystem
+`1102:0010` or `1102:0033`. Both variants require the main HDA codec
+subsystem ID `0x11020033` before programming ZxR-specific registers.
+An AE-9 and an enabled AE-7 can bind independently. The early addon
+snapshots the installed Creative module options and available AE firmware.
+Rebuild it after changing them. The early probe clears its
 override after attempting the bind. On failure it releases the slot
 for normal modalias probing.
 

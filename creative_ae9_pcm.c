@@ -462,15 +462,22 @@ static void creative_ae9_stream_start(struct creative_chip *chip,
 	wmb();
 }
 
+static void ae9_sd_clear_run(struct creative_chip *chip, unsigned int base,
+			     u32 ctl)
+{
+	ctl &= ~SD_CTL_DMA_START;
+	ae9_writel_flush(chip, ctl & SD_CTL_WMASK,
+			 chip->hda_regs + base + AZX_REG_SD_CTL);
+	/* Order the stop write before subsequent descriptor writes. */
+	wmb();
+}
+
 static void creative_ae9_stream_stop(struct creative_chip *chip,
 				      unsigned int base)
 {
-	u32 ctl;
+	u32 ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 
-	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
-	ctl &= ~SD_CTL_DMA_START;
-	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
-	wmb();
+	ae9_sd_clear_run(chip, base, ctl);
 	ae9_sd_wait_stopped(chip, base, "after stop");
 }
 

@@ -128,6 +128,12 @@ static bool zxr_outfx_on(const struct zxr_outfx_state *fx, unsigned int id)
 	return fx->value[id] && (id == ZXR_EQ_SWITCH || fx->value[ZXR_SBX_MASTER]);
 }
 
+/* Windows keeps the EQ independent of the stereo speaker layout. */
+static int zxr_speaker_config(struct creative_chip *chip, bool sbx)
+{
+	return zxr_scp(chip, 0x80, 0x04, fx_f32(sbx ? 1 : 8, 1));
+}
+
 /* Try every switch even if one of the writes fails. */
 static int zxr_outfx_switches(struct creative_chip *chip,
 			      const struct zxr_outfx_state *next,
@@ -151,15 +157,29 @@ static int zxr_outfx_switches(struct creative_chip *chip,
 	return first;
 }
 
+static int zxr_outfx_bypass(struct creative_chip *chip)
+{
+	static const struct zxr_outfx_state bypass;
+
+	return zxr_outfx_switches(chip, &bypass, NULL);
+}
+
 /* Under zxr_mutex. Re-send parameters before enabling their effect. A
  * slider on a disabled effect is saved without changing the live signal.
  */
 static int zxr_outfx_apply(struct creative_chip *chip,
 			   const struct zxr_outfx_state *next,
-			   const struct zxr_outfx_state *old)
+			   const struct zxr_outfx_state *old, bool speakers)
 {
 	unsigned int i;
 	int err;
+
+	if (speakers && (!old || old->value[ZXR_SBX_MASTER] !=
+				 next->value[ZXR_SBX_MASTER])) {
+		err = zxr_speaker_config(chip, next->value[ZXR_SBX_MASTER]);
+		if (err)
+			return err;
+	}
 
 	for (i = 0; i < ZXR_SBX_MASTER; i++) {
 		const struct zxr_outfx_param *p = &zxr_outfx_params[i];
@@ -188,21 +208,24 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 /* Called while the output is muted at bring-up, or to roll back a failed
  * mixer change. Optional effects must not take down the mic or headphones.
  */
-static void zxr_outfx_restore(struct creative_chip *chip)
+static int zxr_outfx_restore(struct creative_chip *chip, bool speakers)
 {
-	static const struct zxr_outfx_state bypass;
 	struct zxr_outfx_state *fx = &chip->zxr_outfx->settings;
 	int err, bypass_err;
 
 	lockdep_assert_held(&chip->zxr_mutex);
-	err = zxr_outfx_apply(chip, fx, NULL);
+	err = zxr_outfx_apply(chip, fx, NULL, speakers);
 	fx->dirty = !!err;
 	if (err) {
-		bypass_err = zxr_outfx_switches(chip, &bypass, NULL);
+		bypass_err = zxr_outfx_bypass(chip);
+		if (speakers)
+			bypass_err = bypass_err ?: zxr_speaker_config(chip, false);
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: headphone effects restore failed (%d), bypass result %d; retry a mixer setting\n",
+					     "ZxR: output effects restore failed (%d), bypass result %d; retry a mixer setting\n",
 				     err, bypass_err);
+		return bypass_err;
 	}
+	return 0;
 }
 
 static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
@@ -249,6 +272,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	enum zxr_outfx_type type = zxr_outfx_params[id].type;
 	long value = type == ZXR_FX_MODE || type == ZXR_FX_PRESET ?
 		     (long)val->value.enumerated.item[0] : val->value.integer.value[0];
+	bool layout_change, speakers;
 	int err;
 
 	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
@@ -258,6 +282,10 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
+	if (!chip->zxr_output_valid) {
+		err = -EIO;
+		goto out;
+	}
 	old = *fx;
 	if (id == ZXR_EQ_PRESET) {
 		/* Restoring "Custom" must leave the saved band values intact. */
@@ -267,15 +295,47 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	} else {
 		fx->value[id] = value;
 	}
-	if (!old.dirty && !memcmp(fx->value, old.value, sizeof(fx->value)))
+	if ((!old.dirty || chip->zxr_output == ZXR_DIRECT) &&
+	    !memcmp(fx->value, old.value, sizeof(fx->value)))
 		goto out;
-	err = zxr_outfx_apply(chip, fx, old.dirty ? NULL : &old);
+	/* Direct bypasses the DSP. Retain the requested settings for later. */
+	if (chip->zxr_output == ZXR_DIRECT)
+		goto notify;
+	speakers = chip->zxr_output == ZXR_SPEAKERS;
+	layout_change = speakers && (old.dirty ||
+			old.value[ZXR_SBX_MASTER] != fx->value[ZXR_SBX_MASTER]);
+	if (layout_change)
+		err = zxr_speaker_mute(chip, true);
+	err = err ?: zxr_outfx_apply(chip, fx, old.dirty ? NULL : &old, speakers);
+	if (!err && layout_change)
+		err = zxr_speaker_mute(chip, false);
 	if (err) {
+		int recovery;
+
 		*fx = old;
-		zxr_outfx_restore(chip);
+		if (speakers) {
+			recovery = zxr_speaker_mute(chip, true);
+			recovery = recovery ?: zxr_outfx_restore(chip, true);
+			recovery = recovery ?: zxr_speaker_mute(chip, false);
+		} else {
+			recovery = zxr_outfx_restore(chip, false);
+		}
+		if (recovery) {
+			int stop_err, pin_err;
+			u8 pin = speakers ? ZXR_FRONT_PIN : ZXR_ACM_HP_PIN;
+
+			fx->dirty = true;
+			zxr_output_valid(chip, false);
+			stop_err = creative_zxr_stop_playback(chip, false);
+			pin_err = zxr_set_output_pin(chip, pin, 0);
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: effects recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
+					     recovery, stop_err, pin_err);
+		}
 		goto out;
 	}
 	fx->dirty = false;
+notify:
 	if (id == ZXR_EQ_PRESET) {
 		for (i = 0; i < ZXR_EQ_VALUES; i++)
 			if (old.value[ZXR_EQ_FIRST + i] != fx->value[ZXR_EQ_FIRST + i])

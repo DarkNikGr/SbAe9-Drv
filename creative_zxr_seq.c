@@ -323,10 +323,10 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 }
 
 static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
-			       bool *stayed_asleep)
+			       ktime_t deadline, bool *stayed_asleep)
 {
 	unsigned int interval = cad == ZXR_DBPRO_CAD ? 10000 : 1000;
-	unsigned int timeout = cad == ZXR_DBPRO_CAD ? 2000000 : 50000;
+	s64 timeout = 50000;
 	u32 state;
 	int err, io_err;
 
@@ -337,6 +337,8 @@ static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
 				     cad, nid);
 	if (zxr_power_is_d0(state))
 		return 0;
+	if (deadline && ktime_compare(ktime_get(), deadline) >= 0)
+		goto timeout;
 
 	if (FIELD_GET(AC_PWRST_SETTING, state) != AC_PWRST_D0) {
 		dev_info(chip->dev,
@@ -350,6 +352,11 @@ static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
 					     cad, nid);
 	}
 
+	if (deadline) {
+		timeout = ktime_us_delta(deadline, ktime_get());
+		if (timeout <= 0)
+			goto timeout;
+	}
 	err = read_poll_timeout(zxr_read, io_err,
 				io_err || zxr_power_is_d0(state),
 				interval, timeout, false, chip, cad, nid,
@@ -363,16 +370,23 @@ static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
 				     cad, nid, state);
 	}
 	return 0;
+
+timeout:
+	if (stayed_asleep)
+		*stayed_asleep = true;
+	return dev_err_probe(chip->dev, -ETIMEDOUT,
+			     "ZxR: DBpro D0 deadline reached at nid=%#04x\n", nid);
 }
 
 static int zxr_wake_node(struct creative_chip *chip, u8 nid, bool *stayed_asleep)
 {
-	return zxr_wake_codec_node(chip, ZXR_MAIN_CAD, nid, stayed_asleep);
+	return zxr_wake_codec_node(chip, ZXR_MAIN_CAD, nid, 0, stayed_asleep);
 }
 
-int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid)
+int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid,
+				ktime_t deadline, bool *stayed_asleep)
 {
-	return zxr_wake_codec_node(chip, ZXR_DBPRO_CAD, nid, NULL);
+	return zxr_wake_codec_node(chip, ZXR_DBPRO_CAD, nid, deadline, stayed_asleep);
 }
 
 static int zxr_wake_mic(struct creative_chip *chip, bool *stayed_asleep)

@@ -52,6 +52,7 @@ MODULE_PARM_DESC(zxr, "Experimental ZxR takeover at this PCI address");
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
 static int zxr_add_playback_controls(struct creative_chip *chip);
+static void zxr_debugfs_init(struct creative_chip *chip);
 static void zxr_shutdown(struct creative_chip *chip, const char *why);
 
 /* seconds after a bring-up during which phantom power "on" is refused */
@@ -5679,6 +5680,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	}
 
 	if (ae9_is_zxr(chip)) {
+		zxr_debugfs_init(chip);
 		dev_info(chip->dev, "ZxR: ACM PCMs registered\n");
 		return 0;
 	}

@@ -105,10 +105,24 @@ descriptor. Use Speakers or Headphones with PCM 0. Select the matching
 output before preparing a raw stream. An inactive PCM accepts format
 probing for PipeWire and rejects playback until it is selected and prepared.
 
+To check the HDA format while analog audio is playing, read the diagnostic
+file for the card's PCI address (replace `0000:06:00.0` as needed):
+
+```sh
+sudo cat /sys/kernel/debug/0000:06:00.0/playback_stream_format
+```
+
+`prepared_format` is the format chosen by the driver. `converter_format`
+is the reply to `GET_STREAM_FORMAT` from the converter bound to playback
+(`nid=0x06` in Direct Stereo, `nid=0x02` in other analog modes). For
+stereo 24-bit audio at 96 kHz, expect `0x0831` for both. The file requires
+debugfs and returns `ENODATA` when no analog stream is prepared.
+
 ### DBpro optical playback
 
-The DBpro output is exposed as `hw:ZxR,4` when the daughterboard is
-identified and initialized. It has its own playback stream. Select
+The DBpro output is exposed as `hw:ZxR,4` when the daughterboard and its
+playback descriptor are detected. The driver wakes and configures the
+optical path when a stream is prepared. Select
 **Analog Stereo Duplex + Optical Out** in the desktop sound settings
 to expose the **Optical Out** sink alongside the analog output.
 The profile with microphone only is also available if PCM 2 is absent.
@@ -121,11 +135,12 @@ To send a compatible track to an optical receiver:
 ae9-optical-passthrough movie.mkv hw:ZxR,4
 ```
 
-The tool temporarily releases the selected optical sink, marks the stream
-as non-audio via the ALSA IEC958 control, then restores PCM mode before
-releasing the sink back to the desktop. An application driving the ALSA
-PCM directly must set the IEC958 stream type before prepare and close
-the PCM before changing the type.
+The tool temporarily suspends the optical sink and opens `hw:ZxR,5` for
+the encoded stream. PCM 4 and PCM 5 share one DMA descriptor and can only
+be opened one at a time. The driver selects non-audio for PCM 5 without
+changing the IEC958 default for PCM 4. Use the script and kernel module
+from the same revision. An application using PCM 4 directly with the
+IEC958 control must still set the stream type before preparing the stream.
 
 ### Microphone
 

@@ -368,6 +368,52 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	return err;
 }
 
+static int zxr_playback_stream_format_show(struct seq_file *m, void *unused)
+{
+	struct creative_chip *chip = m->private;
+	u32 response;
+	u16 format;
+	u8 nid;
+	int err;
+
+	/* Keep the format and converter binding stable across the codec read. */
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_mixer_ready(chip);
+	if (err)
+		goto unlock;
+	if (!chip->corb_buf || pci_dev_is_disconnected(chip->pci)) {
+		err = -ENODEV;
+		goto unlock;
+	}
+	format = READ_ONCE(chip->pb_format);
+	nid = chip->zxr_playback_nid;
+	if (!format || !nid) {
+		err = -ENODATA;
+		goto unlock;
+	}
+	err = zxr_read(chip, ZXR_MAIN_CAD, nid, AC_VERB_GET_STREAM_FORMAT, 0,
+		       &response);
+	if (err)
+		goto unlock;
+
+	seq_printf(m, "codec=0x%02x\nnid=0x%02x\n", ZXR_MAIN_CAD, nid);
+	seq_printf(m, "prepared_format=0x%04x\nconverter_format=0x%04x\n",
+		   format, response);
+unlock:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+DEFINE_SHOW_ATTRIBUTE(zxr_playback_stream_format);
+
+static void zxr_debugfs_init(struct creative_chip *chip)
+{
+	chip->dbg_dir = debugfs_create_dir(pci_name(chip->pci), NULL);
+	if (IS_ERR(chip->dbg_dir))
+		return;
+	debugfs_create_file("playback_stream_format", 0400, chip->dbg_dir, chip,
+			    &zxr_playback_stream_format_fops);
+}
+
 static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 {
 	int err;
@@ -970,9 +1016,6 @@ static int zxr_bringup(struct creative_chip *chip)
 	}
 	memset(&chip->zxr_infx_applied, 0, sizeof(chip->zxr_infx_applied));
 	zxr_route_valid(chip, !chip->zxr_mic_needs_setup);
-	err = creative_zxr_optical_setup(chip);
-	if (err)
-		dev_warn(chip->dev, "ZxR: DBpro optical setup failed (%d)\n", err);
 	err = creative_ae9_dead(chip) ? -ENODEV : 0;
 	if (err)
 		goto out;

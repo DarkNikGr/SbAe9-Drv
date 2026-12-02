@@ -652,6 +652,9 @@ struct creative_chip {
 	bool			zxr_streams_touched;
 	bool			zxr_irq_registered;
 	bool			zxr_optical_ready;
+	bool			zxr_optical_touched;
+	bool			zxr_optical_retry_blocked;
+	bool			zxr_optical_nonaudio;
 	enum zxr_output		zxr_output; /* under zxr_mutex */
 	bool			zxr_output_valid; /* under zxr_start_lock */
 	bool			zxr_processed_route_ready; /* under zxr_mutex */
@@ -685,8 +688,8 @@ int creative_zxr_load_firmware(struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
 int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);
-int creative_zxr_optical_setup(struct creative_chip *chip);
-int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid);
+int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid,
+				ktime_t deadline, bool *stayed_asleep);
 void creative_zxr_optical_shutdown(struct creative_chip *chip);
 int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare);
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,

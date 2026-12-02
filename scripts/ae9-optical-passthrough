@@ -23,6 +23,14 @@ if [[ -z $cardno || ! -d /proc/asound/card$cardno/pcm4p ]]; then
 	printf '%s: optical playback PCM not available.\n' "$dev" >&2
 	exit 1
 fi
+zxr=0
+if [[ /proc/asound/card$cardno/pcm4p -ef /proc/asound/ZxR/pcm4p ]]; then
+	zxr=1
+	if [[ ! -d /proc/asound/card$cardno/pcm5p ]]; then
+		printf '%s: the ZxR passthrough PCM is not available in the loaded driver.\n' "$dev" >&2
+		exit 1
+	fi
+fi
 
 codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$file")
 rate=$(ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of csv=p=0 "$file")
@@ -33,7 +41,9 @@ if ! flock -n "$card_lock"; then
 	printf '%s: another optical passthrough is active.\n' "$dev" >&2
 	exit 1
 fi
-iecset -D "hw:$card" -x >/dev/null
+if ((!zxr)); then
+	iecset -D "hw:$card" -x >/dev/null
+fi
 
 # Release only the selected card's optical sink. The PCM stays exclusive
 # for aplay while the IEC958 non-audio bit is in use.
@@ -55,7 +65,7 @@ if command -v pactl >/dev/null; then
 fi
 
 cleanup() {
-	local sink
+	local sink status=$? failed=0
 	# Keep the optical sink suspended if clearing the bit fails, so a
 	# reopened desktop PCM cannot inherit non-audio status.
 	if ((non_audio)) && ! iecset -D "hw:$card" audio on >/dev/null; then
@@ -63,24 +73,42 @@ cleanup() {
 		return 1
 	fi
 	for sink in "${suspended[@]}"; do
-		pactl suspend-sink "$sink" 0 >/dev/null || true
+		if ! pactl suspend-sink "$sink" 0 >/dev/null && ((zxr)); then
+			printf '%s: could not resume optical sink %s.\n' "$dev" "$sink" >&2
+			failed=1
+		fi
 	done
+	if ((failed && !status)); then
+		exit 1
+	fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+if ((zxr)); then
+	trap 'exit 129' HUP
+fi
 for sink in "${sinks[@]}"; do
+	if ((zxr)); then
+		# A signal can arrive after pactl changes the sink but before it returns.
+		suspended+=("$sink")
+	fi
 	pactl suspend-sink "$sink" 1 >/dev/null
-	suspended+=("$sink")
+	if ((!zxr)); then
+		suspended+=("$sink")
+	fi
 done
-non_audio=1
-iecset -D "hw:$card" audio off >/dev/null
 
 playback=(-D "$dev" -f S16_LE -c 2 -q)
-if [[ /proc/asound/card$cardno/pcm4p -ef /proc/asound/ZxR/pcm4p ]]; then
+if ((zxr)); then
+	# PCM 5 requests non-audio for its own stream, without changing PCM 4.
+	playback[1]="hw:$card,5"
 	# ZxR uses 4 KiB periods. Match the mmap path and ring size
 	# exercised by the ZxR PCM tests.
 	playback+=(-M -N -t raw --period-size=1024 --buffer-size=16384)
+else
+	non_audio=1
+	iecset -D "hw:$card" audio off >/dev/null
 fi
 
 case $codec in

@@ -726,7 +726,8 @@ static int ae9_spdif_out_apply_locked(struct creative_chip *chip)
 	bool opt = chip->opt_format != 0;
 	u16 fmt = opt ? chip->opt_format : chip->spdif_mirror ? chip->pb_format : 0;
 	unsigned int tag = opt ? CREATIVE_OPT_STREAM_TAG : CREATIVE_PCM_STREAM_TAG;
-	bool nonaudio = opt && (chip->spdif_aes[0] & IEC958_AES0_NONAUDIO);
+	bool nonaudio = opt && ((chip->spdif_aes[0] & IEC958_AES0_NONAUDIO) ||
+			       (ae9_is_zxr(chip) && chip->zxr_optical_nonaudio));
 	u8 dig1 = AE9_SPDIF_DIG1_PCM | (nonaudio ? AE9_SPDIF_DIG1_NONAUDIO : 0);
 	u32 want = 0;
 	int err = 0;
@@ -2562,16 +2563,23 @@ static int creative_ae9_opt_iec958_new(struct creative_chip *chip, int device)
 		  .name = SNDRV_CTL_NAME_IEC958("", PLAYBACK, CON_MASK),
 		  .info = ae9_iec958_info, .get = ae9_iec958_mask_get },
 	};
+	struct snd_kcontrol *added[ARRAY_SIZE(kn)];
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(kn); i++) {
-		int err = snd_ctl_add(chip->card, snd_ctl_new1(&kn[i], chip));
+		struct snd_kcontrol *ctl = snd_ctl_new1(&kn[i], chip);
+		int err = snd_ctl_add(chip->card, ctl);
 
 		if (err < 0) {
 			dev_warn(chip->dev, "optical: %s not added\n", kn[i].name);
-			if (ae9_is_zxr(chip))
+			if (ae9_is_zxr(chip)) {
+				while (i)
+					snd_ctl_remove(chip->card, added[--i]);
 				return err;
+			}
+			continue;
 		}
+		added[i] = ctl;
 	}
 	return 0;
 }

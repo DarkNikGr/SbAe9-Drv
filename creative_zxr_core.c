@@ -31,6 +31,7 @@
 #define ZXR_VOLUME_DEFAULT	(ZXR_VOLUME_MAX - 36)
 #define ZXR_GPIO_CTL		0x320
 #define ZXR_HP_GAIN_PIN		1
+#define ZXR_GPIO_CMD_MASK	(GENMASK(3, 0) | BIT(8))
 #define ZXR_HEADPHONE_PIN_ON	(AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)
 #define ZXR_CAPTURE_ZERO_DB	0x5a
 #define ZXR_CAPTURE_MAX		0x63 /* +9 dB */
@@ -202,13 +203,33 @@ static const struct snd_kcontrol_new zxr_master_volume = {
 	.tlv.p = zxr_volume_tlv,
 };
 
-static void zxr_set_headphone_gain(struct creative_chip *chip, bool high)
+static int zxr_set_headphone_gain(struct creative_chip *chip, bool high)
 {
+	u16 command = ZXR_HP_GAIN_PIN | (high ? BIT(8) : 0);
+	u16 reply;
+
 	lockdep_assert_held(&chip->zxr_mutex);
-	creative_ext_writew(chip, ZXR_GPIO_CTL,
-			    ZXR_HP_GAIN_PIN | (high ? BIT(8) : 0));
-	(void)creative_ext_readw(chip, ZXR_GPIO_CTL);
+	creative_ext_writew(chip, ZXR_GPIO_CTL, command);
+	/* This register echoes the last GPIO command. */
+	reply = creative_ext_readw(chip, ZXR_GPIO_CTL);
+	chip->zxr_hp_gain_valid = false;
+	if (reply == U16_MAX)
+		return -ENODEV;
+	if ((reply & ZXR_GPIO_CMD_MASK) != command)
+		return -EIO;
 	chip->zxr_hp_high_gain = high;
+	chip->zxr_hp_gain_valid = true;
+	return 0;
+}
+
+static void zxr_headphone_gain_notify(struct creative_chip *chip,
+				      bool was_valid, bool was_high)
+{
+	if (chip->card && chip->zxr_hp_gain_ctl &&
+	    (was_valid != chip->zxr_hp_gain_valid ||
+	     (chip->zxr_hp_gain_valid && was_high != chip->zxr_hp_high_gain)))
+		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
+			       &chip->zxr_hp_gain_ctl->id);
 }
 
 /* The PCM trigger runs in atomic context. Never hold this lock across HDA I/O. */
@@ -251,11 +272,15 @@ static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
 				  struct snd_ctl_elem_value *value)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	int err = 0;
 
 	mutex_lock(&chip->zxr_mutex);
-	value->value.integer.value[0] = chip->zxr_hp_high_gain;
+	if (chip->zxr_hp_gain_valid)
+		value->value.integer.value[0] = chip->zxr_hp_high_gain;
+	else
+		err = -EIO;
 	mutex_unlock(&chip->zxr_mutex);
-	return 0;
+	return err;
 }
 
 static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
@@ -263,8 +288,8 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	long high = value->value.integer.value[0];
-	bool was_high;
-	int err;
+	bool was_valid, was_high;
+	int err, recovery;
 
 	if (high != 0 && high != 1)
 		return -EINVAL;
@@ -273,8 +298,9 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
+	was_valid = chip->zxr_hp_gain_valid;
 	was_high = chip->zxr_hp_high_gain;
-	if (high == was_high) {
+	if (was_valid && high == was_high) {
 		/* Off can reopen the pin after a failed change. */
 		if (!high)
 			err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
@@ -292,30 +318,37 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 	/* Mute only the analog headphone pin while the relay changes. */
 	err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
 	if (err) {
-		if (!was_high)
-			goto recover_low;
-		goto out;
+		/* The pin may be muted even if the readback failed. */
+		chip->zxr_hp_gain_valid = false;
+		goto notify;
 	}
 	if (high) {
 		err = zxr_set_volume(chip, chip->zxr_volume);
 		if (err)
 			goto recover_low;
 	}
-	zxr_set_headphone_gain(chip, high);
-	err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
+	err = zxr_set_headphone_gain(chip, high);
+	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
+					ZXR_HEADPHONE_PIN_ON);
 	if (err)
 		goto recover_low;
 	err = 1;
 	goto out;
 
 recover_low:
-	if (chip->zxr_hp_high_gain)
-		zxr_set_headphone_gain(chip, false);
-	if (zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON))
+	/* An unverified pin enable may have taken effect. Mute again first. */
+	recovery = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
+	recovery = recovery ?: zxr_set_headphone_gain(chip, false);
+	recovery = recovery ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
+						  ZXR_HEADPHONE_PIN_ON);
+	if (recovery) {
+		chip->zxr_hp_gain_valid = false;
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: headphone pin recovery failed; retry Low gain\n");
-	if (was_high)
-		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
+				     "ZxR: headphone gain recovery failed (%d); retry Low gain\n",
+				     recovery);
+	}
+notify:
+	zxr_headphone_gain_notify(chip, was_valid, was_high);
 out:
 	mutex_unlock(&chip->zxr_mutex);
 	return err;
@@ -665,8 +698,8 @@ out:
 
 static void zxr_shutdown(struct creative_chip *chip, const char *why)
 {
-	bool codec_io, high;
-	int err = 0, mic_err;
+	bool codec_io, was_valid, was_high;
+	int err = 0, mic_err, gain_err;
 
 	if (chip->pcm)
 		snd_pcm_suspend_all(chip->pcm);
@@ -679,17 +712,23 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		synchronize_irq(chip->pci->irq);
 	codec_io = chip->corb_buf && chip->zxr_codec_valid &&
 		   !creative_ae9_dead(chip);
-	if (codec_io)
+	was_valid = chip->zxr_hp_gain_valid;
+	was_high = chip->zxr_hp_high_gain;
+	if (codec_io) {
 		err = zxr_mute_pins(chip);
-	/* Lower the relay even if the HDA mute or CORB has failed. */
-	if (chip->zxr_codec_valid && !READ_ONCE(chip->card_gone) &&
-	    creative_ext_readw(chip, ZXR_GPIO_CTL) != U16_MAX) {
-		high = chip->zxr_hp_high_gain;
-		zxr_set_headphone_gain(chip, false);
-		if (high && chip->card && chip->zxr_hp_gain_ctl)
-			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-				       &chip->zxr_hp_gain_ctl->id);
+		/* A different pin may have failed after the ACM pin was muted. */
+		gain_err = err ? zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0) : 0;
+		gain_err = gain_err ?: zxr_set_headphone_gain(chip, false);
+		if (gain_err) {
+			chip->zxr_hp_gain_valid = false;
+			dev_warn(chip->dev,
+				 "ZxR: headphone gain shutdown incomplete (%d)\n",
+				 gain_err);
+		}
+	} else {
+		chip->zxr_hp_gain_valid = false;
 	}
+	zxr_headphone_gain_notify(chip, was_valid, was_high);
 	if (codec_io) {
 		if (!err) {
 			mic_err = zxr_write(chip, ZXR_MIC_PIN,

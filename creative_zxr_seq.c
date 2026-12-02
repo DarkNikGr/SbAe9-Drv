@@ -859,20 +859,22 @@ static int zxr_enable_infx(struct creative_chip *chip, bool focus, bool restart)
 
 static int zxr_setup_headphones(struct creative_chip *chip)
 {
+	bool was_valid = chip->zxr_hp_gain_valid;
+	bool was_high = chip->zxr_hp_high_gain;
 	int err;
 
 	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x002);
 	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x103);
 	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x105);
-	zxr_set_headphone_gain(chip, false);
-	err = zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	err = zxr_set_headphone_gain(chip, false);
+	zxr_headphone_gain_notify(chip, was_valid, was_high);
+	err = err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	if (!err)
 		zxr_outfx_restore(chip);
-	err = err ?: zxr_write(chip, ZXR_ACM_HP_PIN,
-			       AC_VERB_SET_PIN_WIDGET_CONTROL, ZXR_HEADPHONE_PIN_ON);
+	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
 	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
 }
 

@@ -623,6 +623,7 @@ struct creative_chip {
 	bool			zxr_irq_registered;
 	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
 	bool			zxr_hp_high_gain; /* under zxr_mutex */
+	bool			zxr_hp_gain_valid; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	u8			zxr_capture_volume[2];
 	u8			zxr_mic_boost;

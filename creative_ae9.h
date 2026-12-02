@@ -636,6 +636,7 @@ struct creative_chip {
 	struct snd_pcm		*zxr_wuh_pcm;
 	u16			zxr_wuh_format;
 	bool			zxr_wuh_pin_touched; /* under zxr_mutex */
+	struct zxr_outfx	*zxr_outfx; /* under zxr_mutex */
 };
 
 extern const struct ae9_board ae9_board_zxr;

@@ -20,19 +20,9 @@ static const struct zxr_infx_state zxr_infx_defaults = {
 	},
 };
 
-static int zxr_voice_scp(struct creative_chip *chip, u8 module, u8 request,
-			 u32 value)
-{
-	int err = zxr_scp(chip, module, request, value);
-
-	/* Space the writes as Windows does to avoid filling the SCP queue. */
-	usleep_range(2000, 3000);
-	return err;
-}
-
 static int zxr_voice_switch(struct creative_chip *chip, u8 request, bool on)
 {
-	return zxr_voice_scp(chip, ZXR_CV_MODULE, request, on ? 0x3f800000 : 0);
+	return zxr_effect_scp(chip, ZXR_CV_MODULE, request, on ? 0x3f800000 : 0);
 }
 
 static bool zxr_voice_changed(const u8 *old, const u8 *next,
@@ -70,7 +60,7 @@ static int zxr_voice_morph(struct creative_chip *chip, const u8 *next,
 		err = zxr_voice_switch(chip, ZXR_CV_MORPH, false);
 	/* The hardware switch is independent of the selected voice. */
 	for (i = 1; !err && i < ARRAY_SIZE(presets[preset].vals); i++)
-		err = zxr_voice_scp(chip, ZXR_CV_MODULE, ZXR_CV_MORPH + i,
+		err = zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_MORPH + i,
 				    presets[preset].vals[i]);
 	return err ?: zxr_voice_switch(chip, ZXR_CV_MORPH, true);
 }
@@ -82,25 +72,25 @@ static int zxr_program_voice(struct creative_chip *chip, const u8 *next,
 
 	err = zxr_voice_morph(chip, next, old);
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_NR, ZXR_INFX_NR_LEVEL))
-		err = err ?: zxr_voice_scp(chip, ZXR_CV_MODULE, ZXR_CV_NR_LEVEL,
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_NR_LEVEL,
 					   fx_f32(next[ZXR_INFX_NR_LEVEL], 100));
 	if (zxr_voice_changed(old, next, ZXR_INFX_NR)) {
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_NR, next[ZXR_INFX_NR]);
-		err = err ?: zxr_voice_scp(chip, 0x47, 0x00,
+		err = err ?: zxr_effect_scp(chip, 0x47, 0x00,
 					   next[ZXR_INFX_NR] ? 0x3f800000 : 0);
 	}
 	if (zxr_voice_changed(old, next, ZXR_INFX_AEC))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_AEC, next[ZXR_INFX_AEC]);
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_SVM, ZXR_INFX_SVM_LEVEL))
-		err = err ?: zxr_voice_scp(chip, ZXR_CV_MODULE, ZXR_CV_SVM_LEVEL,
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_SVM_LEVEL,
 					   fx_f32(next[ZXR_INFX_SVM_LEVEL], 100));
 	if (zxr_voice_changed(old, next, ZXR_INFX_SVM))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_SVM, next[ZXR_INFX_SVM]);
 	if (next[ZXR_INFX_FOCUS] && zxr_voice_changed(old, next, ZXR_INFX_FOCUS))
-		err = err ?: zxr_voice_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_SETUP,
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_SETUP,
 					   0x3d4ccccd); /* Windows' 0.05 */
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_FOCUS, ZXR_INFX_FOCUS_WIDTH))
-		err = err ?: zxr_voice_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_WIDTH,
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_WIDTH,
 					   ae9_int_f32(next[ZXR_INFX_FOCUS_WIDTH]));
 	if (zxr_voice_changed(old, next, ZXR_INFX_FOCUS))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_FOCUS, next[ZXR_INFX_FOCUS]);

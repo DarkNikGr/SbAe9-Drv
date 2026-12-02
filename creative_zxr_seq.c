@@ -481,6 +481,16 @@ static int zxr_scp(struct creative_chip *chip, u8 module, u8 request, u32 value)
 	return creative_dsp_scp_send(chip, hdr, &value, 1);
 }
 
+static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
+			  u32 value)
+{
+	int err = zxr_scp(chip, module, request, value);
+
+	/* Space the effects writes as Windows does to avoid filling the queue. */
+	usleep_range(2000, 3000);
+	return err;
+}
+
 int creative_zxr_prepare_wuh(struct creative_chip *chip)
 {
 	int err;
@@ -859,6 +869,8 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	if (!err)
+		zxr_outfx_restore(chip);
 	err = err ?: zxr_write(chip, ZXR_ACM_HP_PIN,
 			       AC_VERB_SET_PIN_WIDGET_CONTROL, ZXR_HEADPHONE_PIN_ON);
 	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */

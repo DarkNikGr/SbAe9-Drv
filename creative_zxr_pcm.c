@@ -13,10 +13,13 @@
 static const struct snd_pcm_hardware zxr_pcm_hardware = {
 	.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID |
 		SNDRV_PCM_INFO_INTERLEAVED,
-	.formats = SNDRV_PCM_FMTBIT_S16_LE,
-	.rates = SNDRV_PCM_RATE_48000,
-	.rate_min = 48000,
-	.rate_max = 48000,
+	.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S32_LE,
+	.subformats = SNDRV_PCM_SUBFMTBIT_MSBITS_24,
+	/* Rates common to the ACM DAC and ADC; open adds their own rates. */
+	.rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
+		 SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
+	.rate_min = 44100,
+	.rate_max = 96000,
 	.channels_min = 2,
 	.channels_max = 2,
 	.buffer_bytes_max = CREATIVE_PCM_BDL_MAX * ZXR_PERIOD_BYTES,
@@ -70,23 +73,37 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_pcm_hardware *hw = &runtime->hw;
 	enum zxr_pcm_path path = zxr_pcm_path(substream);
 	int err;
 
 	err = zxr_pcm_ready(chip);
 	if (err)
 		return err;
-	runtime->hw = zxr_pcm_hardware;
+	*hw = zxr_pcm_hardware;
 	if (path != ZXR_PCM_PLAYBACK) {
-		runtime->hw.periods_max = CREATIVE_CAP_BDL_MAX;
-		runtime->hw.buffer_bytes_max = CREATIVE_CAP_BDL_MAX * ZXR_PERIOD_BYTES;
+		hw->periods_max = CREATIVE_CAP_BDL_MAX;
+		hw->buffer_bytes_max = CREATIVE_CAP_BDL_MAX * ZXR_PERIOD_BYTES;
 	}
-	if (path == ZXR_PCM_WUH) {
-		runtime->hw.formats = SNDRV_PCM_FMTBIT_S32_LE;
-		err = snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
-		if (err)
-			return err;
+	switch (path) {
+	case ZXR_PCM_PLAYBACK: /* DAC 0x02: PCM capability 0x000a05e0 */
+		hw->rates |= SNDRV_PCM_RATE_192000;
+		hw->rate_max = 192000;
+		break;
+	case ZXR_PCM_MIC: /* ADC 0x07: PCM capability 0x000a01e4 */
+		hw->rates |= SNDRV_PCM_RATE_16000;
+		hw->rate_min = 16000;
+		break;
+	case ZXR_PCM_WUH:
+		hw->formats = SNDRV_PCM_FMTBIT_S32_LE;
+		hw->rates = SNDRV_PCM_RATE_48000;
+		hw->rate_min = 48000;
+		hw->rate_max = 48000;
+		break;
 	}
+	err = snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
+	if (err)
+		return err;
 	err = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	if (err)
 		return err;
@@ -244,8 +261,9 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 				   CREATIVE_PCM_BDL_MAX : CREATIVE_CAP_BDL_MAX;
 	unsigned int bytes = snd_pcm_lib_buffer_bytes(substream);
 	u16 *configured = zxr_pcm_configured(chip, path);
-	u16 format = creative_ae9_stream_format(2, path == ZXR_PCM_WUH ? 24 : 16,
-					       48000);
+	u16 format = creative_ae9_stream_format(runtime->channels,
+			runtime->format == SNDRV_PCM_FORMAT_S16_LE ? 16 : 24,
+			runtime->rate);
 	dma_addr_t bdl_dma;
 	__le32 *bdl;
 	unsigned int i;

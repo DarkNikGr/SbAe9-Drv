@@ -241,9 +241,11 @@ static void zxr_capture_unprepare(struct creative_chip *chip)
 
 static int zxr_apply_infx(struct creative_chip *chip,
 			  const struct zxr_infx_state *requested, u8 binding);
+static void zxr_outfx_restore(struct creative_chip *chip);
 
 #include "creative_zxr_seq.c"
 #include "creative_zxr_infx.c"
+#include "creative_zxr_outfx.c"
 
 static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
 				  struct snd_ctl_elem_value *value)
@@ -604,6 +606,9 @@ static int zxr_bringup(struct creative_chip *chip)
 		chip->zxr_mic_boost = 1;
 		chip->zxr_capture_enabled = true;
 		chip->zxr_infx_requested = zxr_infx_defaults;
+		err = zxr_outfx_init(chip);
+		if (err)
+			goto out;
 	}
 	chip->zxr_codec_valid = false;
 	chip->zxr_streams_touched = false;

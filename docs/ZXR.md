@@ -1,8 +1,25 @@
 # Experimental Sound Blaster ZxR ACM
 
-This test mode adds one duplex ALSA PCM for the ACM headphone and
-microphone jacks. Both directions are stereo S16_LE at 48 kHz. The
-headphone relay starts in low gain. The hardware Master Playback Volume
+The main card and ACM headphone and microphone jacks use the stereo
+duplex PCM `hw:CARD=ZxR,DEV=0`. ALSA exposes the rates reported by
+each converter in the ZxR Windows traces.
+
+| Endpoint | Sample rates (kHz) | PCM format |
+| --- | --- | --- |
+| Headphones | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
+| What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
+
+Playback and capture negotiate independently. For 24-bit audio the
+sample occupies the high 24 bits of a 32-bit word. PipeWire can resample
+applications to its graph rate. During playback or capture, read
+`/proc/asound/ZxR/pcm0p/sub0/hw_params` or
+`/proc/asound/ZxR/pcm0c/sub0/hw_params` to see the actual ALSA stream
+format. The converter rates describe the host interface. The DSP keeps
+its own processing rates, including 16 kHz for the mic voice processor.
+The new combinations still need end-to-end testing on the card.
+
+The headphone relay starts in low gain. The hardware Master Playback Volume
 starts at -36 dB on a fresh probe and can reach 0 dB. Start with the ACM
 knob low when testing because the desktop can restore a saved volume. The
 microphone uses analog bias. On a fresh probe, both channels start with
@@ -19,6 +36,33 @@ change fails and the output stays silent, select Off again to retry the
 pin. ALSA can replay a saved mixer switch setting before WirePlumber
 restores the output level. Save the switch off for low-impedance
 headphones.
+
+### Headphone SBX and equalizer
+
+Select the ZxR in alsamixer and press F5. `SBX` enables the selected
+Surround, Dialog Plus, Smart Volume, Crystalizer and Bass effects on the
+stereo headphone stream. Each has a switch and a level. Smart Volume has
+Normal, Loud and Night modes. Each step on `FX Bass Crossover (10 Hz)`
+adds 10 Hz (1 to 100 on the control, 10 to 1000 Hz). Playback Smart
+Volume and Mic Smart Volume are separate.
+
+`EQ` independently enables the pre-gain and ten bands from 31 Hz to
+16 kHz, adjustable from -12 to +12 dB in 0.1 dB steps. `EQ Preset`
+offers the ten curves from the native Linux Z-series driver. It shows
+`Custom` when the bands differ from every preset. SBX and EQ start off
+and EQ starts flat. Set Master low before comparing effects that increase
+levels. Settings edited while an effect is off take effect when it is
+enabled. The driver restores the saved effects before releasing the DSP
+output mute on resume. If restoration fails, it tries to bypass all
+six effects and logs the error. The controls show the saved settings.
+Writing a setting again retries after a transport error. DSP effect
+writes are sent without an individual acknowledgment.
+
+The controls address the stereo headphone DSP path. Multichannel
+virtualization, Sound Blaster Command headphone profiles and the
+audible response of each effect at each host rate remain unverified.
+
+### Microphone
 
 `Mic Gain Capture Volume` adjusts both input pin channels together in
 10 dB steps up to +30 dB. `Capture Volume` adjusts the ADC and DSP together in 1 dB
@@ -67,6 +111,23 @@ effects off. Compare Noise Reduction off and on at a fixed mic boost and
 capture volume. Check echo cancellation separately. The native CA0132
 driver hides it on PCI MMIO cards and the ZxR setting needs hardware
 validation.
+
+For an optional live mic return to the headphones on PipeWire, run
+`wpctl status -n` to find the ZxR microphone source and headphone
+sink. Substitute their node names in the command below. These example
+names use a ZxR at PCI address `06:00.0`. Start with the headphone knob
+low. Stop the return with Ctrl-C.
+
+```sh
+pw-loopback -C alsa_input.pci-0000_06_00.0.stereo-fallback \
+            -P alsa_output.pci-0000_06_00.0.stereo-fallback \
+            --capture-props='node.dont-fallback=true' \
+            --playback-props='node.dont-fallback=true'
+```
+
+PipeWire carries the microphone signal to the selected output for as
+long as the command runs. Use the microphone source here, since feeding
+What U Hear into the same output creates a feedback loop.
 
 ## What U Hear
 

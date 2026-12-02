@@ -50,6 +50,7 @@ MODULE_PARM_DESC(zxr, "Experimental ZxR takeover at this PCI address");
 
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
+static int zxr_add_outfx_controls(struct creative_chip *chip);
 static void zxr_shutdown(struct creative_chip *chip, const char *why);
 
 /* seconds after a bring-up during which phantom power "on" is refused */
@@ -5637,6 +5638,12 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	ret = snd_ctl_add(chip->card, snd_ctl_new1(&card_model_control, chip));
 	if (ret < 0)
 		dev_warn(chip->dev, "Card Model control not added (%d)\n", ret);
+	/* Append the ZxR effects after all existing control IDs. */
+	if (ae9_is_zxr(chip)) {
+		ret = zxr_add_outfx_controls(chip);
+		if (ret < 0)
+			goto err_card;
+	}
 	ret = snd_card_register(chip->card);
 	if (ret < 0) {
 		dev_err(chip->dev, "snd_card_register failed: %d\n", ret);

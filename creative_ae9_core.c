@@ -5942,10 +5942,13 @@ static void creative_ae9_shutdown(struct pci_dev *pdev)
 {
 	struct creative_chip *chip = pci_get_drvdata(pdev);
 
-	if (!chip || chip->suspended)
+	if (!chip)
 		return;
 	creative_ae9_set_unloading(chip);
+	/* Resume work can still be bringing up a suspended controller. */
 	creative_ae9_stop_works(chip);
+	if (READ_ONCE(chip->suspended))
+		return;
 	if (ae9_is_zxr(chip)) {
 		zxr_shutdown(chip, "reboot/power-off");
 		return;

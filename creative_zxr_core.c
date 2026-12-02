@@ -8,6 +8,8 @@
 #include <sound/hda_verbs.h>
 #include "ca0132_regs.h"
 
+MODULE_INFO(zxr_revision, "22");
+
 #define ZXR_MAIN_CAD		1
 #define ZXR_DBPRO_CAD		2
 #define ZXR_CODEC_ID		0x11020011
@@ -107,7 +109,7 @@ static int zxr_identify(struct creative_chip *chip)
 		return 0;
 	}
 	chip->codec_ok_mask |= BIT(ZXR_DBPRO_CAD);
-	dev_info(chip->dev, "ZxR: DBPro detected (SSID %#010x), endpoints inactive\n",
+	dev_info(chip->dev, "ZxR: DBPro detected (SSID %#010x)\n",
 		 ssid);
 	return 0;
 }
@@ -963,12 +965,17 @@ static int zxr_bringup(struct creative_chip *chip)
 		}
 		dev_warn(chip->dev, "ZxR: playback unavailable (%d); reselect the output to retry\n",
 			 err);
-		err = 0;
 	} else {
 		zxr_output_valid(chip, true);
 	}
 	memset(&chip->zxr_infx_applied, 0, sizeof(chip->zxr_infx_applied));
 	zxr_route_valid(chip, !chip->zxr_mic_needs_setup);
+	err = creative_zxr_optical_setup(chip);
+	if (err)
+		dev_warn(chip->dev, "ZxR: DBpro optical setup failed (%d)\n", err);
+	err = creative_ae9_dead(chip) ? -ENODEV : 0;
+	if (err)
+		goto out;
 	WRITE_ONCE(chip->dsp_done, 1);
 	WRITE_ONCE(chip->suspended, false);
 	dev_info(chip->dev, "ZxR: %s, microphone %s\n",
@@ -999,6 +1006,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	ae9_irq_hands_off(chip);
 	if (chip->zxr_irq_registered)
 		synchronize_irq(chip->pci->irq);
+	creative_zxr_optical_shutdown(chip);
 	codec_io = chip->corb_buf && chip->zxr_codec_valid &&
 		   !creative_ae9_dead(chip);
 	was_valid = chip->zxr_hp_gain_valid;

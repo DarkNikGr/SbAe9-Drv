@@ -322,42 +322,57 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 	return 0;
 }
 
-static int zxr_wake_node(struct creative_chip *chip, u8 nid, bool *stayed_asleep)
+static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
+			       bool *stayed_asleep)
 {
+	unsigned int interval = cad == ZXR_DBPRO_CAD ? 10000 : 1000;
+	unsigned int timeout = cad == ZXR_DBPRO_CAD ? 2000000 : 50000;
 	u32 state;
 	int err, io_err;
 
-	err = zxr_read_power(chip, nid, &state);
+	err = zxr_read(chip, cad, nid, AC_VERB_GET_POWER_STATE, 0, &state);
 	if (err)
 		return dev_err_probe(chip->dev, err,
-				     "ZxR: power read failed for nid=%#04x\n",
-				     nid);
+				     "ZxR: power read failed for cad=%u nid=%#04x\n",
+				     cad, nid);
 	if (zxr_power_is_d0(state))
 		return 0;
 
 	if (FIELD_GET(AC_PWRST_SETTING, state) != AC_PWRST_D0) {
 		dev_info(chip->dev,
-			 "ZxR: request D0 nid=%#04x raw=0x%08x\n",
-			 nid, state);
-		err = zxr_write(chip, nid, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
+			 "ZxR: request D0 cad=%u nid=%#04x raw=0x%08x\n",
+			 cad, nid, state);
+		err = zxr_read(chip, cad, nid, AC_VERB_SET_POWER_STATE,
+			       AC_PWRST_D0, &state);
 		if (err)
 			return dev_err_probe(chip->dev, err,
-					     "ZxR: D0 request failed for nid=%#04x\n",
-					     nid);
+					     "ZxR: D0 request failed for cad=%u nid=%#04x\n",
+					     cad, nid);
 	}
 
-	err = read_poll_timeout(zxr_read_power, io_err,
+	err = read_poll_timeout(zxr_read, io_err,
 				io_err || zxr_power_is_d0(state),
-				1000, 50000, false, chip, nid, &state);
+				interval, timeout, false, chip, cad, nid,
+				AC_VERB_GET_POWER_STATE, 0, &state);
 	if (err || io_err) {
 		/* Distinguish an answering widget from a transport timeout. */
 		if (stayed_asleep && err && !io_err)
 			*stayed_asleep = true;
 		return dev_err_probe(chip->dev, err ?: io_err,
-				     "ZxR: D0 not confirmed for nid=%#04x (last raw=0x%08x)\n",
-				     nid, state);
+				     "ZxR: D0 not confirmed for cad=%u nid=%#04x (raw=0x%08x)\n",
+				     cad, nid, state);
 	}
 	return 0;
+}
+
+static int zxr_wake_node(struct creative_chip *chip, u8 nid, bool *stayed_asleep)
+{
+	return zxr_wake_codec_node(chip, ZXR_MAIN_CAD, nid, stayed_asleep);
+}
+
+int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid)
+{
+	return zxr_wake_codec_node(chip, ZXR_DBPRO_CAD, nid, NULL);
 }
 
 static int zxr_wake_mic(struct creative_chip *chip, bool *stayed_asleep)

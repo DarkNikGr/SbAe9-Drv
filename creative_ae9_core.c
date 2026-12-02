@@ -5771,13 +5771,13 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id)
 		if (intsts & 0x8)
 			creative_ae9_xcap_irq(chip, 2);
 
-		/* Separate optical playback: SD6 (0x140, bit 6). */
-		if (intsts & BIT(6))
-			creative_ae9_opt_irq(chip);
 	} else if (READ_ONCE(chip->zxr_wuh_pcm) &&
 		   intsts & BIT(AE9_WUH_STREAM_IDX)) {
 		creative_ae9_xcap_irq(chip, AE9_XCAP_WUH);
 	}
+	if ((!ae9_is_zxr(chip) || READ_ONCE(chip->zxr_optical_ready)) &&
+	    (intsts & BIT(CREATIVE_OPT_STREAM_IDX)))
+		creative_ae9_opt_irq(chip);
 
 	/*
 	 * Main playback: its own descriptor's bit only (0x100 = bit 4). This

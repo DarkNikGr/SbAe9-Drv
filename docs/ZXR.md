@@ -10,6 +10,7 @@ each converter in the ZxR Windows traces.
 | Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
+| DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 
 Playback and capture negotiate independently. For 24-bit audio the
 sample occupies the high 24 bits of a 32-bit word. PipeWire can resample
@@ -103,6 +104,28 @@ Only one playback PCM can open at a time because they share the DMA
 descriptor. Use Speakers or Headphones with PCM 0. Select the matching
 output before preparing a raw stream. An inactive PCM accepts format
 probing for PipeWire and rejects playback until it is selected and prepared.
+
+### DBpro optical playback
+
+The DBpro output is exposed as `hw:ZxR,4` when the daughterboard is
+identified and initialized. It has its own playback stream. Select
+**Analog Stereo Duplex + Optical Out** in the desktop sound settings
+to expose the **Optical Out** sink alongside the analog output.
+The profile with microphone only is also available if PCM 2 is absent.
+
+The receiver sets the listening level. The optical PCM sends stereo
+audio directly and supports Dolby Digital (AC-3) and DTS passthrough.
+To send a compatible track to an optical receiver:
+
+```sh
+ae9-optical-passthrough movie.mkv hw:ZxR,4
+```
+
+The tool temporarily releases the selected optical sink, marks the stream
+as non-audio via the ALSA IEC958 control, then restores PCM mode before
+releasing the sink back to the desktop. An application driving the ALSA
+PCM directly must set the IEC958 stream type before prepare and close
+the PCM before changing the type.
 
 ### Microphone
 

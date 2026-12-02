@@ -88,6 +88,8 @@ enum zxr_pcm_path {
 	ZXR_PCM_PLAYBACK,
 	ZXR_PCM_MIC,
 	ZXR_PCM_WUH,
+	ZXR_PCM_OPTICAL,
+	ZXR_PCM_COUNT,
 };
 
 struct zxr_retained_dma {
@@ -644,11 +646,12 @@ struct creative_chip {
 	struct ae7_state	ae7;
 	struct mutex		zxr_mutex;
 	spinlock_t		zxr_start_lock; /* PCM START versus route changes */
-	struct zxr_retained_dma	zxr_retained[ZXR_PCM_WUH + 1];
+	struct zxr_retained_dma	zxr_retained[ZXR_PCM_COUNT];
 	bool			zxr_in_reset; /* confirmed GCTL reset; under zxr_mutex */
 	bool			zxr_codec_valid;
 	bool			zxr_streams_touched;
 	bool			zxr_irq_registered;
+	bool			zxr_optical_ready;
 	enum zxr_output		zxr_output; /* under zxr_mutex */
 	bool			zxr_output_valid; /* under zxr_start_lock */
 	bool			zxr_processed_route_ready; /* under zxr_mutex */
@@ -682,6 +685,9 @@ int creative_zxr_load_firmware(struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
 int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);
+int creative_zxr_optical_setup(struct creative_chip *chip);
+int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid);
+void creative_zxr_optical_shutdown(struct creative_chip *chip);
 int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare);
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 			       u8 tag, unsigned int rate);
@@ -868,6 +874,8 @@ u16 creative_ae9_stream_format(unsigned int channels, unsigned int bits,
 				unsigned int rate);
 void creative_ae9_cap_irq(struct creative_chip *chip);
 void creative_ae9_xcap_irq(struct creative_chip *chip, unsigned int i);
+#define CREATIVE_OPT_STREAM_IDX	6
+#define CREATIVE_OPT_STREAM_BASE	(0x80 + 0x20 * CREATIVE_OPT_STREAM_IDX)
 void creative_ae9_opt_irq(struct creative_chip *chip);
 int creative_dsp_out_mute_get(struct creative_chip *chip, u32 *val);
 int creative_dsp_scp_send(struct creative_chip *chip, u32 hdr,

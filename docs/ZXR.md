@@ -701,6 +701,10 @@ not part of the profile and should not be installed. The rule matches
 the standalone driver only. PipeWire exposes
 Headphones and Speakers as two ports on the stereo playback device.
 In pavucontrol, select either one under **Output Devices → Port**.
+On the desktop the DBpro endpoints are **Sound Blaster ZxR DBpro Optical
+In**, **Sound Blaster ZxR DBpro Optical Out** and **Sound Blaster ZxR
+DBpro Rear RCA In** (the profile description is prefixed with the card
+name).
 The **Analog Stereo Duplex + What U Hear** profile exposes the mic and
 the loopback as separate sources, and the mic-only duplex profile is
 available as a fallback. The boot addon and the desktop files are

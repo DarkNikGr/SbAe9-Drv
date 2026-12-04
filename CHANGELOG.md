@@ -29,6 +29,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   down. Measured on the card: the ACM played the tone with pin `0x10`
   `0xc0` / pin `0x0b` `0x00`; from Speakers the front RCA loop measured
   1 kHz at 73.7M with pin `0x0b` `0x40` / pin `0x10` `0x00`.
+- **Desktop names carry the DBpro prefix.** The PipeWire profile now
+  labels the daughterboard endpoints `DBpro Optical In`, `DBpro Optical
+  Out` and `DBpro Rear RCA In`, so the Linux sound settings show `Sound
+  Blaster ZxR DBpro ...` instead of a generic (and localized) "Line In".
+  The ALSA PCMs use `Sound Blaster ZxR DBpro ...` as well.
 - **The Direct clock switch no longer pulses GPIO.** `zxr_direct_clock()`
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0

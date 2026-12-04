@@ -1449,41 +1449,22 @@ static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
 {
 	u8 target = high_rate ? ZXR_SRC_CLOCK_192 : ZXR_SRC_CLOCK_96;
 	unsigned int unsteady = 0;
-	bool reset;
 	u32 active;
-	int err, release;
+	int err;
 
+	/*
+	 * Only the clock/rate switch: the GPIO reset pulse that an earlier
+	 * revision sent here (pins 5/2/3 low, pin 0 low, then pin 0 high)
+	 * is not backed by any capture and drives GPIO pin 0 on a live card.
+	 */
 	err = ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
 	if (err || active == U32_MAX)
 		return err ?: -EIO;
-	reset = active != target || chip->zxr_src_clock != target;
 	chip->zxr_src_clock = 0;
-	if (reset) {
-		/* Windows holds the DAC in reset across the 96/192 kHz change. */
-		err = zxr_gpio_command(chip, 0x005);
-		err = err ?: zxr_gpio_command(chip, 0x002);
-		err = err ?: zxr_gpio_command(chip, 0x003);
-		usleep_range(10000, 15000);
-		err = err ?: zxr_gpio_command(chip, 0x000);
-	}
-	err = err ?: zxr_rate(chip, ZXR_RCA_SRC_CP, high_rate ? ZXR_SR_192 : ZXR_SR_96);
+	err = zxr_rate(chip, ZXR_RCA_SRC_CP, high_rate ? ZXR_SR_192 : ZXR_SR_96);
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_DIRECT_REF_STREAM);
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, ZXR_RCA_SRC_CP);
-	if (reset) {
-		if (!high_rate)
-			err = err ?: zxr_gpio_command(chip, 0x004);
-		err = err ?: zxr_write_src_clock(chip, target);
-		if (high_rate)
-			err = err ?: zxr_gpio_command(chip, 0x104);
-		/* Release reset even after an uncertain command. */
-		usleep_range(10000, 11000);
-		release = zxr_gpio_command(chip, 0x100);
-		usleep_range(15000, 16000);
-		err = err ?: release;
-		err = err ?: zxr_gpio_command(chip, 0x005);
-		err = err ?: zxr_gpio_command(chip, 0x102);
-		err = err ?: zxr_gpio_command(chip, 0x103);
-	}
+	err = err ?: zxr_write_src_clock(chip, target);
 	if (!err)
 		chip->zxr_src_clock = target;
 	return err;

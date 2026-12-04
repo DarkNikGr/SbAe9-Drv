@@ -1123,10 +1123,86 @@ static void sw_begin(struct creative_chip *chip, u8 map, const char *what)
 	blk_end(&b, what);
 }
 
-/* DAC 48/1d: 0x80 (GPIO2 inverted: the card's RCA out muted) for the headphones, 0x40 */
-static void sw_gpio_invert(struct creative_chip *chip, bool hp)
+/*
+ * The RCA-only mute: DAC 48/1d bit 7 (ES9038 GPIO2), 0x80 muted, 0x40
+ * unmuted. Windows writes it once; measured on the card, 0x80 drops the
+ * card's RCA out by ~41 dB while the head unit's headphone jack keeps
+ * playing (uv33-uv36), so a lost write here leaves Speakers silent.
+ *
+ * The write is checked against a read-back of the same register and sent
+ * again once when the DAC didn't acknowledge it or still shows the old bit
+ * (ca0113 leaves the old value on a NACK). *chip->hu_out_1d keeps the last
+ * read-back for debugfs. Returns true when the DAC confirms the wanted
+ * state; a caller that needs the RCA out (Speakers, Line Out
+ * Virtualization) must not claim it otherwise. Process context (the switch,
+ * the heartbeat); ca0113_mutex serialises it with playback starts.
+ */
+static bool sw_dac_rca_mute(struct creative_chip *chip, bool mute_rca)
 {
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_GPIO_INVERT, hp ? 0x80 : 0x40);
+	const u8 cmd[1][3] = { { AE9_DAC_FRONT, ES9038_GPIO_INVERT,
+				 mute_rca ? 0x80 : 0x40 } };
+	u32 raw[2];
+	int v = -EIO, i;
+
+	for (i = 0; i < 2; i++) {
+		int bad = creative_dsp_ca0113_list_quiet(chip, cmd, 1);
+
+		v = creative_dsp_ca0113_read_checked(chip, AE9_DAC_FRONT,
+						     ES9038_GPIO_INVERT, raw);
+		if (v == -ENODEV)		/* card off the bus: don't retry */
+			break;
+		if (v >= 0)
+			chip->hu_out_1d = v;
+		/* the read-back decides: a NACKed write that landed is fine */
+		if (v >= 0 && !!((u8)v & 0x80) == mute_rca)
+			return true;
+		if (!i) {
+			if (v < 0)
+				dev_warn_ratelimited(chip->dev,
+					"head unit: DAC 48/1d read-back failed (%d), sending 0x%02x once more\n",
+					v, mute_rca ? 0x80 : 0x40);
+			else
+				dev_warn_ratelimited(chip->dev,
+					"head unit: DAC 48/1d = 0x%02x%s, wanted 0x%02x, sending it once more\n",
+					v, bad ? " (write not acknowledged)" : "",
+					mute_rca ? 0x80 : 0x40);
+		}
+	}
+	return false;
+}
+
+/* DAC 48/1d: 0x80 (GPIO2 inverted: the card's RCA out muted) for the headphones, 0x40 */
+static bool sw_gpio_invert(struct creative_chip *chip, bool hp)
+{
+	return sw_dac_rca_mute(chip, hp);
+}
+
+/*
+ * Re-assert and confirm the card's RCA-only mute from outside the switch
+ * (the heartbeat; core.c: a "Head Unit Output" put that changed nothing and
+ * the retry after a lost write). unmuted: 0x40 for Speakers and Line Out
+ * Virtualization, !unmuted: 0x80 for the headphones.
+ */
+bool creative_ae9_out_rca_set(struct creative_chip *chip, bool unmuted)
+{
+	return sw_dac_rca_mute(chip, !unmuted);
+}
+
+/*
+ * Read DAC 48/1d without changing it (the heartbeat's check first, so a
+ * register that is already right costs no write and a stale one is
+ * reported). The byte, or -EIO on an I2C NACK / -ENODEV off the bus.
+ */
+int creative_ae9_out_rca_read(struct creative_chip *chip)
+{
+	u32 raw[2];
+	int v;
+
+	v = creative_dsp_ca0113_read_checked(chip, AE9_DAC_FRONT,
+					     ES9038_GPIO_INVERT, raw);
+	if (v >= 0)
+		chip->hu_out_1d = v;
+	return v;
 }
 
 /* the head unit's headphone jack on or off: set its register 2, value, mask 0x40 (bit 6) */
@@ -1190,13 +1266,14 @@ static void sw_line_pins(struct ae9_blk *b, bool on)
  * volume after the switch. Each run of verbs is a block (replay_mutex),
  * each DAC command its own list, as the switch list was replayed.
  */
-static void sw_to_hp(struct creative_chip *chip)
+static bool sw_to_hp(struct creative_chip *chip)
 {
 	const char *what = "head unit: switch to headphones";
 	struct ae9_blk b;
+	bool ok;
 
 	sw_begin(chip, 0xa1, what);
-	sw_gpio_invert(chip, true);
+	ok = sw_gpio_invert(chip, true);
 	sw_jack(chip, true);
 	sw_thd(chip, true);
 
@@ -1227,6 +1304,7 @@ static void sw_to_hp(struct creative_chip *chip)
 	sw_dsp_output(&b);
 	sw_dsp_mute(&b, false);
 	blk_end(&b, what);
+	return ok;
 }
 
 /*
@@ -1243,12 +1321,13 @@ static void sw_to_hp(struct creative_chip *chip)
  * with the headphone map 0xa1, pin 0x0f off and no GPIO write, so the two
  * runs of verbs around that write are one block.
  */
-static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
+static bool sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 {
 	struct ae9_blk b;
+	bool ok;
 
 	sw_begin(chip, lo_virt ? 0xa1 : 0xa4, what);
-	sw_gpio_invert(chip, false);
+	ok = sw_gpio_invert(chip, false);
 	sw_jack(chip, false);
 	sw_thd(chip, false);
 	sw_trim_0db(chip);
@@ -1274,6 +1353,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 	blk_out_level(&b, 0x04, true, 0, AE9_AMP_0DB);
 	blk_end(&b, what);
 	hu_frame(chip, &hu_blink_off);
+	return ok;
 }
 
 /*
@@ -1297,14 +1377,14 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
  * No codec pin senses the head unit's jacks; only the head unit reports
  * the 3.5 mm one.
  */
-void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
+bool creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
 {
 	if (hp && !lo_virt)
-		sw_to_hp(chip);
+		return sw_to_hp(chip);
 	else if (!hp)
-		sw_to_sp(chip, false, "head unit: switch to speakers");
+		return sw_to_sp(chip, false, "head unit: switch to speakers");
 	else
-		sw_to_sp(chip, true,
+		return sw_to_sp(chip, true,
 			 "head unit: headphone mode on the card's RCA out (Line Out Virtualization)");
 }
 
@@ -1318,13 +1398,14 @@ void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
  * messages (config 8, unmute), the switch-table state of the output-switch
  * fault. lo: to the card's RCA out (Line Out Virtualization on).
  */
-void creative_ae9_out_jack(struct creative_chip *chip, bool lo)
+bool creative_ae9_out_jack(struct creative_chip *chip, bool lo)
 {
 	const char *what = lo ? "head unit: headphone mode to the card's RCA out" :
 				"head unit: headphone mode to the headphone jack";
 	struct ae9_blk b;
+	bool ok;
 
-	sw_gpio_invert(chip, !lo);
+	ok = sw_gpio_invert(chip, !lo);
 	blk_begin(&b, chip);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, AE9_CTL_PARAM_DAC2PORT);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, 0xa1);
@@ -1332,6 +1413,7 @@ void creative_ae9_out_jack(struct creative_chip *chip, bool lo)
 	sw_jack(chip, !lo);
 	sw_thd(chip, !lo);
 	sw_trim_0db(chip);
+	return ok;
 }
 
 /* ------------------------------------------------------------------ */

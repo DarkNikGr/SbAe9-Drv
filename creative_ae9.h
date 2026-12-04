@@ -711,6 +711,12 @@ struct creative_chip {
 	u16			zxr_wuh_format;
 	bool			zxr_wuh_pin_touched; /* under zxr_mutex */
 	struct zxr_outfx	*zxr_outfx; /* under zxr_mutex */
+	/* Mic Monitor: the requested ALSA switch state, and the two internal
+	 * mic-to-output loopbacks' applied state (0x37 req 8 and 0x10).
+	 * Under zxr_mutex. */
+	bool			zxr_monitor;
+	bool			zxr_monitor_active;
+	struct snd_kcontrol	*zxr_monitor_ctl;
 };
 
 extern const struct ae9_board ae9_board_zxr;
@@ -728,6 +734,7 @@ int creative_zxr_unbind_playback(struct creative_chip *chip);
 int creative_zxr_recover_capture(struct creative_chip *chip);
 int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
 int creative_zxr_prepare_wuh(struct creative_chip *chip);
+void creative_zxr_monitor_sync(struct creative_chip *chip);
 
 static inline bool ae9_is_zxr(const struct creative_chip *chip)
 {

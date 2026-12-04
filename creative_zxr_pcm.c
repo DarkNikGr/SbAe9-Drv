@@ -283,6 +283,9 @@ static int zxr_pcm_close(struct snd_pcm_substream *substream)
 		mutex_lock(&chip->zxr_mutex);
 		WRITE_ONCE(chip->capture_substream, NULL);
 		mutex_unlock(&chip->zxr_mutex);
+		/* The hardware monitor outlives a recording: keep its loopbacks
+		 * applied if it is on. */
+		creative_zxr_monitor_sync(chip);
 	} else {
 		mutex_lock(&chip->zxr_mutex);
 		if (!zxr_pcm_ready(chip, path))

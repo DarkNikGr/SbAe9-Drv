@@ -286,6 +286,8 @@ static int zxr_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		err = zxr_apply_infx(chip, &requested, binding);
 		if (err)
 			goto out;
+		/* InFX reroutes the mic: keep the hardware monitor in step. */
+		zxr_monitor_sync(chip);
 	}
 	chip->zxr_infx_requested = requested;
 	err = changed;

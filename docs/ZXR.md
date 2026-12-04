@@ -250,7 +250,27 @@ capture volume. Check echo cancellation separately. The native CA0132
 driver hides it on PCI MMIO cards and the ZxR setting needs hardware
 validation.
 
-For an optional live mic return to the headphones on PipeWire, run
+For a live mic return, use `Mic Monitor Playback Switch` in alsamixer
+(off by default). It mirrors the AE-9's hardware monitor: the DSP mixes the
+captured microphone into the selected Headphones or Speakers output with no
+host round trip, so no application has to record. The selected output's jack
+decides where it is heard; Direct Stereo bypasses the DSP, so the switch can
+stay stored on but the monitor is silent until Headphones or Speakers is
+selected again. The monitor is independent of a capture client: closing a
+recording does not turn it off. The driver mutes the internal loopback at
+suspend and shutdown and restores the switch on resume.
+Start with the headphone knob low and the microphone away from the
+headphones: monitoring on speakers can feed back. The ZxR monitor still
+needs a listening test on both microphone jacks and both outputs.
+
+The two internal mic-to-output loopbacks (`0x37` requests `0x08` and `0x10`)
+are disabled at startup, as the native Linux Z-series driver does. Enabling
+`Mic Monitor Playback Switch` clears both to 0; disabling it writes 1.0
+back. The AE-9 uses a different DSP request (`0x80/0x0d`) for its monitor.
+If the ZxR path is silent on hardware, compare the two before changing the
+route.
+
+For a software return to the headphones on PipeWire, run
 `wpctl status -n` to find the ZxR microphone source and headphone
 sink. Substitute their node names in the command below. These example
 names use a ZxR at PCI address `06:00.0`. Start with the headphone knob
@@ -263,9 +283,9 @@ pw-loopback -C alsa_input.pci-0000_06_00.0.stereo-fallback \
             --playback-props='node.dont-fallback=true'
 ```
 
-PipeWire carries the microphone signal to the selected output for as
-long as the command runs. Use the microphone source here, since feeding
-What U Hear into the same output creates a feedback loop.
+With this software return, PipeWire carries the microphone signal to the
+selected output for as long as the command runs. Use the microphone source
+here, since feeding What U Hear into the same output creates a feedback loop.
 
 ## What U Hear
 

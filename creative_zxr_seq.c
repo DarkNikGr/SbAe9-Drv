@@ -214,6 +214,7 @@ static int zxr_log_codec_power(struct creative_chip *chip, const char *stage,
 static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
 			   bool enabled);
 static int zxr_set_mic_boost(struct creative_chip *chip, u8 boost);
+static void zxr_monitor_sync(struct creative_chip *chip);
 
 int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 {
@@ -256,6 +257,8 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 	err = err ?: zxr_apply_infx(chip, &chip->zxr_infx_requested, binding);
 	if (err)
 		return err;
+	/* InFX can rebuild the mic route: re-assert the monitor loopbacks. */
+	zxr_monitor_sync(chip);
 
 	/* Replay the ADC mute transition once, after the final route is bound. */
 	if (!chip->zxr_capture_primed) {
@@ -508,6 +511,88 @@ static int zxr_scp(struct creative_chip *chip, u8 module, u8 request, u32 value)
 	u32 hdr = module | (0x20 << 8) | (request << 17) | BIT(27);
 
 	return creative_dsp_scp_send(chip, hdr, &value, 1);
+}
+
+/*
+ * Mic monitoring. Module 0x37 requests 8 and 0x10 are the DSP's two internal
+ * input-to-output loopbacks. They are off at 1.0 (upstream's
+ * sbz_setup_defaults() writes both to FLOAT_ONE, "Sets internal input
+ * loopback to off, used to have a switch to enable input loopback, but turned
+ * out to be way too buggy"), so writing 0 mixes the captured mic into the
+ * DSP output with no host round trip. The selected output's pin alone decides
+ * whether that reaches the ACM headphones or the front RCA speakers: the
+ * other pin is muted by zxr_mute_pins() on every output change.
+ *
+ * Keep both requests together: they are the two loopback paths of the same
+ * switch, and a half-applied pair is muted again on any error.
+ */
+#define ZXR_MONITOR_OFF	0x3f800000	/* FLOAT_ONE: loopback off */
+
+static int zxr_monitor_write(struct creative_chip *chip, bool active)
+{
+	u32 value = active ? 0 : ZXR_MONITOR_OFF;
+	int err;
+
+	err = zxr_scp(chip, 0x37, 0x08, value);
+	return err ?: zxr_scp(chip, 0x37, 0x10, value);
+}
+
+/* Under zxr_mutex. Direct Stereo bypasses the DSP, so it never monitors. */
+static int zxr_monitor_apply(struct creative_chip *chip, bool requested)
+{
+	bool active;
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (!READ_ONCE(chip->dsp_done))
+		return -EBUSY;
+	active = requested && chip->zxr_output != ZXR_DIRECT;
+	err = zxr_monitor_write(chip, active);
+	if (err) {
+		/* Do not leave one of the pair on after a failed set. */
+		zxr_monitor_write(chip, false);
+		chip->zxr_monitor_active = false;
+		return err;
+	}
+	chip->zxr_monitor_active = active;
+	return 0;
+}
+
+/*
+ * Push the requested switch state into the DSP, and keep the ALSA control
+ * honest if a transport error makes that impossible. Called after capture
+ * start/stop, output changes and resume: each may rebuild the mic or output
+ * route around the loopback words.
+ */
+static void zxr_monitor_sync(struct creative_chip *chip)
+{
+	int err;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (!READ_ONCE(chip->dsp_done) ||
+	    (!chip->zxr_monitor && !chip->zxr_monitor_active))
+		return;
+	err = zxr_monitor_apply(chip, chip->zxr_monitor);
+	if (!err)
+		return;
+	dev_warn_ratelimited(chip->dev,
+			     "ZxR: mic monitor update failed (%d); switch off\n",
+			     err);
+	chip->zxr_monitor = false;
+	chip->zxr_monitor_active = false;
+	if (chip->zxr_monitor_ctl)
+		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
+			       &chip->zxr_monitor_ctl->id);
+}
+
+/* For the ZxR PCM close path, which does not hold zxr_mutex. */
+void creative_zxr_monitor_sync(struct creative_chip *chip)
+{
+	if (!ae9_is_zxr(chip))
+		return;
+	mutex_lock(&chip->zxr_mutex);
+	zxr_monitor_sync(chip);
+	mutex_unlock(&chip->zxr_mutex);
 }
 
 static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
@@ -1325,8 +1410,8 @@ static int zxr_route_init(struct creative_chip *chip, int *clock_err)
 	err = err ?: zxr_scp(chip, 0x32, 0, 0x40000000);
 	err = err ?: zxr_scp(chip, 0x80, 4, 0);
 	/* Disable the two internal mic-to-output loopback paths. */
-	err = err ?: zxr_scp(chip, 0x37, 0x08, 0x3f800000);
-	err = err ?: zxr_scp(chip, 0x37, 0x10, 0x3f800000);
+	err = err ?: zxr_monitor_write(chip, false);
+	chip->zxr_monitor_active = false;
 	if (!err && !chip->zxr_mic_needs_setup) {
 		err = zxr_setup_mic(chip);
 		if (!err)

@@ -534,6 +534,7 @@ retry:
 			int stop_err, mute_err;
 
 			zxr_output_valid(chip, false);
+			zxr_monitor_apply(chip, false);
 			stop_err = creative_zxr_stop_playback(chip, false);
 			mute_err = zxr_mute_pins(chip);
 			dev_warn_ratelimited(chip->dev,
@@ -545,6 +546,9 @@ retry:
 		goto out;
 	}
 	chip->zxr_output = output;
+	/* A Direct Stereo selection mutes the monitor loopbacks; returning to
+	 * a DSP output enables them again if the switch is still on. */
+	zxr_monitor_sync(chip);
 	zxr_output_valid(chip, true);
 	err = 1;
 out:
@@ -560,11 +564,82 @@ static const struct snd_kcontrol_new zxr_output = {
 	.put = zxr_output_put,
 };
 
+/*
+ * The AE-9's hardware mic monitor, same control name and semantics: the DSP
+ * mixes the captured mic into what the selected output plays, with no host
+ * round trip. On the ZxR the path is the two internal loopback words above.
+ * The switch is independent of a capture client and stays selected across
+ * capture close and suspend; the DSP route itself is turned off in Direct
+ * Stereo (which bypasses the DSP) and at shutdown.
+ */
+static int zxr_monitor_get(struct snd_kcontrol *kc,
+			   struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.integer.value[0] = chip->zxr_monitor;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_monitor_put(struct snd_kcontrol *kc,
+			   struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	bool on = !!value->value.integer.value[0];
+	int err;
+
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_mixer_ready(chip);
+	if (err)
+		goto out;
+	if (on == chip->zxr_monitor) {
+		err = 0;
+		goto out;
+	}
+	if (on && chip->zxr_mic_needs_setup) {
+		/* The monitor needs the mic path even with no recording open;
+		 * try the same wake-up a capture prepare would. */
+		err = creative_zxr_recover_capture(chip);
+		if (err)
+			goto out;
+	}
+	err = zxr_monitor_apply(chip, on);
+	if (!err) {
+		chip->zxr_monitor = on;
+		err = 1;
+		dev_info(chip->dev, "ZxR: Mic Monitor %s%s\n", on ? "on" : "off",
+			 on && chip->zxr_output == ZXR_DIRECT ?
+			 " (stored; Direct Stereo has no DSP monitor)" : "");
+	}
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_monitor_control = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Mic Monitor Playback Switch",
+	.info = snd_ctl_boolean_mono_info,
+	.get = zxr_monitor_get,
+	.put = zxr_monitor_put,
+};
+
 static int zxr_add_playback_controls(struct creative_chip *chip)
 {
+	struct snd_kcontrol *kc;
 	int err = zxr_add_outfx_controls(chip);
 
-	return err ?: snd_ctl_add(chip->card, snd_ctl_new1(&zxr_output, chip));
+	err = err ?: snd_ctl_add(chip->card, snd_ctl_new1(&zxr_output, chip));
+	if (err)
+		return err;
+	/* Add last: keeps the mixer IDs of the controls above unchanged. */
+	kc = snd_ctl_new1(&zxr_monitor_control, chip);
+	err = snd_ctl_add(chip->card, kc);
+	if (!err)
+		chip->zxr_monitor_ctl = kc;
+	return err;
 }
 
 static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
@@ -977,6 +1052,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	WRITE_ONCE(chip->cap_format, 0);
 	WRITE_ONCE(chip->zxr_wuh_format, 0);
 	chip->zxr_wuh_pin_touched = false;
+	chip->zxr_monitor_active = false;
 	WRITE_ONCE(chip->dsp_done, 0);
 	creative_dsp_chipio_addr_invalidate();
 
@@ -1043,6 +1119,8 @@ static int zxr_bringup(struct creative_chip *chip)
 		goto out;
 	WRITE_ONCE(chip->dsp_done, 1);
 	WRITE_ONCE(chip->suspended, false);
+	/* The bring-up reset the DSP: put a requested hardware monitor back. */
+	zxr_monitor_sync(chip);
 	dev_info(chip->dev, "ZxR: %s, microphone %s\n",
 		 !chip->zxr_output_valid ? "playback unavailable" :
 		 chip->zxr_output == ZXR_DIRECT ? "RCA Direct Stereo selected" :
@@ -1058,7 +1136,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 {
 	bool codec_io, was_valid, was_high;
 	unsigned int i;
-	int err = 0, mic_err, gain_err;
+	int err = 0, mic_err, gain_err, mon_err;
 
 	/* Remove and probe unwind can reach here after snd_card_free(). */
 	if (chip->card) {
@@ -1067,6 +1145,16 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	}
 	mutex_lock(&chip->zxr_mutex);
 	zxr_output_valid(chip, false);
+	/* Never leave the internal mic loopbacks armed across suspend or
+	 * unload; the requested switch state is restored on the next bring-up. */
+	if (READ_ONCE(chip->dsp_done) && !creative_ae9_dead(chip)) {
+		mon_err = zxr_monitor_write(chip, false);
+		if (mon_err)
+			dev_warn(chip->dev,
+				 "ZxR: mic monitor shutdown failed (%d)\n",
+				 mon_err);
+	}
+	chip->zxr_monitor_active = false;
 	WRITE_ONCE(chip->dsp_done, 0);
 	ae9_irq_hands_off(chip);
 	if (chip->zxr_irq_registered)

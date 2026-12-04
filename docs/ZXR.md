@@ -11,8 +11,8 @@ exposes the rates reported by each converter in the ZxR Windows traces.
 | Front RCA Direct Stereo (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
-| DBpro optical input (device 3, feature branch) | 48 | 24 valid bits in `S32_LE` |
-| DBpro RCA line-in (device 6, feature branch) | 48 | 24 valid bits in `S32_LE` |
+| DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
+| DBpro RCA line-in (device 6) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 
 Playback and capture negotiate independently. For 24-bit audio the
@@ -25,6 +25,9 @@ its own processing rates, including 16 kHz for the mic voice processor.
 The status section below lists the combinations checked on hardware; the
 rest still need end-to-end testing on the card.
 
+The fork's module reports version `0.14.0-zxr`, so a dump is
+distinguishable from upstream `0.14.0` even when the `srcversion` differs.
+
 
 ## Feature status (2026-12-05)
 
@@ -33,7 +36,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Feature | Status | What is done | What remains |
 | --- | --- | --- | --- |
 | Stereo playback (ACM headphones, front RCA) | ✅ | 44.1–192 kHz, S16/S32, real-time | — |
-| Direct Stereo (PCM 0, `Output Select`) | ✅ | plays on the single sink; 44.1/48/96/192 kHz | — |
+| Direct Stereo (PCM 0, `Output Select`) | ✅ | plays on the single sink; 44.1/48/96/192 kHz; 96↔192 without a GPIO reset | — |
 | 5.1 analog (front, rear, C/Sub) | ✅ | 6 ch real-time, CTHDA BDL fix; RL/RR and C/LFE measured | — |
 | Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
@@ -51,11 +54,11 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Optical Out (PCM 4) | ✅ | loopback 1 kHz | receiver test optional |
 | Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
 | AC-3/DTS passthrough (PCM 5) | ✅ | bitstream verified over the optical loop; PCM 4 stays audio | receiver should show Dolby Digital/DTS |
-| DBpro RCA Line In (PCM 6) | ✅ | self-loop 1 kHz measured | — |
-| Line In capture volume/switch | 🟡 | controls live on ADC 0x08 | no level change yet (fix in progress) |
+| DBpro RCA Line In (PCM 6) | ✅ | 1 kHz loopback measured; mute-only, no usable gain | — |
+| Line In mute switch (pin 0x11) | ✅ | `Line In Mute Switch` gates the pin (`0x24`/`0x00`); measured working | no gain control exists |
 | ZxR debugfs `cmd`/`state` | ✅ | verb/params/r0/r2 readback verified | — |
-| DBpro wake/retry/late hotplug | 🟡 | code + `-ENODEV` on absence | hotplug/resume test |
-| AE-9 RCA unmute verification | ✅ | `48/1d` verified/repaired (`dacw` test) | AE-9 side only |
+| DBpro wake/retry | 🟡 | probe-gated PCM 3/6; prepare wakes a sleeping DBpro; `-ENODEV` when gone | suspend/resume test |
+| AE-9 RCA unmute race | 🟡 | our read-back reverted; upstream fixing it write-only | upstream patch |
 | Single output sink + AE-9 profile parity | ✅ | 7 profiles, 2 sinks/4 sources, analog-output port | — |
 | SbAe9-SBC ZxR support | ✅ | installed, 515 tests, Direct is a mode switch | — |
 | SbAe9-AudioMon ZxR support | ✅ | installed, Card selector, 131 tests | — |
@@ -63,10 +66,16 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | SB Command headphone profiles (32) | ➖ | not a ZxR Creative feature | optional custom DT990 probe (unproven) |
 | LED / lighting | ➖ | no ZxR lighting control | — |
 
+The Direct 96↔192 kHz clock switch no longer sends the old GPIO reset
+pulse (pins 5/2/3, then pin 0 low/high); see
+[RCA Direct Stereo](#rca-direct-stereo). Direct 96↔192 kHz was measured
+working without it.
+
 ### Pending hardware checks
 
-- Speaker Distance, Bass Redirect/Crossover, Full-Range: listening tests (jacks: front RCA, Rear, C/Sub).
-- Line In capture volume/switch: the control does not change the level yet.
+- Speaker Distance, Bass Redirect/Crossover, Full-Range: a listening
+  test is running (jacks: front RCA, Rear, C/Sub); keep these 🟡 until
+  measured.
 - DBpro absent/late hotplug and resume.
 - AC-3/DTS: a receiver on the optical output should report Dolby Digital / DTS 5.1.
 
@@ -96,11 +105,13 @@ subsystem `1102:0033`):
 - AC-3 and DTS passthrough on PCM 5 was verified through the same optical
   loopback; PCM 4's IEC958 default stayed audio. See
   [DBpro optical playback](#dbpro-optical-playback).
-- The AE-9 RCA output used for the analog loopback now verifies its
-  `48/1d` unmute instead of trusting an asynchronous switch; see
-  [AE-9 RCA output verification](#ae-9-rca-output-verification-head-unit-output).
-- The full test suite passed 43/43. It and the loopback setup are
-  described under [Testing](#testing).
+- The AE-9 RCA race that briefly made the analog loopback silent was
+  reported upstream; the read-back workaround tried here was reverted
+  because upstream fixes it without extra DAC reads. See
+  [AE-9 RCA output](#ae-9-rca-output-head-unit-output).
+- The repeatable suite in `tests/` passed 43/43 before the latest
+  additions (Direct 96↔192 kHz and the line-in mute); the scripts are
+  committed in the repository. See [Testing](#testing).
 - The PipeWire ACP profile is deterministic: the udev rule matches both
   `ACTION=="add"` and `ACTION=="change"`, sets
   `ID_MODEL_FROM_DATABASE` to "Sound Blaster ZxR", and exposes the
@@ -180,9 +191,10 @@ effects cannot be recovered, the driver stops playback and tries to mute
 the RCA pin. Select Speakers again to retry the route. DSP effect writes
 are sent without an individual acknowledgment.
 
-Scout Mode and the SBX headphone-virtualization switch are implemented
-on feature branches but have not been listening-tested on the ZxR. The
-audible response of each effect at each host rate also remains unverified.
+Scout Mode was measured through What U Hear, and the SBX effects
+(including headphone virtualization) are audible on the headphones. The
+audible response of each effect at every host rate has not been mapped
+exhaustively.
 Sound Blaster Command headphone profiles are not a ZxR feature; see
 [DSD and headphone profiles](#dsd-and-headphone-profiles).
 
@@ -356,19 +368,29 @@ requires the playback stream to prepare again, so a running PCM 0 stream
 is stopped (XRUN) and restarts on the new route. Explicitly ALSA-linked
 streams can also be stopped by the transition.
 
-In pavucontrol, stop playback and select **RCA Direct Stereo** in the
-**Configuration** tab if you prefer the separate Direct profile. Start
-at a low speaker volume for the first test. PipeWire applies volume and
-mute in software for this profile. The normal stereo duplex profile uses
-hardware Master volume and offers the Headphones and Speakers ports.
+Direct Stereo has no separate PipeWire output: the `analog-stereo`
+profile stays on PCM 0 and `Output Select` changes the route underneath
+it. Stop playback before changing `Output Select`. Start at a low speaker
+volume for the first test. The analog-stereo profile uses the hardware
+Master volume and offers the Headphones and Speakers ports; the Direct
+converter has no hardware volume, so a raw Direct stream needs a software
+level.
 
 Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
 controls retain the requested settings for the next processed playback.
 Returning to Speakers restores the saved SBX and EQ settings
-independently, including an EQ preset with SBX off. Both Direct profiles
-include the microphone. The profile with What U Hear also includes
-loopback when PCM 2 is available. The loopback signal during Direct
-playback needs hardware validation.
+independently, including an EQ preset with SBX off. The analog-stereo
+profile includes the microphone. The profile with What U Hear also
+includes loopback when PCM 2 is available. The loopback signal during
+Direct playback needs hardware validation.
+
+The Direct 96↔192 kHz clock switch no longer sends a GPIO reset pulse.
+An earlier `zxr_direct_clock()` drove GPIO pins 5, 2 and 3 low and pin 0
+low then high around the change. No capture backs that sequence, and pin
+0 is a live board line, so the driver could toggle an undocumented output
+with unknown side effects. Only the rate and clock-source switch remain.
+Without the pulse, a Direct 96↔192 kHz run measured 2038 ms with a
+1 kHz loopback magnitude of about 70M, so the reset was not needed.
 
 For raw ALSA use, `hw:CARD=ZxR,DEV=1` remains a Direct-only interface:
 select `Direct Stereo` with `Output Select` and open device 1. The raw
@@ -476,10 +498,10 @@ the public CA0132 information. The SBC Digital tab's Passthrough
 indicator reads PCM 4 and can stay Off during a real PCM 5 stream; use
 the Encoder page or the passthrough script as the status.
 
-### DBpro optical and RCA input (feature branch)
+### DBpro optical and RCA input
 
 The DBpro's two recording inputs are implemented as separate capture-only
-PCMs on the ZxR feature branches. ALSA registers them as **ZxR Optical
+PCMs on the ZxR. ALSA registers them as **ZxR Optical
 In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Line In**
 (`hw:CARD=ZxR,DEV=6`):
 
@@ -490,15 +512,19 @@ In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Line In**
 
 Both are 48 kHz, stereo, 24 valid bits in an `S32_LE` container. A stream
 prepare confirms the DBpro, wakes its function group and the converter,
-selects the input pin, and unmutes the converter input amp at 0 dB. If the
-DBpro was asleep after probe/resume it is woken and re-identified; if it
-connected later, its `STATESTS` bit is adopted on the next prepare. The
-capture devices are registered even when no DBpro was present at probe, so
-a DBpro that appears later still works. If it is gone, prepare returns
-`-ENODEV` (and `state` reports `no response`) rather than hanging on the
-codec address. The wake and retry run on every capture prepare, so a late
-DBpro needs no driver reload; the `DBpro:` wake/gone/hotplug counters in
-`state` record what happened. The DBpro RCA input has **no usable capture
+selects the input pin, and enables that pin. The PCMs themselves are
+registered only when the board was present at probe (`STATESTS` bit 2;
+a merely asleep DBpro still sets it). That gate matters: registering them
+unconditionally let WirePlumber probe PCM 3/6 on a ZxR without a DBpro,
+open them, fail `prepare` with `-ENODEV`, and then send two commands to
+the absent codec on close, each a ~100 ms timeout that can eventually
+mark the card as not answering. If the DBpro was asleep after
+probe/resume it is woken and re-identified. If it is gone, prepare
+returns `-ENODEV` (and `state` reports `no response`) rather than hanging
+on the codec address. A DBpro that is first connected after the driver
+probed a card without one needs a reload to register PCM 3/6; a DBpro
+that was present but asleep does not. The `DBpro:` wake/gone/hotplug
+counters in `state` record what happened. The DBpro RCA input has **no usable capture
 gain**. ADC 0x08's input-amp register accepts 0..23 (`AC_PAR_AMP_IN_CAP`
 `0x00031700`: offset 0, 23 steps of 0.75 dB) and `GET_AMP` reads back
 exactly what is written, but the captured level is bit-identical at every
@@ -507,8 +533,9 @@ step: the amp is not in the RCA audio path. Pin `0x11` has no amp
 connection is `[0x11]`, so there is no other gain element to program.
 The one real control is `Line In Mute Switch`, which gates pin `0x11`'s
 input enable (`SET_PIN_WIDGET_CONTROL` `0x24` unmuted, `0x00` muted).
-There is deliberately no volume control: the earlier
-`Line In Capture Volume` was removed after hardware proved it inert.
+It was measured working on the card. There is deliberately no volume
+control: the earlier `Line In Capture Volume` was removed after hardware
+proved it inert. The control is mute-only, with no gain.
 `amixer -c ZxR scontrols` abbreviates this single switch to
 `Line In Mute`; `amixer contents` and
 `amixer cget name='Line In Mute Switch'` show the full name. It does not
@@ -524,8 +551,10 @@ restarts when a signal arrives, as the AE-9 optical input does.
 The optical input was verified on 2026-12-05 with a TOSLINK loopback from
 the DBpro optical output (`hw:ZxR,4`) to its optical input
 (`hw:ZxR,3`): a 1 kHz tone measured magnitude 140M with peak 0.195 on both
-channels. The DBpro RCA line-in is **untested on hardware**; do not assume
-it works from the optical result.
+channels. The DBpro RCA line-in captured the front RCA loop
+(`hw:ZxR,0` → `hw:ZxR,6`) at -23.4 dBFS, and `Line In Mute Switch`
+dropped and restored it; connecting an external line-level source is
+still the best final check.
 
 To validate the line input and the remaining cases:
 
@@ -534,9 +563,9 @@ To validate the line input and the remaining cases:
   when the source stops and starts.
 - Connect a line-level source to the DBpro RCA L/R input and record
   `hw:ZxR,6`; check left/right identity, level and clipping.
-- With the DBpro absent, devices 3 and 6 are still registered (so a
-  DBpro that appears later works); opening them fails at prepare with
-  -ENODEV until it is identified, and the other ZxR PCMs keep working.
+- With the DBpro absent at probe, PCM 3/6 are not registered and the log
+  says so; the other ZxR PCMs keep working. A DBpro that is present but
+  asleep still gets its PCMs and is woken at prepare.
 - On a controller with only three input descriptors, device 6 must be
   omitted with a log line, while device 3 still works.
 - Run the microphone, What U Hear, optical/line capture and playback
@@ -594,15 +623,15 @@ capture volume. Check echo cancellation separately. The native CA0132
 driver hides it on PCI MMIO cards and the ZxR setting needs hardware
 validation.
 
-A hardware `Mic Monitor Playback Switch` is implemented on a ZxR
-feature branch, off by default like the AE-9. It mixes the captured
+A hardware `Mic Monitor Playback Switch` is implemented on the ZxR,
+off by default like the AE-9. It mixes the captured
 microphone into the selected Headphones or Speakers output inside the
 DSP, with no capture client and no host round trip. It uses the ZxR's two
 internal mic-to-output loopbacks (`0x37` requests `0x08` and `0x10`),
 cleared to 0 to enable and set to 1.0 to disable. Direct Stereo bypasses
 the DSP, so the switch can stay stored on while the monitor is silent
-until a processed output is selected again. The code builds, but it has
-**not been listening-tested** on the ZxR. To validate it, check:
+until a processed output is selected again. The switch was heard working
+on the headphones. The full matrix below has not been run end to end:
 
 - both microphone jacks (ACM 3.5 mm/1/4" and rear 1/4") into both
   outputs (ACM headphones and front RCA Speakers);
@@ -639,11 +668,12 @@ microphone endpoints remain on device 0. The loopback's position in the
 playback processing chain and its signal level need hardware validation.
 
 For desktop exposure, stage `config/creative-zxr.conf` in
-`/usr/share/alsa-card-profile/mixer/profile-sets/`,
-`config/creative-zxr-output.conf` and `config/creative-zxr-direct.conf` in
-`/usr/share/alsa-card-profile/mixer/paths/`, and
+`/usr/share/alsa-card-profile/mixer/profile-sets/` and
 `config/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
-ZxR kit. The rule matches the standalone driver only. PipeWire exposes
+ZxR kit. The profile uses the standard `analog-output` path; the old
+`creative-zxr-output.conf` and `creative-zxr-direct.conf` path files are
+not part of the profile and should not be installed. The rule matches
+the standalone driver only. PipeWire exposes
 Headphones and Speakers as two ports on the stereo playback device.
 In pavucontrol, select either one under **Output Devices → Port**.
 The **Analog Stereo Duplex + What U Hear** profile exposes the mic and
@@ -698,16 +728,19 @@ capture. Boot the ordinary entry again to return to the native driver.
 
 ## Testing
 
-`/home/darknik/work/zxr-testsuite.sh` is the repeatable check used on
-this machine. It addresses the card only by the ALSA id `ZxR`, never by
-card number, so an AE-9 in the same machine is not touched. It generates
+`tests/zxr-testsuite.sh` is the repeatable check used on this machine;
+the other scripts in `tests/` cover the 5.1 channels, speaker tuning,
+loopback measurements, line-in mute and mic monitor. They address the
+card only by the ALSA id `ZxR`, never by card number, so an AE-9 in the
+same machine is not touched. It generates
 its own WAVs and checks playback on device 0 at 44.1, 48, 88.2, 96 and
 192 kHz in `S16_LE` and `S32_LE`, Direct Stereo on device 0 with
 `Output Select` = Direct Stereo (and on the raw device 1) at 44.1, 48,
 96 and 192 kHz, the mixer controls, microphone and What U Hear capture,
 and optical playback when present. It never raises Master above 30% and
 restores the controls it changes. The full run on 2026-12-04 passed
-43/43; `--dry-run`, `--keep` and `--verbose` are available.
+43/43; the suite was then extended with the Direct 96↔192 kHz switch and
+the line-in mute. `--dry-run`, `--keep` and `--verbose` are available.
 
 Objective loopback measurements use the ZxR front RCA output into the
 AE-9 rear RCA input, `hw:AE9,3`. Play a tone or sweep on a ZxR PCM,
@@ -716,37 +749,24 @@ the about -90 dB left/right crosstalk, the 125 Hz +12 dB EQ result and
 the 5.1 channel measurements were taken. Start with the ZxR and AE-9
 levels low.
 
-### AE-9 RCA output verification (Head Unit Output)
+### AE-9 RCA output (Head Unit Output)
 
 The AE-9's bracket RCA output (the `Head Unit Output` Speakers path) is
 one analog loopback source, for example into the ZxR DBpro RCA input. It
 is gated by ES9038 DAC register `48/1d` bit 7: `0x40` unmuted, `0x80`
-muted about 41 dB. `Head Unit Output` is asynchronous (a put queues the
-switch and the heartbeat applies it), so before `4a87933` the control
-could report `Speakers` while `48/1d` still held `0x80` and the RCA was
-silent.
+muted about 41 dB. `Head Unit Output` is asynchronous, so a Direct Mode
+stream that starts during a Speakers/Headphones switch can still write
+the RCA mute for the old output.
 
-The driver now reads `48/1d` back after every switch, re-sends the value
-once when the read is stale or NACKed, and reports only the confirmed
-state. A same-value put of `Speakers` asks the heartbeat to verify and
-repair instead of being a no-op. Probe and resume check the register,
-and an unconfirmed RCA route gets a once-a-second retry with one `dev_err`
-instead of log spam. `/sys/kernel/debug/creative_ae9/state` shows
-`output: speakers, DAC 48/1d 0x40, ...`, or flags
-`RCA unmute NOT confirmed` while it is still `0x80`.
+This fork briefly verified the unmute with an extra `48/1d` read-back
+(commit `4a87933`). That was reverted: Windows never reads `48/1d`, and
+the upstream maintainer is fixing the race write-only (the DAC list
+always sends the current output's value, with a capped resend when a
+write is refused). Until that lands, treat a silent AE-9 RCA after a
+switch as this known race, not as a broken ZxR input: toggle the output
+to `Headphones` and back to `Speakers`, then retry the loopback.
 
-Hardware check on the card: select `Speakers`, then read
-`dacr 48 1d` from `/sys/kernel/debug/creative_ae9/cmd`; it returns
-`0x40`. In the deterministic repair test, write `0x80` with
-`dacw 48 1d 80`, select `Speakers` again (same value), read `0x40`, and
-the log shows
-`head unit: DAC 48/1d was 0x80, wanted 0x40; re-applied (RCA unmuted)`.
-`Headphones` still reads `0x80` and switches the head-unit jack, so the
-regression case is unchanged. If the ZxR loopback capture is noise only,
-read `48/1d` first; `0x80` means the AE-9 RCA is muted, not that the ZxR
-input is broken.
-
-`/home/darknik/work/zxr-loopback.py` automates a ZxR output into an AE-9
+`tests/zxr-loopback.py` automates a ZxR output into an AE-9
 capture and reports Goertzel magnitudes. Its default capture is the AE-9
 ACM microphone input (`hw:AE9,0`); the rear RCA input (`hw:AE9,3`) gives
 a line-level stereo capture for the speaker outputs. Use the same TOSLINK

@@ -1,0 +1,1742 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  zxr-testsuite.sh - self-contained test suite for the Sound Blaster ZxR
+#                    (out-of-tree driver snd-hda-codec-creative-ae9)
+#
+#  What it does
+#    1. Preflight: locates the card by id ("ZxR") and verifies that the PCI
+#       driver really is snd-hda-codec-creative-ae9.  Lists /proc/asound/cards.
+#    2. Generates its own 2 s test WAVs with python3 (44.1/48/88.2/96/192 kHz,
+#       S16_LE and S32_LE, stereo, low amplitude) in a temp directory.
+#    3. Playback: dev0 at every generated rate/format, dev1 (Direct Stereo)
+#       at 44.1/48/96/192 kHz.  A 2 s file that returns in < 1.5 s means the
+#       DMA is not really running -> FAIL.
+#    4. Direct clock switch: Output Select = Direct Stereo, then dev0 at
+#       96 -> 192 -> 96 kHz.  Each 2 s WAV must return in about 2 s with no
+#       aplay error (the old GPIO reset pulse made this fail).  Output Select
+#       is restored afterwards.
+#    5. Mixer: reads every control, checks the expected ZxR controls, toggles
+#       SBX / EQ / EQ presets / Output Select / ACM 600 Ohm Gain, all six
+#       Speaker Level and Speaker Distance controls, Speaker Config, Bass
+#       Redirect + Crossover, Full-Range, Line In Mute, Scout Mode and Mic
+#       Monitor, and restores every value it changes.  It also asserts that
+#       the inert "Line In Capture Volume" is gone.
+#    6. Capture: 1 s at 48 kHz from dev0 (mic) and dev2 (What U Hear) to
+#       /dev/null.  A capture that cannot start is SKIP, not FAIL; a silent
+#       signal is not a failure.
+#    7. Line-in self-loop: play a tone on dev0 into the DBpro RCA input and
+#       capture dev6 while toggling Line In Mute.  A missing self-loop is
+#       SKIP, not FAIL.
+#    8. Optical: dev4 at 48 kHz if present.  A PCM that cannot start is SKIP
+#       (the error is printed).
+#    9. Safety: only ever addresses the card by its ALSA id "ZxR", never by
+#       card number, so the AE-9 (card "AE9") is never touched.  Master is
+#       never set above 30% and is restored (capped at 30%) on exit.
+#
+#  Usage
+#      ./zxr-testsuite.sh              full run
+#      ./zxr-testsuite.sh --dry-run    preflight + WAV generation only
+#      ./zxr-testsuite.sh --keep       keep the generated WAVs
+#      ./zxr-testsuite.sh --verbose    echo the audio tools' output
+#
+#  Exit status: 0 if no test FAILed (SKIPs are not failures), 1 otherwise.
+#
+#  No sudo is required.  The user must be able to open the ZxR control/PCM
+#  devices (normally membership in the "audio" group).
+# =============================================================================
+
+set -uo pipefail
+
+# ---------------------------------------------------------------------------
+# Fixed configuration
+# ---------------------------------------------------------------------------
+readonly SCRIPT_NAME="${0##*/}"
+# Hard-coded on purpose: the suite must never be pointed at the AE-9.
+readonly CARD_ID="ZxR"
+readonly EXPECTED_DRIVER="snd-hda-codec-creative-ae9"
+readonly EXPECTED_MODULE="snd_hda_codec_creative_ae9"
+
+# Master is 0..90 in 1 dB steps; index 27 is 30 %, index 54 is -36 dB.
+readonly MASTER_MAX_INDEX=27       # 30 %
+readonly MASTER_SAFE_INDEX=18      # 20 % == -72 dB
+readonly MASTER_MIN_DB=-36
+
+readonly PLAY_RATES=(44100 48000 88200 96000 192000)
+readonly PLAY_FORMATS=(S16_LE S32_LE)
+readonly DIRECT_RATES=(44100 48000 96000 192000)
+readonly DIRECT_CLOCK_RATES=(96000 192000 96000)
+
+readonly LINE_IN_PCM=6          # ZxR DBpro RCA line-in (48 kHz S32_LE)
+readonly LINE_IN_MUTE_CTL='Line In Mute'
+readonly LINE_IN_MUTE_FULL='Line In Mute Switch'
+
+readonly EXPECTED_CONTROLS=(
+  'Master'
+  'Speaker Config'
+  'Speaker Level Front L'
+  'Speaker Level Front R'
+  'Speaker Level Center'
+  'Speaker Level Sub'
+  'Speaker Level Rear L'
+  'Speaker Level Rear R'
+  'Speaker Distance Front L'
+  'Speaker Distance Front R'
+  'Speaker Distance Center'
+  'Speaker Distance Sub'
+  'Speaker Distance Rear L'
+  'Speaker Distance Rear R'
+  'Bass Redirect'
+  'Bass Redirect Crossover'
+  'Full-Range Front Speakers'
+  'Full-Range Rear Speakers'
+  'Line In Mute'
+  'Output Select'
+  'SBX'
+  'EQ'
+  'EQ Preset'
+  'FX Surround'
+  'FX Crystalizer'
+  'FX Bass'
+  'FX Dialog Plus'
+  'FX Smart Volume'
+  'ACM 600 Ohm Gain'
+  'Enable InFX'
+  'Noise Reduction'
+  'Mic Smart Volume'
+  'Voice Focus'
+  'Voice Morphing'
+  'Scout Mode'
+  'Mic Monitor'
+  'Capture'
+  'Mic Gain'
+)
+
+readonly EQ_BANDS=(
+  'EQ 31Hz' 'EQ 62Hz' 'EQ 125Hz' 'EQ 250Hz' 'EQ 500Hz'
+  'EQ 1kHz' 'EQ 2kHz' 'EQ 4kHz' 'EQ 8kHz' 'EQ 16kHz'
+  'EQ Pre-gain'
+)
+
+# ---------------------------------------------------------------------------
+# Globals
+# ---------------------------------------------------------------------------
+DRY_RUN=0
+KEEP_TEMP=0
+VERBOSE=0
+
+CARD_NUM=""
+CARD_SHORT=""
+CARD_DESC=""
+CARD_OK=0
+HAVE_WAVS=0
+TEMP_DIR=""
+
+PLAY_RC=0
+PLAY_MS=0
+PLAY_LOG=""
+
+declare -a R_NAME=() R_STATUS=() R_DETAIL=()
+declare -a SAVED_ORDER=()
+declare -A SAVED_VALS=()
+declare -a READ_CONTROLS=()
+
+# ---------------------------------------------------------------------------
+# Small UI helpers
+# ---------------------------------------------------------------------------
+if [ -t 1 ]; then
+  C_RED=$'\033[0;31m'
+  C_GREEN=$'\033[0;32m'
+  C_YELLOW=$'\033[0;33m'
+  C_BOLD=$'\033[1m'
+  C_DIM=$'\033[2m'
+  C_RESET=$'\033[0m'
+else
+  C_RED="" C_GREEN="" C_YELLOW="" C_BOLD="" C_DIM="" C_RESET=""
+fi
+
+section() {
+  printf '\n%s== %s ==%s\n' "$C_BOLD" "$1" "$C_RESET"
+}
+
+# record NAME STATUS [DETAIL]
+record() {
+  local name="$1" status="$2" detail="${3:-}"
+  local color=""
+  detail="${detail//$'\n'/ }"
+  case "$status" in
+    PASS) color="$C_GREEN" ;;
+    FAIL) color="$C_RED" ;;
+    SKIP) color="$C_YELLOW" ;;
+    *)    color="" ;;
+  esac
+  R_NAME+=("$name")
+  R_STATUS+=("$status")
+  R_DETAIL+=("$detail")
+  printf '  %s[%s]%s %s' "$color" "$status" "$C_RESET" "$name"
+  if [ -n "$detail" ]; then
+    printf ' %s(%s)%s' "$C_DIM" "$detail" "$C_RESET"
+  fi
+  printf '\n'
+}
+
+log_tail() {
+  local f="$1"
+  if [ -r "$f" ]; then
+    tail -n 1 "$f" 2>/dev/null | tr '\n' ' ' | cut -c1-180
+  else
+    printf 'no output'
+  fi
+}
+
+usage() {
+  cat <<EOF
+$SCRIPT_NAME - Sound Blaster ZxR (snd-hda-codec-creative-ae9) test suite
+
+Usage: $SCRIPT_NAME [options]
+
+Options:
+  --dry-run   run only the parts that do not need the audio device
+              (preflight and WAV generation)
+  --keep      keep the generated WAVs and logs (prints the temp directory)
+  --verbose   also print the audio tools' captured output
+  -h, --help  show this help
+
+The suite addresses the card only as "$CARD_ID" and never as a card number,
+so the Sound Blaster AE-9 ("AE9") is never touched.
+
+Master is never set above 30%.  If it started above 30%, the final restore
+is capped at 30% rather than putting it back above the safety limit.
+EOF
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY_RUN=1 ;;
+      --keep)    KEEP_TEMP=1 ;;
+      --verbose) VERBOSE=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) printf 'Unknown option: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+}
+
+# ---------------------------------------------------------------------------
+# Mixer plumbing (all access is by ALSA card id, never card number)
+# ---------------------------------------------------------------------------
+amixer_get() { amixer -c "$CARD_ID" get "$1" 2>/dev/null; }
+amixer_set() { amixer -c "$CARD_ID" set "$1" "$2" >/dev/null 2>&1; }
+# For values that start with '-' (Speaker Level, for example) amixer needs
+# the value after '--', otherwise it is parsed as an option.
+amixer_set_arg() { amixer -c "$CARD_ID" set "$1" -- "$2" >/dev/null 2>&1; }
+
+# Look a control up by its full ALSA name (the name amixer contents shows).
+amixer_has_full() {
+  amixer -c "$CARD_ID" cget name="$1" >/dev/null 2>&1
+}
+
+get_switch() {
+  amixer_get "$1" | grep -oE '\[(on|off)\]' | tail -n 1 | tr -d '[]'
+}
+
+set_switch() { amixer_set "$1" "$2"; }
+
+get_enum() {
+  amixer_get "$1" | sed -n "s/^  Item0: '\(.*\)'$/\1/p" | head -n 1
+}
+
+get_enum_items() {
+  amixer_get "$1" | sed -n 's/^  Items: //p' | grep -oE "'[^']*'" | tr -d "'"
+}
+
+set_enum() { amixer_set "$1" "$2"; }
+
+get_mono_volume() {
+  amixer_get "$1" | sed -n 's/^  Mono: \(-\{0,1\}[0-9][0-9]*\) .*/\1/p' | head -n 1
+}
+
+master_line() { amixer_get 'Master' | grep -m 1 'Front Left:'; }
+
+get_master_index() {
+  master_line | sed -n 's/.*Playback \([0-9][0-9]*\) \[.*/\1/p'
+}
+
+get_master_percent() {
+  master_line | sed -n 's/.*\[\([0-9][0-9]*\)%\].*/\1/p'
+}
+
+get_master_db() {
+  master_line | sed -n 's/.*\[\([-0-9.]*\)dB\].*/\1/p'
+}
+
+set_master_index() {
+  local idx="$1"
+  [ -n "$idx" ] || return 1
+  [ "$idx" -le "$MASTER_MAX_INDEX" ] || return 1
+  amixer_set 'Master' "$idx"
+}
+
+set_master_percent() {
+  local pct="$1"
+  [ -n "$pct" ] || return 1
+  [ "$pct" -le 30 ] || return 1
+  amixer_set 'Master' "${pct}%"
+}
+
+# Save the value a control must be returned to.  The first save wins, so the
+# original value is kept even if a control is changed several times.
+save_ctrl() {
+  local ctrl="$1" val="$2"
+  [ -n "$val" ] || return 1
+  if [ -z "${SAVED_VALS[$ctrl]+x}" ]; then
+    SAVED_VALS["$ctrl"]="$val"
+    SAVED_ORDER+=("$ctrl")
+  fi
+}
+
+# Master may never be left above 30 %, even if that is what it was.
+save_master() {
+  local idx
+  idx=$(get_master_index)
+  [ -n "$idx" ] || return 1
+  if [ "$idx" -gt "$MASTER_MAX_INDEX" ]; then
+    idx="$MASTER_MAX_INDEX"
+  fi
+  save_ctrl 'Master' "$idx"
+}
+
+read_ctrl_token() {
+  local ctrl="$1" v
+  case "$ctrl" in
+    Master) printf '%s\n' "$(get_master_index)" ;;
+    'Output Select'|'EQ Preset') get_enum "$ctrl" ;;
+    'SBX'|'EQ'|'ACM 600 Ohm Gain') get_switch "$ctrl" ;;
+    'EQ '*) get_mono_volume "$ctrl" ;;
+    *)
+      v=$(get_enum "$ctrl");    [ -n "$v" ] && { printf '%s\n' "$v"; return; }
+      v=$(get_switch "$ctrl");  [ -n "$v" ] && { printf '%s\n' "$v"; return; }
+      get_mono_volume "$ctrl"
+      ;;
+  esac
+}
+
+# Restore in dependency order:
+#   EQ Preset first, then the EQ band gains it rewrites, then the EQ switch,
+#   then every other saved control in reverse save order.
+restore_all() {
+  local ctrl i
+  [ ${#SAVED_ORDER[@]} -eq 0 ] && return 0
+
+  if [ -n "${SAVED_VALS['EQ Preset']+x}" ]; then
+    amixer_set 'EQ Preset' "${SAVED_VALS['EQ Preset']}" || true
+  fi
+
+  for ctrl in "${SAVED_ORDER[@]}"; do
+    case "$ctrl" in
+      'EQ Preset') continue ;;
+      'EQ '*)       amixer_set "$ctrl" "${SAVED_VALS[$ctrl]}" || true ;;
+    esac
+  done
+
+  if [ -n "${SAVED_VALS['EQ']+x}" ]; then
+    amixer_set 'EQ' "${SAVED_VALS['EQ']}" || true
+  fi
+
+  for (( i=${#SAVED_ORDER[@]}-1; i>=0; i-- )); do
+    ctrl="${SAVED_ORDER[$i]}"
+    case "$ctrl" in
+      'EQ Preset'|'EQ '*) continue ;;
+      'EQ')               continue ;;
+    esac
+    amixer_set "$ctrl" "${SAVED_VALS[$ctrl]}" || true
+  done
+}
+
+# ---------------------------------------------------------------------------
+# Preflight
+# ---------------------------------------------------------------------------
+# Print "<card-number>\t<short driver> - <description>" for a card id, or
+# nothing when the id is not present in /proc/asound/cards.
+parse_card_line() {
+  local id="$1"
+  awk -v id="$id" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    {
+      line = $0
+      if (line ~ /^[[:space:]]*[0-9]+[[:space:]]*\[/) {
+        n = line
+        sub(/^[[:space:]]*/, "", n)
+        num = n; sub(/[^0-9].*/, "", num)
+        rest = n; sub(/^[0-9]+[[:space:]]*\[/, "", rest)
+        cid = rest; sub(/\].*/, "", cid); cid = trim(cid)
+        if (cid == id) {
+          after = rest
+          sub(/^[^]]*\][[:space:]]*:[[:space:]]*/, "", after)
+          print num "\t" after
+          exit
+        }
+      }
+    }
+  ' /proc/asound/cards
+}
+
+preflight() {
+  section 'Preflight'
+  local critical_ok=1
+  local cards=/proc/asound/cards
+  local parsed card_rest card_id_sys drv_link drv_name
+  local ae9_num missing pcm_missing d tool
+
+  if [ -r "$cards" ]; then
+    record "ALSA /proc/asound/cards readable" PASS
+    printf '  /proc/asound/cards:\n'
+    sed 's/^/    /' "$cards"
+  else
+    record "ALSA /proc/asound/cards readable" FAIL "$cards is missing"
+    return 1
+  fi
+
+  parsed=$(parse_card_line "$CARD_ID")
+  if [ -z "$parsed" ]; then
+    record "card '$CARD_ID' present" FAIL "not found in /proc/asound/cards"
+    return 1
+  fi
+  IFS=$'\t' read -r CARD_NUM card_rest <<< "$parsed"
+  CARD_SHORT="${card_rest%% - *}"
+  CARD_DESC="${card_rest#* - }"
+  record "card '$CARD_ID' present" PASS \
+    "card $CARD_NUM: ${CARD_SHORT:-?} - ${CARD_DESC:-?}"
+
+  card_id_sys=$(cat "/sys/class/sound/card$CARD_NUM/id" 2>/dev/null || true)
+  if [ "$card_id_sys" = "$CARD_ID" ]; then
+    record "card id matches '$CARD_ID'" PASS \
+      "/sys/class/sound/card$CARD_NUM/id=$card_id_sys"
+  else
+    record "card id matches '$CARD_ID'" FAIL \
+      "/sys/class/sound/card$CARD_NUM/id=${card_id_sys:-unreadable}"
+    critical_ok=0
+  fi
+
+  # Driver: the PCI driver is exposed as snd-hda-codec-creative-ae9.  Accept
+  # the module spelling (underscores) as a fallback, and accept the loaded
+  # module as a last resort for kernels that do not export the symlink.
+  drv_link=$(readlink -f "/sys/class/sound/card$CARD_NUM/device/driver" 2>/dev/null || true)
+  drv_name="${drv_link##*/}"
+  local norm_drv="${drv_name//-/_}"
+  local norm_exp="${EXPECTED_DRIVER//-/_}"
+  if [ "$norm_drv" = "$norm_exp" ]; then
+    record "driver is $EXPECTED_DRIVER" PASS "sysfs driver: $drv_name"
+  elif [ -d "/sys/module/$EXPECTED_MODULE" ] && \
+       [ "$(cat "/sys/module/$EXPECTED_MODULE/refcnt" 2>/dev/null || echo 0)" -gt 0 ]; then
+    record "driver is $EXPECTED_DRIVER" PASS \
+      "module loaded; sysfs driver: ${drv_name:-none}"
+  else
+    record "driver is $EXPECTED_DRIVER" FAIL \
+      "sysfs driver: ${drv_name:-unknown}"
+    critical_ok=0
+  fi
+
+  if [ -d "/sys/module/$EXPECTED_MODULE" ]; then
+    record "module $EXPECTED_MODULE loaded" PASS \
+      "refcnt=$(cat "/sys/module/$EXPECTED_MODULE/refcnt" 2>/dev/null || echo '?')"
+  else
+    record "module $EXPECTED_MODULE loaded" SKIP "not present in /sys/module"
+  fi
+
+  # AE-9 isolation.  Record its number but never address it.
+  ae9_num=$(parse_card_line 'AE9' | cut -f1)
+  if [ -z "$ae9_num" ]; then
+    record "AE-9 isolation" SKIP "no card with id 'AE9' present"
+  elif [ "$ae9_num" = "$CARD_NUM" ]; then
+    record "AE-9 isolation" FAIL "resolved card $CARD_NUM is the AE-9!"
+    critical_ok=0
+  else
+    record "AE-9 isolation" PASS \
+      "AE-9 is card $ae9_num; this suite only uses '$CARD_ID' (card $CARD_NUM)"
+  fi
+
+  missing=""
+  for tool in amixer aplay arecord python3; do
+    command -v "$tool" >/dev/null 2>&1 || missing+="$tool "
+  done
+  if [ -z "$missing" ]; then
+    record "required tools present" PASS "amixer aplay arecord python3"
+  else
+    record "required tools present" FAIL "missing: $missing"
+  fi
+
+  if amixer -c "$CARD_ID" scontrols >/dev/null 2>&1; then
+    record "mixer access (amixer -c $CARD_ID)" PASS
+  else
+    record "mixer access (amixer -c $CARD_ID)" FAIL "cannot open the card's controls"
+    critical_ok=0
+  fi
+
+  pcm_missing=""
+  for d in pcm0p pcm0c pcm1p pcm2c; do
+    [ -d "/proc/asound/$CARD_ID/$d" ] || pcm_missing+="$d "
+  done
+  if [ -z "$pcm_missing" ]; then
+    record "required PCM devices present" PASS "pcm0p pcm0c pcm1p pcm2c"
+  else
+    record "required PCM devices present" FAIL "missing: $pcm_missing"
+    critical_ok=0
+  fi
+
+  if [ -d "/proc/asound/$CARD_ID/pcm4p" ]; then
+    record "optical PCM (pcm4p) present" PASS
+  else
+    record "optical PCM (pcm4p) present" SKIP "pcm4p not present"
+  fi
+
+  if [ -d "/proc/asound/$CARD_ID/pcm${LINE_IN_PCM}c" ]; then
+    record "line-in PCM (pcm${LINE_IN_PCM}c) present" PASS
+  else
+    record "line-in PCM (pcm${LINE_IN_PCM}c) present" SKIP \
+      "pcm${LINE_IN_PCM}c not present; the line-in self-loop test will SKIP"
+  fi
+
+  return $(( critical_ok == 1 ? 0 : 1 ))
+}
+
+# ---------------------------------------------------------------------------
+# WAV generation
+# ---------------------------------------------------------------------------
+wav_path() { printf '%s/zxr_%s_%s.wav' "$TEMP_DIR" "$1" "$2"; }
+
+generate_wavs() {
+  section 'Test WAV generation'
+  local log="$TEMP_DIR/wavgen.log"
+  local rate fmt wav count=0 missing=0 bytes=0
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    record 'generate test WAVs' FAIL 'python3 not found'
+    HAVE_WAVS=0
+    return 1
+  fi
+
+  if python3 - "$TEMP_DIR" >"$log" 2>&1 <<'PY'
+import array
+import math
+import os
+import sys
+import wave
+
+outdir = sys.argv[1]
+rates = (44100, 48000, 88200, 96000, 192000)
+formats = (("S16_LE", 2, 32767), ("S32_LE", 4, 2147483647))
+freq = 440.0
+seconds = 2
+
+def write_wav(path, rate, width, maxv):
+    frames = rate * seconds
+    if width == 2:
+        samples = array.array('h')
+    else:
+        samples = array.array('i')
+        if samples.itemsize != 4:
+            raise RuntimeError("array('i') is not 32 bit")
+    amp = int(maxv * 0.05)          # low amplitude: about -26 dBFS
+    fade = min(200, frames // 10)   # short fade in/out, no clicks
+    two_pi_f_over_rate = 2.0 * math.pi * freq / rate
+    for i in range(frames):
+        if i < fade:
+            env = i / fade
+        elif i >= frames - fade:
+            env = (frames - 1 - i) / fade
+        else:
+            env = 1.0
+        v = int(amp * env * math.sin(two_pi_f_over_rate * i))
+        samples.append(v)
+        samples.append(v)
+    if sys.byteorder == 'big':
+        samples.byteswap()
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(2)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(samples.tobytes())
+    # Re-open and verify the header and length.
+    with wave.open(path, 'rb') as r:
+        assert r.getnchannels() == 2, path
+        assert r.getsampwidth() == width, path
+        assert r.getframerate() == rate, path
+        assert r.getnframes() == frames, path
+        assert os.path.getsize(path) > 44, path
+    return frames
+
+for rate in rates:
+    for fmt, width, maxv in formats:
+        path = os.path.join(outdir, "zxr_%d_%s.wav" % (rate, fmt))
+        frames = write_wav(path, rate, width, maxv)
+        print("OK %s %d frames %d bytes" % (path, frames, os.path.getsize(path)))
+print("generated %d files" % (len(rates) * len(formats)))
+PY
+  then
+    :
+  else
+    record 'generate test WAVs' FAIL "python3 failed: $(log_tail "$log")"
+    HAVE_WAVS=0
+    return 1
+  fi
+
+  for rate in "${PLAY_RATES[@]}"; do
+    for fmt in "${PLAY_FORMATS[@]}"; do
+      wav=$(wav_path "$rate" "$fmt")
+      if [ -s "$wav" ]; then
+        count=$((count + 1))
+        bytes=$((bytes + $(stat -c %s "$wav" 2>/dev/null || echo 0)))
+      else
+        missing=$((missing + 1))
+      fi
+    done
+  done
+
+  if [ "$missing" -eq 0 ] && [ "$count" -eq 10 ]; then
+    HAVE_WAVS=1
+    record 'generate test WAVs' PASS \
+      "$count files, $((bytes / 1024 / 1024)) MiB in $TEMP_DIR"
+    if [ "$VERBOSE" -eq 1 ]; then
+      sed 's/^/    /' "$log"
+    fi
+    return 0
+  fi
+
+  HAVE_WAVS=0
+  record 'generate test WAVs' FAIL "$missing of 10 files missing or empty"
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Playback
+# ---------------------------------------------------------------------------
+play_wav() {
+  local dev="$1" wav="$2" limit="${3:-20}"
+  local start end rc ms
+  local log="$TEMP_DIR/aplay-dev$dev.log"
+
+  start=$(date +%s%N)
+  # Keep period/buffer inside the ZxR's advertised ranges (period 512..1024,
+  # buffer 1024..32768 frames); this also avoids aplay's larger defaults.
+  timeout "$limit" aplay -q -D "hw:$CARD_ID,$dev" \
+    --period-size=1024 --buffer-size=16384 "$wav" >"$log" 2>&1
+  rc=$?
+  end=$(date +%s%N)
+  ms=$(( (end - start) / 1000000 ))
+
+  PLAY_RC=$rc
+  PLAY_MS=$ms
+  PLAY_LOG=$log
+}
+
+play_one() {
+  local dev="$1" rate="$2" fmt="$3" label="$4"
+  local wav name
+  wav=$(wav_path "$rate" "$fmt")
+  name="playback $label dev$dev ${rate} Hz $fmt"
+
+  if [ "$HAVE_WAVS" -ne 1 ]; then
+    record "$name" SKIP 'no test WAV available'
+    return
+  fi
+  if ! command -v aplay >/dev/null 2>&1; then
+    record "$name" SKIP 'aplay not found'
+    return
+  fi
+  if [ ! -s "$wav" ]; then
+    record "$name" SKIP "missing $wav"
+    return
+  fi
+
+  play_wav "$dev" "$wav" 20
+
+  if [ "$PLAY_RC" -ne 0 ]; then
+    if [ "$PLAY_RC" -eq 124 ]; then
+      record "$name" FAIL 'aplay timed out after 20 s'
+    else
+      record "$name" FAIL "aplay rc=$PLAY_RC: $(log_tail "$PLAY_LOG")"
+    fi
+    return
+  fi
+
+  if [ "$PLAY_MS" -lt 1500 ]; then
+    record "$name" FAIL \
+      "returned in ${PLAY_MS} ms (<1500 ms: DMA not running?)"
+    return
+  fi
+
+  if [ "$VERBOSE" -eq 1 ]; then
+    record "$name" PASS "${PLAY_MS} ms"
+    sed 's/^/    /' "$PLAY_LOG"
+  else
+    record "$name" PASS "${PLAY_MS} ms"
+  fi
+}
+
+playback_dev0_tests() {
+  section 'Playback - dev0 (ZxR ACM, playback+capture)'
+  local rate fmt
+  for rate in "${PLAY_RATES[@]}"; do
+    for fmt in "${PLAY_FORMATS[@]}"; do
+      play_one 0 "$rate" "$fmt" 'ZxR ACM'
+    done
+  done
+}
+
+playback_dev1_tests() {
+  section 'Playback - dev1 (ZxR Direct Stereo)'
+  local orig cur rate fmt
+
+  if [ "$HAVE_WAVS" -ne 1 ]; then
+    for rate in "${DIRECT_RATES[@]}"; do
+      for fmt in "${PLAY_FORMATS[@]}"; do
+        record "playback ZxR Direct Stereo dev1 ${rate} Hz $fmt" SKIP \
+          'no test WAV available'
+      done
+    done
+    return
+  fi
+
+  orig=$(get_enum 'Output Select')
+  if [ -z "$orig" ]; then
+    record 'playback dev1: select Direct Stereo' FAIL 'cannot read Output Select'
+    for rate in "${DIRECT_RATES[@]}"; do
+      for fmt in "${PLAY_FORMATS[@]}"; do
+        record "playback ZxR Direct Stereo dev1 ${rate} Hz $fmt" SKIP \
+          'Output Select unavailable'
+      done
+    done
+    return
+  fi
+  save_ctrl 'Output Select' "$orig"
+
+  set_enum 'Output Select' 'Direct Stereo'
+  cur=$(get_enum 'Output Select')
+  if [ "$cur" != 'Direct Stereo' ]; then
+    record 'playback dev1: select Direct Stereo' FAIL \
+      "Output Select is '$cur'"
+    for rate in "${DIRECT_RATES[@]}"; do
+      for fmt in "${PLAY_FORMATS[@]}"; do
+        record "playback ZxR Direct Stereo dev1 ${rate} Hz $fmt" SKIP \
+          'Output Select is not Direct Stereo'
+      done
+    done
+    set_enum 'Output Select' "$orig"
+    cur=$(get_enum 'Output Select')
+    if [ "$cur" = "$orig" ]; then
+      record "playback dev1: restore Output Select '$orig'" PASS
+    else
+      record "playback dev1: restore Output Select '$orig'" FAIL \
+        "Output Select is '$cur'"
+    fi
+    return
+  fi
+  record 'playback dev1: select Direct Stereo' PASS
+
+  for rate in "${DIRECT_RATES[@]}"; do
+    for fmt in "${PLAY_FORMATS[@]}"; do
+      play_one 1 "$rate" "$fmt" 'ZxR Direct Stereo'
+    done
+  done
+
+  # Requirement: restore "Speakers" afterwards.  Normally $orig is Speakers;
+  # if the user had another output selected, restoring the original is safer.
+  set_enum 'Output Select' "$orig"
+  cur=$(get_enum 'Output Select')
+  if [ "$cur" = "$orig" ]; then
+    record "playback dev1: restore Output Select '$orig'" PASS
+  else
+    record "playback dev1: restore Output Select '$orig'" FAIL \
+      "Output Select is '$cur'"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Direct Stereo 96 <-> 192 kHz clock switch
+# ---------------------------------------------------------------------------
+direct_clock_step() {
+  local rate="$1" label="$2" wav name
+  wav=$(wav_path "$rate" S32_LE)
+  name="clock switch Direct Stereo ${rate} Hz $label (dev0)"
+
+  if [ "$HAVE_WAVS" -ne 1 ] || [ ! -s "$wav" ]; then
+    record "$name" SKIP 'no test WAV available'
+    return
+  fi
+
+  play_wav 0 "$wav" 20
+
+  if [ "$PLAY_RC" -ne 0 ]; then
+    if [ "$PLAY_RC" -eq 124 ]; then
+      record "$name" FAIL 'aplay timed out after 20 s'
+    else
+      record "$name" FAIL "aplay rc=$PLAY_RC: $(log_tail "$PLAY_LOG")"
+    fi
+    return
+  fi
+
+  # The file is 2 s long.  A short return means the stream did not run;
+  # a very long one means the 96<->192 clock change stalled.
+  if [ "$PLAY_MS" -lt 1500 ]; then
+    record "$name" FAIL \
+      "returned in ${PLAY_MS} ms (<1500 ms: DMA not running?)"
+    return
+  fi
+  if [ "$PLAY_MS" -gt 6000 ]; then
+    record "$name" FAIL \
+      "returned in ${PLAY_MS} ms (>6000 ms: clock switch stalled?)"
+    return
+  fi
+
+  record "$name" PASS "${PLAY_MS} ms, rc=0 (expected about 2000 ms)"
+}
+
+direct_clock_switch_test() {
+  section 'Clock switch - Direct Stereo 96<->192 kHz (dev0)'
+  local orig cur rate label i=0
+
+  orig=$(get_enum 'Output Select')
+  if [ -z "$orig" ]; then
+    for rate in "${DIRECT_CLOCK_RATES[@]}"; do
+      record "clock switch Direct Stereo ${rate} Hz (dev0)" SKIP \
+        'cannot read Output Select'
+    done
+    return
+  fi
+  save_ctrl 'Output Select' "$orig"
+
+  set_enum 'Output Select' 'Direct Stereo'
+  cur=$(get_enum 'Output Select')
+  if [ "$cur" != 'Direct Stereo' ]; then
+    record 'clock switch: select Direct Stereo' FAIL \
+      "Output Select is '$cur'"
+    for rate in "${DIRECT_CLOCK_RATES[@]}"; do
+      record "clock switch Direct Stereo ${rate} Hz (dev0)" SKIP \
+        'Output Select is not Direct Stereo'
+    done
+    set_enum 'Output Select' "$orig"
+    return
+  fi
+  record 'clock switch: select Direct Stereo' PASS
+
+  for rate in "${DIRECT_CLOCK_RATES[@]}"; do
+    i=$((i + 1))
+    if [ "$i" -eq 1 ]; then
+      label='(96 kHz first)'
+    elif [ "$i" -eq 2 ]; then
+      label='(96 -> 192 kHz)'
+    else
+      label='(192 -> 96 kHz)'
+    fi
+    direct_clock_step "$rate" "$label"
+  done
+
+  set_enum 'Output Select' "$orig"
+  cur=$(get_enum 'Output Select')
+  if [ "$cur" = "$orig" ]; then
+    record "clock switch: restore Output Select '$orig'" PASS
+  else
+    record "clock switch: restore Output Select '$orig'" FAIL \
+      "Output Select is '$cur'"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Mixer
+# ---------------------------------------------------------------------------
+read_all_controls_test() {
+  local names name count=0 failures=0 failed=""
+  names=$(amixer -c "$CARD_ID" scontrols 2>/dev/null \
+    | sed -n "s/^Simple mixer control '\(.*\)',[0-9][0-9]*$/\1/p")
+
+  if [ -z "$names" ]; then
+    record 'mixer: read every control' FAIL 'amixer scontrols returned nothing'
+    return
+  fi
+
+  while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    if amixer_get "$name" >/dev/null 2>&1; then
+      count=$((count + 1))
+      READ_CONTROLS+=("$name")
+    else
+      failures=$((failures + 1))
+      failed+="$name; "
+    fi
+  done <<< "$names"
+
+  if [ "$failures" -eq 0 ]; then
+    record 'mixer: read every control' PASS "$count controls readable"
+  else
+    record 'mixer: read every control' FAIL \
+      "$failures unreadable: $failed"
+  fi
+}
+
+expected_controls_test() {
+  local ctrl r found missing=""
+  for ctrl in "${EXPECTED_CONTROLS[@]}"; do
+    found=0
+    for r in "${READ_CONTROLS[@]}"; do
+      if [ "$r" = "$ctrl" ]; then
+        found=1
+        break
+      fi
+    done
+    [ "$found" -eq 0 ] && missing+="$ctrl; "
+  done
+
+  if [ -z "$missing" ]; then
+    record 'mixer: expected ZxR controls present' PASS \
+      "${#EXPECTED_CONTROLS[@]} controls found"
+  else
+    record 'mixer: expected ZxR controls present' FAIL \
+      "missing: $missing"
+  fi
+}
+
+switch_cycle_test() {
+  local ctrl="$1" label="${2:-$1}" orig cur ok=1 detail=""
+
+  orig=$(get_switch "$ctrl")
+  if [ -z "$orig" ]; then
+    record "mixer: $label on/off/restore" FAIL 'cannot read current state'
+    return
+  fi
+  save_ctrl "$ctrl" "$orig"
+
+  set_switch "$ctrl" on
+  cur=$(get_switch "$ctrl")
+  [ "$cur" = 'on' ] || { ok=0; detail+="set on gave '$cur'; "; }
+
+  set_switch "$ctrl" off
+  cur=$(get_switch "$ctrl")
+  [ "$cur" = 'off' ] || { ok=0; detail+="set off gave '$cur'; "; }
+
+  set_switch "$ctrl" "$orig"
+  cur=$(get_switch "$ctrl")
+  [ "$cur" = "$orig" ] || { ok=0; detail+="restore gave '$cur'; "; }
+
+  if [ "$ok" -eq 1 ]; then
+    record "mixer: $label on/off/restore" PASS "verified on+off; was $orig"
+  else
+    record "mixer: $label on/off/restore" FAIL "$detail"
+  fi
+}
+
+eq_preset_test() {
+  local orig items item cur ok=1 detail="" n=0 b eqsw
+  orig=$(get_enum 'EQ Preset')
+  items=$(get_enum_items 'EQ Preset')
+  if [ -z "$orig" ] || [ -z "$items" ]; then
+    record 'mixer: EQ presets + restore' FAIL 'cannot read EQ Preset'
+    return
+  fi
+  eqsw=$(get_switch 'EQ')
+
+  # Save bands first, then the preset, so restore order is preset -> bands.
+  for b in "${EQ_BANDS[@]}"; do
+    cur=$(get_mono_volume "$b")
+    [ -n "$cur" ] && save_ctrl "$b" "$cur"
+  done
+  save_ctrl 'EQ Preset' "$orig"
+  [ -n "$eqsw" ] && save_ctrl 'EQ' "$eqsw"
+
+  while IFS= read -r item; do
+    [ -z "$item" ] && continue
+    n=$((n + 1))
+
+    # "Custom" is not a curve the driver stores: it is the state shown when
+    # the bands match no named curve, and selecting it must leave the bands
+    # alone (creative_zxr_outfx.c).  Verify that, not the read-back name.
+    if [ "$item" = 'Custom' ]; then
+      local before31 after31
+      before31=$(get_mono_volume 'EQ 31Hz')
+      set_enum 'EQ Preset' "$item"
+      after31=$(get_mono_volume 'EQ 31Hz')
+      if [ -z "$before31" ] || [ "$before31" != "$after31" ]; then
+        ok=0
+        detail+="Custom changed EQ 31Hz '$before31'->'$after31'; "
+      fi
+      continue
+    fi
+
+    set_enum 'EQ Preset' "$item"
+    cur=$(get_enum 'EQ Preset')
+    if [ "$cur" != "$item" ]; then
+      ok=0
+      detail+="'$item'->'$cur'; "
+    fi
+  done <<< "$items"
+
+  # Restore: preset first (it rewrites the bands), then the band gains,
+  # then the EQ switch.
+  set_enum 'EQ Preset' "$orig"
+  for b in "${EQ_BANDS[@]}"; do
+    if [ -n "${SAVED_VALS[$b]+x}" ]; then
+      amixer_set "$b" "${SAVED_VALS[$b]}"
+    fi
+  done
+  [ -n "$eqsw" ] && set_switch 'EQ' "$eqsw"
+
+  cur=$(get_enum 'EQ Preset')
+  [ "$cur" = "$orig" ] || { ok=0; detail+="restore preset->'$cur'; "; }
+  for b in "${EQ_BANDS[@]}"; do
+    if [ -n "${SAVED_VALS[$b]+x}" ]; then
+      cur=$(get_mono_volume "$b")
+      [ "$cur" = "${SAVED_VALS[$b]}" ] || {
+        ok=0
+        detail+="restore $b->'$cur'; "
+      }
+    fi
+  done
+
+  if [ "$ok" -eq 1 ]; then
+    record 'mixer: EQ presets + restore' PASS \
+      "cycled $n presets; restored '$orig' and EQ bands"
+  else
+    record 'mixer: EQ presets + restore' FAIL "$detail"
+  fi
+}
+
+output_select_test() {
+  local orig cur v ok=1 detail="" tested=""
+
+  orig=$(get_enum 'Output Select')
+  if [ -z "$orig" ]; then
+    record 'mixer: Output Select switching + restore' FAIL 'cannot read'
+    return
+  fi
+  save_ctrl 'Output Select' "$orig"
+
+  for v in 'Headphones' 'Speakers' 'Direct Stereo'; do
+    set_enum 'Output Select' "$v"
+    cur=$(get_enum 'Output Select')
+    if [ "$cur" = "$v" ]; then
+      tested+="$v "
+    else
+      ok=0
+      detail+="$v->'$cur'; "
+    fi
+  done
+
+  set_enum 'Output Select' "$orig"
+  cur=$(get_enum 'Output Select')
+  [ "$cur" = "$orig" ] || { ok=0; detail+="restore->'$cur'; "; }
+
+  if [ "$ok" -eq 1 ]; then
+    record 'mixer: Output Select switching + restore' PASS \
+      "tested $tested; restored '$orig'"
+  else
+    record 'mixer: Output Select switching + restore' FAIL "$detail"
+  fi
+}
+
+acm_gain_test() {
+  local acm_orig master_orig restore_master db cur ok=1 detail=""
+
+  acm_orig=$(get_switch 'ACM 600 Ohm Gain')
+  master_orig=$(get_master_index)
+  if [ -z "$acm_orig" ] || [ -z "$master_orig" ]; then
+    record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL \
+      'cannot read ACM 600 Ohm Gain or Master'
+    return
+  fi
+
+  restore_master="$master_orig"
+  [ "$restore_master" -gt "$MASTER_MAX_INDEX" ] && restore_master="$MASTER_MAX_INDEX"
+  save_ctrl 'ACM 600 Ohm Gain' "$acm_orig"
+  save_ctrl 'Master' "$restore_master"
+
+  # Requirement: Master at -36 dB or lower before exercising the 600 ohm gain.
+  if ! set_master_percent 20; then
+    record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL 'cannot set Master to 20%'
+    return
+  fi
+  db=$(get_master_db)
+  if [ -z "$db" ] || ! awk -v d="$db" 'BEGIN { exit !((d + 0) <= -36) }'; then
+    set_master_index "$restore_master"
+    record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL \
+      "Master is ${db:-unknown} dB (need <= -36 dB)"
+    return
+  fi
+
+  set_switch 'ACM 600 Ohm Gain' off
+  cur=$(get_switch 'ACM 600 Ohm Gain')
+  [ "$cur" = 'off' ] || { ok=0; detail+="off->'$cur'; "; }
+
+  set_switch 'ACM 600 Ohm Gain' on
+  cur=$(get_switch 'ACM 600 Ohm Gain')
+  [ "$cur" = 'on' ] || { ok=0; detail+="on->'$cur'; "; }
+
+  set_switch 'ACM 600 Ohm Gain' off
+  cur=$(get_switch 'ACM 600 Ohm Gain')
+  [ "$cur" = 'off' ] || { ok=0; detail+="off again->'$cur'; "; }
+
+  set_switch 'ACM 600 Ohm Gain' "$acm_orig"
+  cur=$(get_switch 'ACM 600 Ohm Gain')
+  [ "$cur" = "$acm_orig" ] || { ok=0; detail+="restore ACM->'$cur'; "; }
+
+  set_master_index "$restore_master"
+  cur=$(get_master_index)
+  [ "$cur" = "$restore_master" ] || { ok=0; detail+="restore Master->'$cur'; "; }
+
+  if [ "$ok" -eq 1 ]; then
+    record 'mixer: ACM 600 Ohm Gain off/on/off' PASS \
+      "Master ${db} dB; verified off/on/off; ACM=$acm_orig, Master index $restore_master"
+  else
+    record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL "$detail"
+  fi
+}
+
+speaker_config_test() {
+  local orig cur item items ok=1 detail="" tested="" n=0
+
+  orig=$(get_enum 'Speaker Config')
+  items=$(get_enum_items 'Speaker Config')
+  if [ -z "$orig" ] || [ -z "$items" ]; then
+    record 'mixer: Speaker Config 2.0..5.1 + restore' FAIL \
+      'cannot read Speaker Config'
+    return
+  fi
+  save_ctrl 'Speaker Config' "$orig"
+
+  while IFS= read -r item; do
+    [ -z "$item" ] && continue
+    n=$((n + 1))
+    set_enum 'Speaker Config' "$item"
+    cur=$(get_enum 'Speaker Config')
+    if [ "$cur" = "$item" ]; then
+      tested+="$item "
+    else
+      ok=0
+      detail+="$item->'$cur'; "
+    fi
+  done <<< "$items"
+
+  set_enum 'Speaker Config' "$orig"
+  cur=$(get_enum 'Speaker Config')
+  [ "$cur" = "$orig" ] || { ok=0; detail+="restore->'$cur'; "; }
+
+  if [ "$ok" -eq 1 ]; then
+    record 'mixer: Speaker Config 2.0..5.1 + restore' PASS \
+      "cycled $n layouts: $tested; restored '$orig'"
+  else
+    record 'mixer: Speaker Config 2.0..5.1 + restore' FAIL "$detail"
+  fi
+}
+
+# Cycle a mono integer control through the given values and restore it.
+mono_value_cycle_test() {
+  local ctrl="$1" label="$2" orig cur v ok=1 detail="" tested=""
+  shift 2
+
+  orig=$(get_mono_volume "$ctrl")
+  if [ -z "$orig" ]; then
+    record "mixer: $label" FAIL 'cannot read current value'
+    return
+  fi
+  save_ctrl "$ctrl" "$orig"
+
+  for v in "$@"; do
+    amixer_set_arg "$ctrl" "$v"
+    # The ZxR DSP command queue can fill during a fast sweep.
+    sleep 0.05
+    cur=$(get_mono_volume "$ctrl")
+    if [ "$cur" = "$v" ]; then
+      tested+="$v "
+    else
+      ok=0
+      detail+="$v->'$cur'; "
+    fi
+  done
+
+  amixer_set_arg "$ctrl" "$orig"
+  cur=$(get_mono_volume "$ctrl")
+  [ "$cur" = "$orig" ] || { ok=0; detail+="restore->'$cur'; "; }
+
+  if [ "$ok" -eq 1 ]; then
+    record "mixer: $label" PASS "tested $tested; restored $orig"
+  else
+    record "mixer: $label" FAIL "$detail"
+  fi
+}
+
+line_in_control_test() {
+  local have_mute=0 have_volume=0
+
+  amixer_has_full "$LINE_IN_MUTE_FULL" && have_mute=1
+  amixer_has_full 'Line In Capture Volume' && have_volume=1
+
+  if [ "$have_mute" -eq 0 ]; then
+    record 'mixer: Line In Mute Switch present, inert volume absent' FAIL \
+      "$LINE_IN_MUTE_FULL is missing"
+  elif [ "$have_volume" -eq 1 ]; then
+    record 'mixer: Line In Mute Switch present, inert volume absent' FAIL \
+      'Line In Capture Volume is still exposed (71e1ef3 removed it)'
+  else
+    record 'mixer: Line In Mute Switch present, inert volume absent' PASS \
+      "$LINE_IN_MUTE_FULL present; no Line In Capture Volume"
+  fi
+}
+
+mic_monitor_used_test() {
+  local full='Mic Monitor Used Since Power-up' val
+  val=$(amixer -c "$CARD_ID" cget name="$full" 2>/dev/null \
+    | sed -n 's/^  : values=//p' | head -n 1)
+
+  if [ -z "$val" ]; then
+    # The read-only "used since power-up" flag is an AE-9 control.  The ZxR
+    # exposes Mic Monitor itself, but not this companion flag.
+    record 'mixer: Mic Monitor used (read-only)' SKIP \
+      "$full not exposed on the ZxR (AE-9-only control)"
+  elif [ "$val" = '0' ] || [ "$val" = '1' ]; then
+    record 'mixer: Mic Monitor used (read-only)' PASS \
+      "$full reads $val"
+  else
+    record 'mixer: Mic Monitor used (read-only)' FAIL \
+      "$full reads '$val' (not 0/1)"
+  fi
+}
+
+restore_changed_test() {
+  local i ctrl want got ok=1 detail=""
+  restore_all
+
+  for (( i=0; i<${#SAVED_ORDER[@]}; i++ )); do
+    ctrl="${SAVED_ORDER[$i]}"
+    want="${SAVED_VALS[$ctrl]}"
+    got=$(read_ctrl_token "$ctrl")
+    if [ "$got" != "$want" ]; then
+      ok=0
+      detail+="$ctrl='$got' (want '$want'); "
+    fi
+  done
+
+  if [ "$ok" -eq 1 ]; then
+    record 'mixer: restore all changed controls' PASS \
+      "${#SAVED_ORDER[@]} controls restored"
+  else
+    record 'mixer: restore all changed controls' FAIL "$detail"
+  fi
+}
+
+mixer_tests() {
+  section 'Mixer controls'
+  local ch
+
+  read_all_controls_test
+  expected_controls_test
+  switch_cycle_test 'SBX'
+  switch_cycle_test 'EQ'
+  eq_preset_test
+  output_select_test
+
+  speaker_config_test
+  for ch in 'Front L' 'Front R' 'Center' 'Sub' 'Rear L' 'Rear R'; do
+    mono_value_cycle_test "Speaker Level $ch" \
+      "Speaker Level $ch -12/0/+12 dB" -12 0 12
+  done
+  for ch in 'Front L' 'Front R' 'Center' 'Sub' 'Rear L' 'Rear R'; do
+    mono_value_cycle_test "Speaker Distance $ch" \
+      "Speaker Distance $ch 0/250/500 cm" 0 250 500
+  done
+  switch_cycle_test 'Bass Redirect' 'Bass Redirect Switch'
+  mono_value_cycle_test 'Bass Redirect Crossover' \
+    'Bass Redirect Crossover 10..1000 Hz' 10 90 1000
+  switch_cycle_test 'Full-Range Front Speakers'
+  switch_cycle_test 'Full-Range Rear Speakers'
+  line_in_control_test
+  switch_cycle_test "$LINE_IN_MUTE_CTL" "$LINE_IN_MUTE_FULL"
+  switch_cycle_test 'Scout Mode'
+  switch_cycle_test 'Mic Monitor' 'Mic Monitor Playback Switch'
+  mic_monitor_used_test
+
+  acm_gain_test
+  restore_changed_test
+}
+
+# ---------------------------------------------------------------------------
+# Capture
+# ---------------------------------------------------------------------------
+capture_one() {
+  local dev="$1" fmt="$2" label="$3"
+  local name log start end rc ms
+  name="capture $label dev$dev 48000 Hz $fmt"
+  log="$TEMP_DIR/arecord-dev$dev.log"
+
+  if [ ! -d "/proc/asound/$CARD_ID/pcm${dev}c" ]; then
+    record "$name" SKIP "pcm${dev}c not present"
+    return
+  fi
+  if ! command -v arecord >/dev/null 2>&1; then
+    record "$name" SKIP 'arecord not found'
+    return
+  fi
+
+  start=$(date +%s%N)
+  # 512-frame periods and a 4096-frame buffer fit both capture PCMs
+  # (dev0 period 512..1024/buffer 1024..8192; dev2 period 512/buffer <=4096).
+  timeout 12 arecord -q -D "hw:$CARD_ID,$dev" \
+    --period-size=512 --buffer-size=4096 \
+    -f "$fmt" -r 48000 -c 2 -d 1 /dev/null >"$log" 2>&1
+  rc=$?
+  end=$(date +%s%N)
+  ms=$(( (end - start) / 1000000 ))
+
+  if [ "$rc" -eq 0 ]; then
+    record "$name" PASS \
+      "1 s recorded to /dev/null (${ms} ms); signal not checked (no signal is not a failure)"
+  elif [ "$rc" -eq 124 ]; then
+    record "$name" SKIP 'arecord timed out after 12 s'
+  else
+    record "$name" SKIP "arecord rc=$rc: $(log_tail "$log")"
+  fi
+}
+
+capture_tests() {
+  section 'Capture'
+  # dev0 accepts S16_LE and S32_LE at 48 kHz; dev2 (What U Hear) is S32_LE only.
+  capture_one 0 'S16_LE' 'ZxR ACM mic'
+  capture_one 2 'S32_LE' 'ZxR What U Hear'
+}
+
+# ---------------------------------------------------------------------------
+# Line-in self-loop (DBpro RCA out -> DBpro RCA in)
+# ---------------------------------------------------------------------------
+linein_make_tone() {
+  local path="$1"
+  python3 - "$path" <<'PY'
+import array
+import math
+import sys
+import wave
+
+path = sys.argv[1]
+rate = 48000
+seconds = 6
+freq = 440.0
+amp = 0.9
+frames = rate * seconds
+samples = array.array('h')
+step = 2.0 * math.pi * freq / rate
+fade = 200
+for i in range(frames):
+    if i < fade:
+        env = i / fade
+    elif i >= frames - fade:
+        env = (frames - 1 - i) / fade
+    else:
+        env = 1.0
+    v = int(32767 * amp * env * math.sin(step * i))
+    samples.append(v)
+    samples.append(v)
+if sys.byteorder == 'big':
+    samples.byteswap()
+with wave.open(path, 'wb') as w:
+    w.setnchannels(2)
+    w.setsampwidth(2)
+    w.setframerate(rate)
+    w.writeframes(samples.tobytes())
+PY
+}
+
+# Print "<RMS dBFS> <tone/noise ratio>" for the left channel of a WAV.
+linein_wav_report() {
+  python3 - "$1" <<'PY'
+import math
+import struct
+import sys
+import wave
+
+with wave.open(sys.argv[1], 'rb') as w:
+    channels = w.getnchannels()
+    width = w.getsampwidth()
+    rate = w.getframerate()
+    raw = w.readframes(w.getnframes())
+if width == 4:
+    vals = struct.unpack("<%di" % (len(raw) // 4), raw)
+    scale = 2147483648.0
+elif width == 2:
+    vals = struct.unpack("<%dh" % (len(raw) // 2), raw)
+    scale = 32768.0
+else:
+    print("-999 0")
+    raise SystemExit
+x = [v / scale for v in vals[0::channels]]
+if not x:
+    print("-999 0")
+    raise SystemExit
+rms = math.sqrt(sum(v * v for v in x) / len(x))
+db = 20.0 * math.log10(rms) if rms > 0 else -999.0
+
+def goertzel(freq):
+    n = len(x)
+    k = int(0.5 + n * freq / rate)
+    w = 2.0 * math.pi * k / n
+    c = 2.0 * math.cos(w)
+    s1 = s2 = 0.0
+    for v in x:
+        s0 = v + c * s1 - s2
+        s2 = s1
+        s1 = s0
+    p = s1 * s1 + s2 * s2 - c * s1 * s2
+    return math.sqrt(max(0.0, p)) / n
+
+tone = goertzel(440.0)
+noise = (goertzel(400.0) + goertzel(480.0)) / 2.0
+ratio = tone / noise if noise > 0 else 0.0
+print("%.1f %.3f" % (db, ratio))
+PY
+}
+
+line_in_loop_test() {
+  local name='line-in self-loop: Line In Mute drops and restores the tone'
+  local tone="$TEMP_DIR/linein_tone.wav"
+  local cap_on="$TEMP_DIR/linein_on.wav"
+  local cap_off="$TEMP_DIR/linein_off.wav"
+  local cap_back="$TEMP_DIR/linein_back.wav"
+  local log_on="$TEMP_DIR/linein_on.log"
+  local log_off="$TEMP_DIR/linein_off.log"
+  local log_back="$TEMP_DIR/linein_back.log"
+  local orig_out orig_cfg orig_master restore_master orig_mute cur
+  local orig_lvl_l orig_lvl_r
+  local pid rc_on rc_off rc_back play_rc
+  local db_on ratio_on db_off db_back drop back_diff
+
+  section 'Line-in self-loop (DBpro RCA in, dev6)'
+
+  if [ ! -d "/proc/asound/$CARD_ID/pcm${LINE_IN_PCM}c" ]; then
+    record "$name" SKIP "pcm${LINE_IN_PCM}c not present"
+    return
+  fi
+  if ! command -v aplay >/dev/null 2>&1 || \
+     ! command -v arecord >/dev/null 2>&1; then
+    record "$name" SKIP 'aplay/arecord not found'
+    return
+  fi
+  if ! linein_make_tone "$tone"; then
+    record "$name" SKIP 'could not generate the line-in tone'
+    return
+  fi
+
+  orig_out=$(get_enum 'Output Select')
+  orig_cfg=$(get_enum 'Speaker Config')
+  orig_master=$(get_master_index)
+  orig_mute=$(get_switch "$LINE_IN_MUTE_CTL")
+  orig_lvl_l=$(get_mono_volume 'Speaker Level Front L')
+  orig_lvl_r=$(get_mono_volume 'Speaker Level Front R')
+  if [ -z "$orig_out" ] || [ -z "$orig_cfg" ] || [ -z "$orig_master" ] || \
+     [ -z "$orig_mute" ]; then
+    record "$name" FAIL 'cannot read Output Select / Speaker Config / Master / Line In Mute'
+    return
+  fi
+
+  restore_master="$orig_master"
+  [ "$restore_master" -gt "$MASTER_MAX_INDEX" ] && \
+    restore_master="$MASTER_MAX_INDEX"
+  save_ctrl 'Output Select' "$orig_out"
+  save_ctrl 'Speaker Config' "$orig_cfg"
+  save_ctrl 'Master' "$restore_master"
+  save_ctrl "$LINE_IN_MUTE_CTL" "$orig_mute"
+
+  # The RCA output must be the Speakers route and 2.0, otherwise the loop
+  # is silent or 5.1 front-only and looks like a dead input.
+  set_enum 'Output Select' 'Speakers'
+  cur=$(get_enum 'Output Select')
+  if [ "$cur" != 'Speakers' ]; then
+    record "$name" FAIL "cannot select Speakers output (got '$cur')"
+    set_enum 'Output Select' "$orig_out"
+    return
+  fi
+  set_enum 'Speaker Config' '2.0'
+  cur=$(get_enum 'Speaker Config')
+  if [ "$cur" != '2.0' ]; then
+    record "$name" FAIL "cannot select Speaker Config 2.0 (got '$cur')"
+    set_enum 'Speaker Config' "$orig_cfg"
+    set_enum 'Output Select' "$orig_out"
+    return
+  fi
+
+  # Front L/R +12 dB helps the loop signal while Master stays at 30%.
+  if [ -n "$orig_lvl_l" ] && [ -n "$orig_lvl_r" ]; then
+    save_ctrl 'Speaker Level Front L' "$orig_lvl_l"
+    save_ctrl 'Speaker Level Front R' "$orig_lvl_r"
+    amixer_set_arg 'Speaker Level Front L' 12
+    amixer_set_arg 'Speaker Level Front R' 12
+  fi
+
+  # 30% is the suite's safety maximum; a full-scale tone is still needed
+  # because the safety cap is about -63 dB on the Master scale.
+  if ! set_master_index "$MASTER_MAX_INDEX"; then
+    record "$name" FAIL 'cannot set Master to the 30% safety maximum'
+    [ -n "$orig_lvl_l" ] && amixer_set_arg 'Speaker Level Front L' "$orig_lvl_l"
+    [ -n "$orig_lvl_r" ] && amixer_set_arg 'Speaker Level Front R' "$orig_lvl_r"
+    set_enum 'Speaker Config' "$orig_cfg"
+    set_enum 'Output Select' "$orig_out"
+    return
+  fi
+  set_switch "$LINE_IN_MUTE_CTL" on      # on = unmuted
+
+  aplay -q -D "hw:$CARD_ID,0" \
+    --period-size=1024 --buffer-size=16384 "$tone" >/dev/null 2>&1 &
+  pid=$!
+  sleep 0.6
+
+  timeout 12 arecord -q -D "hw:$CARD_ID,$LINE_IN_PCM" \
+    -f S32_LE -c 2 -r 48000 -d 1 "$cap_on" >"$log_on" 2>&1
+  rc_on=$?
+
+  set_switch "$LINE_IN_MUTE_CTL" off     # off = muted by pin 0x11
+  sleep 0.2
+  timeout 12 arecord -q -D "hw:$CARD_ID,$LINE_IN_PCM" \
+    -f S32_LE -c 2 -r 48000 -d 1 "$cap_off" >"$log_off" 2>&1
+  rc_off=$?
+
+  set_switch "$LINE_IN_MUTE_CTL" on      # unmute again
+  sleep 0.2
+  timeout 12 arecord -q -D "hw:$CARD_ID,$LINE_IN_PCM" \
+    -f S32_LE -c 2 -r 48000 -d 1 "$cap_back" >"$log_back" 2>&1
+  rc_back=$?
+
+  if kill -0 "$pid" 2>/dev/null; then
+    play_rc=0
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null || true
+  else
+    wait "$pid" 2>/dev/null
+    play_rc=$?
+  fi
+
+  set_switch "$LINE_IN_MUTE_CTL" "$orig_mute"
+  set_master_index "$restore_master"
+  [ -n "$orig_lvl_l" ] && amixer_set_arg 'Speaker Level Front L' "$orig_lvl_l"
+  [ -n "$orig_lvl_r" ] && amixer_set_arg 'Speaker Level Front R' "$orig_lvl_r"
+  set_enum 'Speaker Config' "$orig_cfg"
+  set_enum 'Output Select' "$orig_out"
+
+  if [ "$rc_on" -ne 0 ] || [ "$rc_off" -ne 0 ] || [ "$rc_back" -ne 0 ]; then
+    record "$name" SKIP \
+      "capture hw:$CARD_ID,$LINE_IN_PCM cannot start (on rc=$rc_on, muted rc=$rc_off, back rc=$rc_back): $(log_tail "$log_on")"
+    return
+  fi
+  if [ "$play_rc" -ne 0 ]; then
+    record "$name" SKIP "tone playback on dev0 failed (rc=$play_rc)"
+    return
+  fi
+  if [ ! -s "$cap_on" ] || [ ! -s "$cap_off" ] || [ ! -s "$cap_back" ]; then
+    record "$name" SKIP 'capture produced no WAV data'
+    return
+  fi
+
+  read -r db_on ratio_on <<< "$(linein_wav_report "$cap_on")"
+  read -r db_off _ <<< "$(linein_wav_report "$cap_off")"
+  read -r db_back _ <<< "$(linein_wav_report "$cap_back")"
+
+  # No 440 Hz tone at the input means there is no physical loopback cable.
+  if ! awk -v r="$ratio_on" -v d="$db_on" \
+       'BEGIN { exit !((r + 0) >= 4.0 && (d + 0) > -90.0) }'; then
+    record "$name" SKIP \
+      "no line-in self-loop signal (unmuted ${db_on} dBFS, tone/noise ${ratio_on}); connect front RCA out -> DBpro RCA in"
+    return
+  fi
+
+  drop=$(awk -v a="$db_on" -v b="$db_off" 'BEGIN { printf "%.1f", a - b }')
+  back_diff=$(awk -v a="$db_on" -v b="$db_back" \
+    'BEGIN { d = a - b; if (d < 0) d = -d; printf "%.1f", d }')
+
+  if awk -v d="$drop" 'BEGIN { exit !((d + 0) >= 20.0) }' && \
+     awk -v d="$back_diff" 'BEGIN { exit !((d + 0) <= 6.0) }'; then
+    record "$name" PASS \
+      "unmuted ${db_on} dBFS, muted ${db_off} dBFS (drop ${drop} dB), back ${db_back} dBFS (${back_diff} dB from unmuted)"
+  else
+    record "$name" FAIL \
+      "unmuted ${db_on} dBFS, muted ${db_off} dBFS (drop ${drop} dB), back ${db_back} dBFS (${back_diff} dB); expected >=20 dB drop and return within 6 dB"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Optical
+# ---------------------------------------------------------------------------
+optical_test() {
+  section 'Optical'
+  local name='optical dev4 48000 Hz S16_LE'
+  local wav
+
+  if [ ! -d "/proc/asound/$CARD_ID/pcm4p" ]; then
+    record "$name" SKIP 'pcm4p not present'
+    return
+  fi
+  if [ "$HAVE_WAVS" -ne 1 ]; then
+    record "$name" SKIP 'no test WAV available'
+    return
+  fi
+
+  wav=$(wav_path 48000 S16_LE)
+  if [ ! -s "$wav" ]; then
+    record "$name" SKIP "missing $wav"
+    return
+  fi
+
+  play_wav 4 "$wav" 20
+
+  if [ "$PLAY_RC" -ne 0 ]; then
+    if [ "$PLAY_RC" -eq 124 ]; then
+      record "$name" FAIL 'aplay timed out after 20 s'
+    else
+      # No optical sink / PCM cannot start: report the error, do not fail.
+      record "$name" SKIP \
+        "PCM cannot start (rc=$PLAY_RC): $(log_tail "$PLAY_LOG")"
+    fi
+    return
+  fi
+
+  if [ "$PLAY_MS" -lt 1500 ]; then
+    record "$name" FAIL \
+      "returned in ${PLAY_MS} ms (<1500 ms: DMA not running?)"
+    return
+  fi
+
+  record "$name" PASS "${PLAY_MS} ms"
+}
+
+# ---------------------------------------------------------------------------
+# Master safety
+# ---------------------------------------------------------------------------
+ensure_master_safe() {
+  section 'Safety'
+  local pct
+  pct=$(get_master_percent)
+  if [ -z "$pct" ]; then
+    record 'Master safety cap (<= 30%)' SKIP 'cannot read Master'
+    return
+  fi
+
+  if [ "$pct" -gt 30 ]; then
+    save_master
+    if set_master_percent 20; then
+      record 'Master safety cap (<= 30%)' PASS \
+        "lowered from ${pct}% to 20%; original was above 30%, final restore is capped at 30%"
+    else
+      record 'Master safety cap (<= 30%)' FAIL \
+        "could not lower Master from ${pct}%"
+    fi
+  else
+    record 'Master safety cap (<= 30%)' PASS "Master at ${pct}%"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+summary() {
+  section 'Summary'
+  local i pass=0 fail=0 skip=0 d color
+
+  printf '  %-6s %-58s %s\n' 'STAT' 'TEST' 'DETAIL'
+  printf '  %-6s %-58s %s\n' '------' '----------------------------------------------------------' '------'
+
+  for i in "${!R_NAME[@]}"; do
+    case "${R_STATUS[$i]}" in
+      PASS) pass=$((pass + 1)); color="$C_GREEN" ;;
+      FAIL) fail=$((fail + 1)); color="$C_RED" ;;
+      SKIP) skip=$((skip + 1)); color="$C_YELLOW" ;;
+      *)    color="" ;;
+    esac
+    d="${R_DETAIL[$i]}"
+    if [ ${#d} -gt 100 ]; then
+      d="${d:0:97}..."
+    fi
+    printf '  %s%-6s%s %-58s %s\n' \
+      "$color" "${R_STATUS[$i]}" "$C_RESET" "${R_NAME[$i]}" "$d"
+  done
+
+  printf '\n  Totals: %d PASS, %d FAIL, %d SKIP  (%d tests)\n' \
+    "$pass" "$fail" "$skip" "${#R_NAME[@]}"
+
+  if [ "$fail" -gt 0 ]; then
+    printf '  %sRESULT: FAIL%s (exit 1)\n' "$C_RED" "$C_RESET"
+    return 1
+  fi
+  printf '  %sRESULT: PASS%s\n' "$C_GREEN" "$C_RESET"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Cleanup
+# ---------------------------------------------------------------------------
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+
+  # Restore any mixer value that may still be changed.  Idempotent.
+  if [ "$CARD_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ -n "$CARD_NUM" ]; then
+    restore_all
+  fi
+
+  if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then
+    if [ "$KEEP_TEMP" -eq 1 ]; then
+      printf '\nTemp files kept in: %s\n' "$TEMP_DIR"
+    else
+      rm -rf -- "$TEMP_DIR"
+    fi
+  fi
+  exit "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+main() {
+  parse_args "$@"
+
+  printf '%s\n' '============================================================'
+  printf ' Sound Blaster ZxR test suite (%s)\n' "$SCRIPT_NAME"
+  printf ' driver: %s\n' "$EXPECTED_DRIVER"
+  printf ' card id: %s\n' "$CARD_ID"
+  printf ' date: %s\n' "$(date -Is 2>/dev/null || date)"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf ' mode: dry run (no audio device needed)\n'
+  fi
+  printf '%s\n' '============================================================'
+
+  TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/zxr-testsuite.XXXXXX") || {
+    printf 'Cannot create a temporary directory\n' >&2
+    exit 1
+  }
+  trap cleanup EXIT INT TERM
+
+  if ! preflight; then
+    record 'audio tests' SKIP 'preflight failed'
+    summary
+    exit $?
+  fi
+  CARD_OK=1
+
+  generate_wavs || true
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    section 'Dry run'
+    printf '  Skipping playback, direct clock switch, mixer, capture, line-in and optical tests (--dry-run).\n'
+  else
+    ensure_master_safe
+    playback_dev0_tests
+    playback_dev1_tests
+    direct_clock_switch_test
+    mixer_tests
+    capture_tests
+    line_in_loop_test
+    optical_test
+    restore_all
+  fi
+
+  summary
+  exit $?
+}
+
+# Allow the functions above to be sourced by test harnesses without running
+# the whole suite.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi

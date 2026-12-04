@@ -854,10 +854,18 @@ static bool zxr_dbpro_input_available(struct creative_chip *chip,
 
 static void zxr_dbpro_capture_init(struct creative_chip *chip)
 {
-	if (!(chip->codec_mask & BIT(ZXR_DBPRO_CAD)) &&
-	    !(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
+	/*
+	 * Register the DBpro capture PCMs only when the board was present at
+	 * probe (STATESTS bit 2; a merely asleep DBpro still sets it). Without
+	 * it, WirePlumber probing the profiles would open PCM 3/6, hit the
+	 * -ENODEV prepare, and then send the hw_free verbs to the absent codec
+	 * (two ~100 ms timeouts per close, enough to mark the card hung).
+	 */
+	if (!(chip->codec_mask & BIT(ZXR_DBPRO_CAD))) {
 		dev_info(chip->dev,
-			 "ZxR: DBpro not present; capture devices wait for it\n");
+			 "ZxR: DBpro not present at probe; PCM 3/6 not registered\n");
+		return;
+	}
 	if (zxr_dbpro_input_available(chip, ZXR_XCAP_OPTICAL_IN) &&
 	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_OPTICAL_IN,
 					  ZXR_OPTICAL_IN_PCM))

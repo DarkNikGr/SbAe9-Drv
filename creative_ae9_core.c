@@ -2958,19 +2958,10 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 		   chip->pcm_start_rate, chip->pcm_start_fmt, chip->dac_start_key,
 		   chip->in05_ch);
 	creative_ae9_pcm_fifo_show(m, chip);	/* pcm.c: SDnFIFOS */
-	if (ae9_has(chip, AE9_CAP_ES9038))
-		seq_printf(m, "output: %s, DAC 48/1d 0x%02x%s, headphone profile %u (DSP holds %u), Voice Clarity %s, monitor %s\n",
-			   chip->hu_output ? "headphones" : "speakers",
-			   chip->hu_out_1d,
-			   chip->hu_out_lost ? " (RCA unmute NOT confirmed: 48/1d bit 7 set)" : "",
-			   chip->fx.hp_profile,
-			   chip->fx.hp_loaded, chip->cv.on ? "on" : "off",
-			   chip->cv.monitor ? "on" : "off");
-	else
-		seq_printf(m, "output: %s, headphone profile %u (DSP holds %u), Voice Clarity %s, monitor %s\n",
-			   chip->hu_output ? "headphones" : "speakers", chip->fx.hp_profile,
-			   chip->fx.hp_loaded, chip->cv.on ? "on" : "off",
-			   chip->cv.monitor ? "on" : "off");
+	seq_printf(m, "output: %s, headphone profile %u (DSP holds %u), Voice Clarity %s, monitor %s\n",
+		   chip->hu_output ? "headphones" : "speakers", chip->fx.hp_profile,
+		   chip->fx.hp_loaded, chip->cv.on ? "on" : "off",
+		   chip->cv.monitor ? "on" : "off");
 	seq_printf(m, "counters: verb timeouts %u, DSP words full %u / not sent %u, "
 		   "DSP fails %u%s, profile tries %u, DMA leaks %u\n",
 		   chip->corb_timeouts, chip->scp_full_words, chip->scp_busy_words,
@@ -3219,7 +3210,6 @@ MODULE_PARM_DESC(hu_auto_switch, "Start with \"Head Unit Auto Switch\" on: plugg
 #define HU_AMP_SETTLE_MS	1000	/* amp bit must disagree this long (2+ full polls) */
 #define HU_AMP_TRIES		3	/* jack frame resends before giving up */
 #define HU_VOL_RESENDS		3	/* volume lists the DACs refused: resends */
-#define HU_OUT_RETRY_MS		1000	/* 48/1d (RCA mute) unconfirmed: retry this often */
 
 unsigned int ae9_debug;
 module_param_named(debug, ae9_debug, uint, 0644);
@@ -3565,12 +3555,12 @@ static bool ae9_lo_virt_on(struct creative_chip *chip)
 	return chip->lo_virt && !chip->fx.direct;
 }
 
-static bool creative_ae9_hu_route(struct creative_chip *chip, bool hp)
+static void creative_ae9_hu_route(struct creative_chip *chip, bool hp)
 {
 	chip->hu_amp_since = 0;		/* a fresh jack frame: the amp check starts over */
 	chip->hu_amp_fix = false;
 	chip->lo_virt_phys = hp && ae9_lo_virt_on(chip);
-	return creative_ae9_out_switch(chip, hp, chip->lo_virt_phys);
+	creative_ae9_out_switch(chip, hp, chip->lo_virt_phys);
 }
 
 /*
@@ -3579,17 +3569,10 @@ static bool creative_ae9_hu_route(struct creative_chip *chip, bool hp)
  */
 static void creative_ae9_hu_jack(struct creative_chip *chip, bool lo)
 {
-	unsigned long flags;
-	bool ok;
-
 	chip->hu_amp_since = 0;		/* a fresh jack frame: the amp check starts over */
 	chip->hu_amp_fix = false;
 	chip->lo_virt_phys = lo;
-	ok = creative_ae9_out_jack(chip, lo);
-	spin_lock_irqsave(&chip->lock, flags);
-	WRITE_ONCE(chip->hu_out_lost, !ok);
-	WRITE_ONCE(chip->hu_out_retry, jiffies + msecs_to_jiffies(HU_OUT_RETRY_MS));
-	spin_unlock_irqrestore(&chip->lock, flags);
+	creative_ae9_out_jack(chip, lo);
 }
 
 /*
@@ -3627,7 +3610,6 @@ static void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp
 static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 {
 	unsigned long flags;
-	bool ok;
 	u8 resp[24];
 
 	hp = !!hp;
@@ -3644,32 +3626,8 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	 * output while the route below changed under it) */
 	WRITE_ONCE(chip->dsd_switching, true);
 	creative_ae9_dsd_abort(chip, "output switch");
-	/* the route writes and checks DAC 48/1d (the RCA-only mute) and
-	 * resends it once; ok is false when the DAC still shows the old bit */
-	ok = creative_ae9_hu_route(chip, hp);
-	spin_lock_irqsave(&chip->lock, flags);
+	creative_ae9_hu_route(chip, hp);
 	chip->hu_output = hp;
-	WRITE_ONCE(chip->hu_out_lost, !ok);
-	WRITE_ONCE(chip->hu_out_check, false);
-	WRITE_ONCE(chip->hu_out_retry, jiffies + msecs_to_jiffies(HU_OUT_RETRY_MS));
-	spin_unlock_irqrestore(&chip->lock, flags);
-	if (!ok) {
-		/*
-		 * 0x80 on 48/1d mutes the card's RCA out alone (~41 dB,
-		 * measured): Speakers and Line Out Virtualization would be
-		 * silent. Keep the software state as picked, but report the
-		 * hardware (hu_out_get: headphones while lost) and let the
-		 * heartbeat resend 0x40.
-		 */
-		if (!hp || chip->lo_virt_phys)
-			dev_err(chip->dev,
-				"head unit: DAC 48/1d = 0x%02x, the card's RCA out stays muted (unmute not confirmed); retrying from the heartbeat\n",
-				chip->hu_out_1d);
-		else
-			dev_warn(chip->dev,
-				 "head unit: DAC 48/1d = 0x%02x, headphone (RCA mute) state not confirmed\n",
-				 chip->hu_out_1d);
-	}
 	creative_ae9_fx_output_changed(chip);	/* headphone profile back on */
 	chip->hu_name_until = chip->hu_ticks + HU_SP_TICKS;
 	creative_ae9_hu_label(chip);
@@ -3690,64 +3648,6 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 		 hp ? "headphones" : "speakers", chip->hu_att);
 	WRITE_ONCE(chip->dsd_switching, false);
 	wake_up_all(&chip->dsd_wq);
-}
-
-/*
- * Re-check the RCA-only mute after the fact (DAC 48/1d): the switch verifies
- * it and resends it once, but the write can still be lost (I2C NACK) and the
- * card's RCA out then stays muted (0x80) while Speakers is selected. The
- * heartbeat calls this when a control put asked for it, and while the state
- * is unconfirmed, until the DAC shows the route's bit. On success the
- * control can report Speakers again; on failure hu_out_lost stays set and a
- * new selection of Speakers retries at once (hu_out_put).
- */
-static void creative_ae9_hu_rca_verify(struct creative_chip *chip)
-{
-	unsigned long flags;
-	bool want_unmuted, ok, was_lost, stale;
-	int v;
-
-	if (creative_ae9_dead(chip) || chip->suspended || !chip->dsp_done)
-		return;
-	want_unmuted = !chip->hu_output || chip->lo_virt_phys;
-	/* read first: a register that is already right costs no write, and a
-	 * stale 0x80 (Speakers) / 0x40 (headphones) is a repair worth saying */
-	v = creative_ae9_out_rca_read(chip);
-	ok = v >= 0 && !!((u8)v & 0x80) == !want_unmuted;
-	stale = v >= 0 && !ok;
-	if (!ok)
-		ok = creative_ae9_out_rca_set(chip, want_unmuted);
-	spin_lock_irqsave(&chip->lock, flags);
-	was_lost = READ_ONCE(chip->hu_out_lost);
-	WRITE_ONCE(chip->hu_out_lost, !ok);
-	WRITE_ONCE(chip->hu_out_retry, jiffies + msecs_to_jiffies(HU_OUT_RETRY_MS));
-	spin_unlock_irqrestore(&chip->lock, flags);
-	if (ok && was_lost) {
-		dev_info(chip->dev,
-			 "head unit: RCA %s confirmed (DAC 48/1d = 0x%02x); Head Unit Output reports it again\n",
-			 want_unmuted ? "unmute" : "mute", chip->hu_out_1d);
-		if (chip->hu_vol_ctl)
-			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-				       &chip->hu_vol_ctl->id);
-		if (chip->hu_out_ctl)
-			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-				       &chip->hu_out_ctl->id);
-	} else if (ok && stale) {
-		dev_info(chip->dev,
-			 "head unit: DAC 48/1d was 0x%02x, wanted 0x%02x; re-applied (RCA %s)\n",
-			 v, want_unmuted ? 0x40 : 0x80,
-			 want_unmuted ? "unmuted" : "muted");
-	} else if (!ok && !was_lost) {
-		dev_err(chip->dev,
-			"head unit: DAC 48/1d = 0x%02x does not confirm the RCA %s; retrying from the heartbeat\n",
-			chip->hu_out_1d, want_unmuted ? "unmute" : "mute");
-		if (chip->hu_out_ctl)
-			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-				       &chip->hu_out_ctl->id);
-	} else if (!ok) {
-		ae9_dbg(chip, "head unit: DAC 48/1d = 0x%02x still does not confirm the RCA %s\n",
-			chip->hu_out_1d, want_unmuted ? "unmute" : "mute");
-	}
 }
 
 /* Knob light: f0 22 02 02 <0 off / 1 on> f7 (Windows, 3 s+ hold). */
@@ -3876,21 +3776,6 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 				 chip->lo_virt_phys ? "card's RCA out (Line Out Virtualization)" :
 				 "headphone jack");
 		}
-	}
-	/*
-	 * DAC 48/1d, the card's RCA-only mute: verify it when a "Head Unit
-	 * Output" put asked for it (a put of the same value used to be a
-	 * no-op, so selecting Speakers could not repair a stale 0x80), and
-	 * keep resending it while the last check said it is not confirmed.
-	 * The switch itself checks and retries once; this repairs a write
-	 * lost afterwards without another full route.
-	 */
-	if (ae9_has(chip, AE9_CAP_ES9038) && chip->hu_switch_to < 0 &&
-	    (READ_ONCE(chip->hu_out_check) ||
-	     (READ_ONCE(chip->hu_out_lost) &&
-	      time_after_eq(jiffies, READ_ONCE(chip->hu_out_retry))))) {
-		WRITE_ONCE(chip->hu_out_check, false);
-		creative_ae9_hu_rca_verify(chip);
 	}
 	/* the headphone amp disagreed with our jack frame (hu_amp_track) */
 	if (chip->hu_amp_fix)
@@ -4442,23 +4327,6 @@ static int hu_out_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 	return snd_ctl_enum_info(ui, 1, 2, names);
 }
 
-/*
- * What "Head Unit Output" shows: the pending switch, else the live output.
- * While hu_out_lost is set the route asked for the card's RCA out but DAC
- * 48/1d still says muted (0x80), so the hardware is on the headphones: show
- * that, and make a put of "Speakers" queue the repair instead of returning
- * "no change" (a same-value put used to be a no-op).
- */
-static unsigned int creative_ae9_hu_out_shown(struct creative_chip *chip)
-{
-	unsigned int v = chip->hu_switch_to >= 0 ? chip->hu_switch_to :
-						  chip->hu_att_for;
-
-	if (chip->hu_switch_to < 0 && chip->hu_out_lost)
-		return 1;
-	return v;
-}
-
 static int hu_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
@@ -4466,7 +4334,8 @@ static int hu_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned long flags;
 
 	spin_lock_irqsave(&chip->lock, flags);
-	uv->value.enumerated.item[0] = creative_ae9_hu_out_shown(chip);
+	uv->value.enumerated.item[0] = chip->hu_switch_to >= 0 ?
+				       chip->hu_switch_to : chip->hu_att_for;
 	spin_unlock_irqrestore(&chip->lock, flags);
 	return 0;
 }
@@ -4476,7 +4345,6 @@ static int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = uv->value.enumerated.item[0], cur;
 	unsigned long flags;
-	bool changed;
 
 	if (creative_ae9_dead(chip))
 		return -ENODEV;
@@ -4484,32 +4352,13 @@ static int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	if (v > 1)
 		return -EINVAL;
 	spin_lock_irqsave(&chip->lock, flags);
-	cur = creative_ae9_hu_out_shown(chip);
-	changed = v != cur;
-	if (changed) {
+	cur = chip->hu_switch_to >= 0 ? chip->hu_switch_to : chip->hu_att_for;
+	if (v != cur)
 		/* the heartbeat does the switch; back to the live output
-		 * before it did = no switch. While the RCA unmute is
-		 * unconfirmed the route already is that output: ask the
-		 * heartbeat for another check instead. */
+		 * before it did = no switch */
 		chip->hu_switch_to = v == chip->hu_att_for ? -1 : v;
-		if (chip->hu_out_lost && v == chip->hu_att_for) {
-			WRITE_ONCE(chip->hu_out_check, true);
-			WRITE_ONCE(chip->hu_out_retry, 0);
-		}
-	} else if (v == 0) {
-		/* "Speakers" again: make sure DAC 48/1d is really 0x40.
-		 * This put used to return without doing anything, so it could
-		 * not repair a stale 0x80 left by a lost switch write. */
-		WRITE_ONCE(chip->hu_out_check, true);
-		WRITE_ONCE(chip->hu_out_retry, 0);
-	} else if (chip->hu_out_lost) {
-		/* shown as headphones but the route may still be the
-		 * speakers (a failed switch): run the switch so the head
-		 * unit's jack comes up as well */
-		chip->hu_switch_to = v;
-	}
 	spin_unlock_irqrestore(&chip->lock, flags);
-	if (!changed)
+	if (v == cur)
 		return 0;
 	/* the volume control now reads the picked output's level */
 	if (chip->hu_vol_ctl)
@@ -4862,10 +4711,6 @@ static void creative_ae9_hu_controls_add(struct creative_chip *chip)
 	chip->hu_att = HU_ATT_DEFAULT;
 	chip->hu_att_out[0] = chip->hu_att_out[1] = HU_ATT_DEFAULT;
 	chip->hu_output = 0;		/* the boot replay selects speakers */
-	chip->hu_out_1d = 0xff;		/* not read back yet */
-	chip->hu_out_lost = false;
-	chip->hu_out_check = true;	/* first heartbeat confirms DAC 48/1d */
-	chip->hu_out_retry = 0;
 	chip->hu_att_for = 0;
 	chip->hu_name_until = HU_SP_TICKS;
 	chip->hu_switch_to = -1;
@@ -6300,10 +6145,6 @@ static void creative_ae9_resume_work(struct work_struct *work)
 	chip->hu_switch_to = -1;
 	creative_ae9_hu_att_swap(chip, 0);
 	chip->hu_output = 0;
-	chip->hu_out_1d = 0xff;
-	chip->hu_out_lost = false;
-	chip->hu_out_check = true;	/* confirm 48/1d after the boot replay */
-	chip->hu_out_retry = 0;
 	spin_unlock_irqrestore(&chip->lock, flags);
 	chip->lo_virt_phys = false;
 

@@ -3183,16 +3183,22 @@ static int creative_ae9_xcap_hw_free(struct snd_pcm_substream *substream)
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 	unsigned int i = ae9_xcap_idx(substream);
 	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
+	/* A DBpro that was never identified has no codec to answer these. */
+	bool dbpro = !ae9_is_zxr(chip) ||
+		     (READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD));
 
 	if (x->signal_pin) {
 		chip->xcap[i].sil_running = false;
 		hrtimer_cancel(&chip->xcap[i].sil_timer);
 		cancel_delayed_work_sync(&chip->xcap[i].sense_work);
 	}
-	ae9_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
-	if (ae9_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
+	/* Skip the verbs on an absent codec instead of timing out and
+	 * resetting the command ring. */
+	if (dbpro)
+		ae9_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
+	if (dbpro && ae9_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
 		creative_zxr_line_in_restore(chip);
-	if (ae9_is_zxr(chip) && x->in_pin && !creative_ae9_dead(chip))
+	if (dbpro && ae9_is_zxr(chip) && x->in_pin && !creative_ae9_dead(chip))
 		ae9_xcap_verb(chip, x, x->in_pin,
 			      AC_VERB_SET_PIN_WIDGET_CONTROL, 0, NULL);
 	creative_ae9_xcap_bdl_free(chip, i);

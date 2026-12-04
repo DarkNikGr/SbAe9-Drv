@@ -7,22 +7,44 @@ three cards: two with an ASMedia bridge, one with a Tsi381).
 
 ## AE-9 (unreleased)
 
-- **The RCA output's unmute is verified, not assumed.** `Head Unit Output`
-  is asynchronous: a put queues the switch and the heartbeat applies it.
-  Selecting Speakers could therefore report Speakers while DAC `48/1d`
-  still held `0x80` and the card's RCA output stayed muted. The driver now
-  reads `48/1d` back after every switch, re-sends `0x40`/`0x80` once when
-  the read is stale or NACKed, keeps the control on the confirmed state,
-  and lets a same-value put repair it. Probe and resume check the register;
-  an unconfirmed RCA route retries once a second. On the card, `dacr 48 1d`
-  reads `0x40` after Speakers, and a forced `0x80` is repaired to `0x40` by
-  re-selecting Speakers, with `head unit: DAC 48/1d was 0x80, wanted 0x40;
-  re-applied (RCA unmuted)` in the log.
+- **The RCA unmute race is reported, not worked around here.** A Direct
+  Mode stream that starts during a Speakers/Headphones switch can write
+  the RCA mute for the old output, and `Head Unit Output` could then
+  report Speakers while DAC `48/1d` still held `0x80`. This fork briefly
+  added a read-back/repair (`4a87933`); it is reverted because Windows
+  never reads `48/1d` and upstream is fixing the race write-only (always
+  send the current output's value, capped resend on refusal, same-output
+  reselect re-sends). Credited to our report.
 
 ## Sound Blaster ZxR (experimental, unreleased)
-First hardware validation of the ZxR path, on 2026-12-04/05. Not a
-release: the ZxR code is not on `main`.
+First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
+is on `main`; it is not a tagged release yet. The fork reports version
+`0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **The Direct clock switch no longer pulses GPIO.** `zxr_direct_clock()`
+  used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
+  a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0
+  is a live card line, so the driver could toggle an undocumented output
+  with unknown side effects. It now writes only the converter rate and
+  clock source. Direct 96↔192 kHz measured working without the pulse:
+  2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
+- **Line In is mute-only, not a volume control.** ADC `0x08`'s input amp
+  accepts 0..23 in 0.75 dB steps and reads back, but the captured level is
+  bit-identical at every step: on this board the amp is not in the DBpro
+  RCA path, and pin `0x11` has no amp. The inert `Line In Capture Volume`
+  is removed. `Line In Mute Switch` (pin `0x11`,
+  `SET_PIN_WIDGET_CONTROL` `0x24` unmuted / `0x00` muted) remains and was
+  measured working.
+- **Scripts follow 0.14.0 again.** `restore-stock-audio.sh` and
+  `ae9-hp-profile` are back to their 0.14.0/`c46fe44` versions: the
+  firmware extractors stay installed because `ae9-get-firmware` needs
+  them, and the card lookup no longer falls back to `/proc/asound/AE7`.
+  `dkms-install.sh` copies `creative_zxr*.c` only when that glob matches,
+  so a tree without ZxR sources still installs under `set -euo pipefail`.
+- **One ZxR PipeWire profile.** The profile uses the standard
+  `analog-output` path. The unused `creative-zxr-output.conf` and
+  `creative-zxr-direct.conf` path files are no longer part of the install
+  instructions; Direct Stereo stays a mode switch on PCM 0.
 - **Playback opens again.** `zxr_pcm_open()` returned the positive result
   of `snd_pcm_hw_constraint_integer()` or the 24-bit `msbits` helper
   before `chip->playback_substream` was set. Those helpers return a
@@ -67,16 +89,24 @@ release: the ZxR code is not on `main`.
   too-fast level sweep can fill the DSP command queue; a reload clears
   it. Distances start from upstream's 220 us center/sub/rear base; Bass
   Redirect is forced off in 2.0 and 4.0. Distance, Bass Redirect and
-  Full-Range remain unverified on the card.
+  Full-Range remain unverified on the card; a listening test is running.
 - **Read-only ZxR debugfs.** `cmd` accepts `verb <hex>`,
   `params <cad> <nid> <param>`, `r <cad> <nid> <verb> [payload]` and
   `r0`/`r2 <hex>` BAR reads; writes are rejected. `state` prints the
   codec masks, output/stream settings, every pin/converter's power,
   format and sense, and the `DBpro:` wake/gone/hotplug counters.
 - **DBpro robustness.** Capture prepare wakes and re-identifies a
-  sleeping DBpro, adopts a late `STATESTS` hotplug without a driver
-  reload, and returns `-ENODEV` instead of hanging when the
+  sleeping DBpro and returns `-ENODEV` instead of hanging when the
   daughterboard is gone; `state` reports it as `no response`.
+- **DBpro capture PCMs are probe-gated.** PCM 3/6 are registered only
+  when `STATESTS` bit 2 was set at probe (a sleeping DBpro still sets
+  it). Previously they were registered on every ZxR; WirePlumber probing
+  the default profile could open them on a card without a DBpro, fail
+  `prepare` with `-ENODEV`, and then send two hw_free commands to the
+  absent codec, each a ~100 ms timeout per close, enough to mark the
+  card as not answering. Those verbs are also skipped when the DBpro was
+  never identified. A DBpro first connected after a probe without one
+  needs a reload; a sleeping DBpro does not.
 - **Optical AC-3/DTS passthrough verified.** PCM 5 carried AC-3 and DTS
   through the DBpro optical loopback; the capture was a full-scale
   IEC 61937 stream and PCM 4's `IEC958 Playback Default` stayed audio
@@ -96,13 +126,16 @@ release: the ZxR code is not on `main`.
   both `ACTION=="add"` and `ACTION=="change"`, sets
   `ID_MODEL_FROM_DATABASE` to "Sound Blaster ZxR", and exposes the Analog
   Stereo ports.
-- **On feature branches, not listening-tested:** Scout Mode, SBX
-  headphone virtualization and the hardware `Mic Monitor Playback
-  Switch`. The DBpro RCA line-in is also untested; the optical input is
-  the only DBpro capture input verified on hardware.
-- Test tools: `/home/darknik/work/zxr-testsuite.sh` (43/43) and
-  `/home/darknik/work/zxr-loopback.py`; the analog loopback uses the AE-9
-  rear RCA input (`hw:AE9,3`) for separation, EQ and 5.1 channel levels.
+- **Listening checks:** Scout Mode was measured through What U Hear; the
+  SBX effects, headphone virtualization and the hardware
+  `Mic Monitor Playback Switch` were heard on the headphones. The DBpro
+  RCA line-in captured the front RCA loop and its mute switch was
+  measured; an external line-level source is still the final check. The
+  optical input has the 1 kHz loopback.
+- Test tools are committed in `tests/`: `zxr-testsuite.sh` (43/43 before
+  the latest additions) plus the loopback, 5.1, speaker, line-in and
+  mic-monitor scripts. The analog loopback uses the AE-9 rear RCA input
+  (`hw:AE9,3`) for separation, EQ and 5.1 channel levels.
 
 ## 0.14.0 (2026-12-04)
 The EQ without SBX, a sturdier start-up, and the AE-7's speaker setup and

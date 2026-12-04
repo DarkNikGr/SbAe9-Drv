@@ -62,7 +62,7 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define writel(v, a)	ae9_writel((v), (a))
 
 #define CREATIVE_AE9_DRV_NAME		"snd-hda-codec-creative-ae9"
-#define CREATIVE_AE9_DRV_VERSION	"0.14.0"
+#define CREATIVE_AE9_DRV_VERSION	"0.14.0-zxr"
 #define CREATIVE_AE9_DRV_DESC		"Creative Sound Blaster AE-9 (and AE-7, experimental) HDA controller"
 
 #define ZXR_CAPTURE_TAG 2
@@ -560,11 +560,6 @@ struct creative_chip {
 	unsigned int		dsp_soft_left;	/* DSP_INIT re-downloads still to come in
 						 * this load: fail fast while > 0 */
 	unsigned int		hu_output;	/* 0 speakers (RCA), 1 headphones */
-	u8			hu_out_1d;	/* last read-back of DAC 48/1d (0xff: none yet) */
-	bool			hu_out_lost;	/* 48/1d does not confirm the route's RCA state
-						 * (usually the card's RCA out is muted, 0x80) */
-	bool			hu_out_check;	/* the heartbeat should verify 48/1d once */
-	unsigned long		hu_out_retry;	/* (jiffies) next retry while hu_out_lost */
 	unsigned int		hu_att_out[2];	/* remembered volume per output */
 	unsigned int		hu_name_until;	/* show "-SP-"/"-HP-" until this tick */
 	char			hu_text[9];	/* debugfs "hutext": held display text */
@@ -903,10 +898,8 @@ void creative_ae9_dsp_in_channels(struct creative_chip *chip, u16 format);
 void creative_ae9_dsp_bind(struct creative_chip *chip, u16 format);
 void creative_ae9_dsp_unbind(struct creative_chip *chip);
 void creative_ae9_dsp_rebind(struct creative_chip *chip, u16 format);
-bool creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt);
-bool creative_ae9_out_jack(struct creative_chip *chip, bool lo);
-bool creative_ae9_out_rca_set(struct creative_chip *chip, bool unmuted);
-int creative_ae9_out_rca_read(struct creative_chip *chip);
+void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt);
+void creative_ae9_out_jack(struct creative_chip *chip, bool lo);
 void creative_ae9_power_down(struct creative_chip *chip, bool cold);
 void creative_ae9_post_dsp_setup(struct creative_chip *chip);
 #define AE9_HU_POLL_FRAMES	15	/* Windows' head-unit poll: creative_ae9_hu_poll[] */

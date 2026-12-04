@@ -83,17 +83,21 @@ the audible response of each effect at each host rate remain unverified.
 
 The processed PCM `hw:CARD=ZxR,DEV=0` also accepts six channels in the
 Windows order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz
-option, and Direct Stereo stays stereo. The six channels use 12 KiB periods
-because a 4 KiB period is not a whole number of six-channel frames; the
-buffer still uses the controller's BDL entries.
+option, and Direct Stereo stays stereo. The six channels use 12 KiB
+periods because a 4 KiB period is not a whole number of six-channel
+frames. The CTHDA controller never fetches a BDL entry across a 4 KiB
+page, so each 12 KiB period is described by three 4 KiB BDL entries and
+only the last one raises the period interrupt.
 `Speaker Config` selects the DSP layout `2.0`, `2.1`, `4.0`, `4.1` or
 `5.1`. It changes DSP request `0x80/0x04` (`1`, `2`, `5`, `6`, `8`). On
 speakers, `2.0`/`2.1` open the front RCA pair; `2.1` and larger also open
 the Center/Sub jack (`0x10`), and `4.0` and larger also open the Rear jack
 (`0x11`). Headphones keep `0x10` as the ACM headphone pin. Master volume
 is applied to the front, Center/Sub and rear DACs (`0x02`, `0x03`, `0x04`).
-`2.0` keeps the previous stereo behavior; Direct Stereo ignores the
-speaker layout.
+The host stream reaches the DSP through the firmware-managed stream
+`0x05`; stream `0x14`, which feeds DAC0, stays at its usual two channels
+even for six-channel playback. `2.0` keeps the previous stereo behavior;
+Direct Stereo ignores the speaker layout.
 
 Bass redirection, crossover, per-speaker level/distance and full-range
 speaker controls are not implemented yet. The six-channel DSP router and

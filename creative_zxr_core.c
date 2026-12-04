@@ -336,7 +336,6 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 {
 	bool direct = chip->zxr_output == ZXR_DIRECT;
 	u8 nid = direct ? ZXR_DIRECT_DAC : ZXR_DAC;
-	unsigned int channels = (format & 0xf) + 1; /* HDA SDnFMT channels */
 	u32 binding;
 	int err;
 
@@ -352,17 +351,13 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	err = direct ? zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0) : 0;
 	if (direct)
 		err = err ?: zxr_wake_node(chip, nid, NULL);
-	err = err ?: zxr_write(chip, nid, AC_VERB_SET_STREAM_FORMAT, format);
-	/* Processed playback can carry 6 channels; the DSP route (stream
-	 * 0x14) was set up for stereo at bring-up, so follow the host stream.
-	 * Direct Stereo stays stereo.
+	/* The converter's SDnFMT carries the host channel count. Leave DSP
+	 * stream 0x14 at two channels: on the ZxR it is the DAC0 front L/R
+	 * stream (upstream sbz_connect_streams() always programs 2). The
+	 * firmware feeds the host's 6 channels to the DSP through stream
+	 * 0x05, and the processed DSP output (stream 0x0c) is already six.
 	 */
-	if (!direct) {
-		err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID,
-				       ZXR_PLAYBACK_STREAM);
-		err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS,
-				       channels);
-	}
+	err = err ?: zxr_write(chip, nid, AC_VERB_SET_STREAM_FORMAT, format);
 	if (direct) {
 		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_1, 0x15);
 		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_2, 0x12);

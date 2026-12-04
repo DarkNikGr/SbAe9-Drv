@@ -12,10 +12,13 @@
 #define ZXR_PASSTHROUGH_PCM	5
 #define ZXR_OPTICAL_PIN		0x0c
 
-/* CTHDA descriptors must not span a 4 KiB boundary. A 6-channel frame is
- * 12 or 24 bytes, so a 4 KiB period is not frame-aligned: 12 KiB is the
- * smallest larger period that is both 4 KiB-aligned and a whole number of
- * 6-channel frames (1024 S16 frames, 512 S32 frames).
+/* A CTHDA BDL entry must not cross a 4 KiB boundary (snd_hda_intel's
+ * AZX_DCAPS_4K_BDLE_BOUNDARY). A 6-channel frame is 12 or 24 bytes, so a
+ * 4 KiB period is not frame-aligned: 12 KiB is the smallest larger period
+ * that is both 4 KiB-aligned and a whole number of 6-channel frames (1024
+ * S16 frames, 512 S32 frames). Such a period is described by one 4 KiB BDL
+ * entry per page; only the last entry of a period carries the completion
+ * interrupt, so ALSA still gets one period per period.
  */
 #define ZXR_PERIOD_BYTES	SZ_4K
 #define ZXR_PERIOD_BYTES_6CH	(SZ_4K * 3)
@@ -581,7 +584,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 			runtime->rate);
 	dma_addr_t bdl_dma;
 	__le32 *bdl;
-	unsigned int i;
+	unsigned int entries = 0, i;
 	int err;
 
 	mutex_lock(&chip->zxr_mutex);
@@ -614,7 +617,9 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	if (!bdl || !frame || runtime->periods < 2 ||
 	    runtime->periods > max_periods ||
 	    period < ZXR_PERIOD_BYTES || period % frame ||
-	    period % ZXR_PERIOD_BYTES || bytes != period * runtime->periods) {
+	    period % ZXR_PERIOD_BYTES || bytes != period * runtime->periods ||
+	    runtime->periods * (period / ZXR_PERIOD_BYTES) >
+	    CREATIVE_PCM_BDL_MAX) {
 		err = -EINVAL;
 		goto out;
 	}
@@ -631,18 +636,36 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	creative_ae9_stream_reset(chip, base);
 	for (i = 0; i < runtime->periods; i++) {
 		dma_addr_t addr = runtime->dma_addr + i * period;
+		unsigned int left = period;
 
-		*bdl++ = cpu_to_le32(lower_32_bits(addr));
-		*bdl++ = cpu_to_le32(upper_32_bits(addr));
-		*bdl++ = cpu_to_le32(period);
-		*bdl++ = cpu_to_le32(1);
+		/* CTHDA never fetches a BDL entry across a 4 KiB page. The
+		 * DMA buffer and every period are 4 KiB-aligned, so this is
+		 * one entry per page. Interrupt only when the period ends.
+		 */
+		while (left) {
+			unsigned int chunk = min_t(unsigned int, left,
+					ZXR_PERIOD_BYTES -
+					(addr & (ZXR_PERIOD_BYTES - 1)));
+
+			if (entries >= CREATIVE_PCM_BDL_MAX) {
+				err = -EINVAL;
+				goto out;
+			}
+			*bdl++ = cpu_to_le32(lower_32_bits(addr));
+			*bdl++ = cpu_to_le32(upper_32_bits(addr));
+			*bdl++ = cpu_to_le32(chunk);
+			*bdl++ = cpu_to_le32(chunk == left);
+			addr += chunk;
+			left -= chunk;
+			entries++;
+		}
 	}
 	/* Publish the BDL before handing its address to the controller. */
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CTL, tag << 20);
 	creative_hda_writeb(chip, base + AZX_REG_SD_STS, SD_INT_MASK);
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, bytes);
-	creative_hda_writew(chip, base + AZX_REG_SD_LVI, runtime->periods - 1);
+	creative_hda_writew(chip, base + AZX_REG_SD_LVI, entries - 1);
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL, lower_32_bits(bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(bdl_dma));

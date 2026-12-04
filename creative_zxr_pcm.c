@@ -495,6 +495,14 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 		err = -ENODEV;
 	if (!err && chip->zxr_retained[path].bdl)
 		err = -EBUSY;
+	/* Direct Stereo bypasses the DSP and its 5.1 route, so only a stereo
+	 * stream can run on it. Reject a wider stream before any hardware or
+	 * DMA state is touched. prepare() repeats the check because Output
+	 * Select can change between hw_params and prepare.
+	 */
+	if (!err && path == ZXR_PCM_PLAYBACK &&
+	    chip->zxr_output == ZXR_DIRECT && params_channels(params) != 2)
+		err = -EINVAL;
 	err = err ?: zxr_pcm_fence(chip, base);
 	if (err)
 		goto out;
@@ -601,14 +609,22 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 			goto out;
 	}
 	if (path == ZXR_PCM_PLAYBACK) {
-		/* ACP probes both PCMs before selecting an output. Report the
-		 * format, but leave START gated for the unselected PCM.
+		/* PCM 0 ("ZxR ACM") plays every output: the processed DSP
+		 * route in Headphones and Speakers, and the Direct converter
+		 * when Output Select is Direct Stereo. PCM 1 remains the raw
+		 * ALSA Direct-only interface; while it is selected for a
+		 * processed output, leave START gated (as before).
 		 */
-		if ((substream->pcm->device == ZXR_DIRECT_PCM) !=
-		    (chip->zxr_output == ZXR_DIRECT))
+		if (substream->pcm->device == ZXR_DIRECT_PCM &&
+		    chip->zxr_output != ZXR_DIRECT)
 			goto out;
 		if (!chip->zxr_output_valid) {
 			err = -EIO;
+			goto out;
+		}
+		/* Direct Stereo has no DSP mixer, so it is stereo only. */
+		if (chip->zxr_output == ZXR_DIRECT && runtime->channels != 2) {
+			err = -EINVAL;
 			goto out;
 		}
 	}

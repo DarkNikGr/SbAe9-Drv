@@ -1,13 +1,14 @@
 # Experimental Sound Blaster ZxR
 
 The front RCA output, ACM headphones and ACM microphone use the stereo
-duplex PCM `hw:CARD=ZxR,DEV=0`. ALSA exposes the rates reported by
-each converter in the ZxR Windows traces.
+duplex PCM `hw:CARD=ZxR,DEV=0`. The same PCM 0 also plays the front RCA
+Direct Stereo output when `Output Select` is `Direct Stereo`. ALSA
+exposes the rates reported by each converter in the ZxR Windows traces.
 
 | Endpoint | Sample rates (kHz) | PCM format |
 | --- | --- | --- |
 | Headphones and front RCA | 44.1, 48, 88.2, 96, 192 (2 ch); 44.1, 48, 88.2, 96 (6 ch) | `S16_LE` or 24 valid bits in `S32_LE` |
-| Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Front RCA Direct Stereo (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical input (device 3, feature branch) | 48 | 24 valid bits in `S32_LE` |
@@ -32,9 +33,11 @@ subsystem `1102:0033`):
 - Processed PCM `hw:CARD=ZxR,DEV=0` plays at 44.1, 48, 88.2, 96 and
   192 kHz in `S16_LE` and in 24 valid bits of `S32_LE`. Six-channel
   playback now works too; see [5.1 speakers](#51-speakers-and-speaker-config-verified).
-- Direct Stereo `hw:CARD=ZxR,DEV=1` plays at 44.1, 48, 96 and 192 kHz.
-  The 88.2 kHz rate is advertised from the converter data but was not
-  part of this run.
+- Direct Stereo uses the same PCM 0 when `Output Select` is
+  `Direct Stereo`; the output can stay on one PipeWire sink. It plays at
+  44.1, 48, 96 and 192 kHz. The 88.2 kHz rate is advertised from the
+  converter data but was not part of this run. `hw:CARD=ZxR,DEV=1`
+  remains as a raw-ALSA alternative, not a requirement.
 - Left/right separation measured about -90 dB crosstalk through the
   AE-9 rear RCA input (`hw:AE9,3`).
 - The EQ works: the 125 Hz band set to +12 dB measured +12 dB in the
@@ -182,29 +185,39 @@ run; 44.1, 88.2 and 96 kHz still need the same per-channel run.
 
 ### RCA Direct Stereo
 
+Direct Stereo no longer needs a second PCM. Select `Direct Stereo` with
+the ALSA `Output Select` control (alsamixer) and keep playing on
+`hw:CARD=ZxR,DEV=0`; the driver binds the Direct converter `0x06`
+instead of the processed DAC `0x02`. The desktop can therefore keep one
+ZxR sink and let the SBC GUI change `Output Select` underneath it. A
+Direct stream must be stereo: a 6-channel prepare on PCM 0 fails with
+`-EINVAL` without touching the running route. The output change itself
+requires the playback stream to prepare again, so a running PCM 0 stream
+is stopped (XRUN) and restarts on the new route. Explicitly ALSA-linked
+streams can also be stopped by the transition.
+
 In pavucontrol, stop playback and select **RCA Direct Stereo** in the
-**Configuration** tab. Start at a low speaker volume for the first
-test. PipeWire applies volume and mute in software for this profile.
-The normal stereo duplex profile uses hardware Master volume and
-offers the Headphones and Speakers ports.
+**Configuration** tab if you prefer the separate Direct profile. Start
+at a low speaker volume for the first test. PipeWire applies volume and
+mute in software for this profile. The normal stereo duplex profile uses
+hardware Master volume and offers the Headphones and Speakers ports.
 
 Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
 controls retain the requested settings for the next processed playback.
 Returning to Speakers restores the saved SBX and EQ settings
-independently, including an EQ preset with SBX off. The output change
-requires the playback stream to prepare again. Explicitly ALSA-linked
-streams can also be stopped by the transition. Both Direct profiles
+independently, including an EQ preset with SBX off. Both Direct profiles
 include the microphone. The profile with What U Hear also includes
 loopback when PCM 2 is available. The loopback signal during Direct
 playback needs hardware validation.
 
-For raw ALSA use, select `Direct Stereo` with `Output Select` and use
-`hw:CARD=ZxR,DEV=1`. The raw Direct PCM is at line level. Reduce the
-analog speaker volume or use a software volume control before playing.
-Only one playback PCM can open at a time because they share the DMA
-descriptor. Use Speakers or Headphones with PCM 0. Select the matching
-output before preparing a raw stream. An inactive PCM accepts format
-probing for PipeWire and rejects playback until it is selected and prepared.
+For raw ALSA use, `hw:CARD=ZxR,DEV=1` remains a Direct-only interface:
+select `Direct Stereo` with `Output Select` and open device 1. The raw
+Direct PCM is at line level. Reduce the analog speaker volume or use a
+software volume control before playing. Only one playback PCM can open
+at a time because they share the DMA descriptor. Use Speakers or
+Headphones with PCM 0. Select the matching output before preparing a raw
+stream. An inactive PCM 1 accepts format probing for PipeWire and
+rejects playback until Direct Stereo is selected and prepared.
 
 To check the HDA format while analog audio is playing, read the diagnostic
 file for the card's PCI address (replace `0000:06:00.0` as needed):
@@ -445,7 +458,8 @@ capture. Boot the ordinary entry again to return to the native driver.
 this machine. It addresses the card only by the ALSA id `ZxR`, never by
 card number, so an AE-9 in the same machine is not touched. It generates
 its own WAVs and checks playback on device 0 at 44.1, 48, 88.2, 96 and
-192 kHz in `S16_LE` and `S32_LE`, Direct Stereo on device 1 at 44.1, 48,
+192 kHz in `S16_LE` and `S32_LE`, Direct Stereo on device 0 with
+`Output Select` = Direct Stereo (and on the raw device 1) at 44.1, 48,
 96 and 192 kHz, the mixer controls, microphone and What U Hear capture,
 and optical playback when present. It never raises Master above 30% and
 restores the controls it changes. The full run on 2026-12-04 passed

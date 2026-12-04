@@ -183,20 +183,22 @@ same DSP module `0x96` requests as upstream `patch_ca0132` for the ZxR
 
 | Control | Request | Value |
 | --- | --- | --- |
-| `Speaker Level Front L/R, Center, Sub, Rear L/R Volume` | `0x21`..`0x26` | linear amplitude as float, `10^(dB/20)` for -12..+12 dB |
+| `Speaker Level Front L/R, Center, Sub, Rear L/R Volume` | `0x21`..`0x26` | dB as IEEE-754 float, -12..+12 |
 | `Speaker Distance Front L/R, Center, Sub, Rear L/R` | `0x31`..`0x36` | seconds as float, 0..500 cm |
 | `Bass Redirect Switch` | `0x15` | 1.0 on, 0 off |
 | `Bass Redirect Crossover` | `0x16` | Hz as float, 10..1000 |
 | `Full-Range Front Speakers` | `0x1a` | 0.0 full range, 1.0 redirect |
 | `Full-Range Rear Speakers` | `0x1b`/`0x1c` | 0.0 full range, 1.0 redirect |
 
-`Speaker Level` is -12..+12 dB in 1 dB steps. The ZxR DSP request takes a
-**linear amplitude**, not a dB number: with the signed dB value sent
-directly, the first hardware test measured 0 dB as silence and +12 dB and
--12 dB as equally loud (same magnitude, opposite phase). The driver
-therefore converts the control to `10^(dB/20)` (0 dB = 1.0, -12 dB =
-0.251, +12 dB = 3.981). `Speaker Distance` is 0..500 cm in 1 cm steps and
-becomes `distance / 34.029` ms. Upstream's
+`Speaker Level` is -12..+12 dB in 1 dB steps and is sent as the **dB
+number in an IEEE-754 float**, the CA0132 convention
+(`float_vol_db_lookup`: -90..+9 dB are sent as float dB). Do not convert
+it to a linear amplitude: a linear `10^(dB/20)` mapping made +12 dB only
+about +3 dB on the card. The first test's "-12 dB equals +12 dB" was an
+amixer artifact: `amixer sset ... -12` without `--` fails (getopt reads
+`-12` as an option), leaving the previous +12 value set. Its `0 dB` and
+`+12 dB` points were already 12.07 dB apart. `Speaker Distance` is
+0..500 cm in 1 cm steps and becomes `distance / 34.029` ms. Upstream's
 ZxR default (`zxr_default_delay_values`) is 220 us on Center, Sub and
 both Rear channels, so 0 cm is sent as that base delay for those four
 and as 0 us for the front pair.

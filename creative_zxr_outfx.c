@@ -34,13 +34,13 @@ struct zxr_outfx_param {
  * are only sent on the speakers output, with the DSP muted.
  *
  * The request map is upstream patch_ca0132's ZxR map (QUIRK_ZXR): levels
- * 0x21..0x26, delays 0x31..0x36 in seconds, bass redirection 0x15, its
- * crossover 0x16, and the full-range pairs 0x1a..0x1c. The ZxR DSP wants
- * the level as a linear amplitude, not dB (measured: 0.0 is silence and
- * +12.0/-12.0 are equally loud), so zxr_spk_gain[] converts the dB control.
- * Upstream's ZxR default is 220 us on center/LFE and rear
- * (zxr_default_delay_values), so a distance of 0 cm is sent as that base
- * delay for those four, not as no delay.
+ * 0x21..0x26 in dB as an IEEE-754 float, delays 0x31..0x36 in seconds, bass
+ * redirection 0x15, its crossover 0x16, and the full-range pairs
+ * 0x1a..0x1c. The dB convention is the CA0132 one
+ * (float_vol_db_lookup: -90..+9 dB are sent as float dB); do not convert
+ * the level to a linear gain. Upstream's ZxR default is 220 us on
+ * center/LFE and rear (zxr_default_delay_values), so a distance of 0 cm is
+ * sent as that base delay for those four, not as no delay.
  */
 #define ZXR_SPK_CHANNELS	6
 #define ZXR_SOUND_CM_S		34029	/* cm/s, as the AE-9 uses */
@@ -149,24 +149,6 @@ static_assert(ARRAY_SIZE(zxr_spk_names) == ZXR_SPK_COUNT);
 static_assert(ARRAY_SIZE(zxr_spk_cfgs) == ZXR_SPK_COUNT);
 static const DECLARE_TLV_DB_SCALE(zxr_eq_tlv, -1200, 10, 0);
 static const DECLARE_TLV_DB_SCALE(zxr_spk_tlv, ZXR_SPK_LVL_MIN * 100, 100, 0);
-
-/*
- * DSP 0x96/0x21..0x26 take a linear amplitude, not a dB value. The first
- * ZxR test sent the signed dB number and measured 0 dB as silence while
- * +12 dB and -12 dB were equally loud (the DSP used their magnitude and
- * inverted the phase for the negative one). These are 10^(dB/20) in
- * millionths for -12..+12 dB, so 0 dB is exactly 1.0 and the endpoints are
- * -12 dB / +12 dB. fx_f32() turns the fixed-point number into the IEEE-754
- * float the DSP expects, without floating point in the kernel.
- */
-#define ZXR_SPK_GAIN_SCALE	1000000
-static const s32 zxr_spk_gain[] = {
-	 251189,  281838,  316228,  354813,  398107,
-	 446684,  501187,  562341,  630957,  707946,
-	 794328,  891251, 1000000, 1122018, 1258925,
-	1412538, 1584893, 1778279, 1995262, 2238721,
-	2511886, 2818383, 3162278, 3548134, 3981072,
-};
 
 /* The Z-series curves used by Linux ca0132, in tenths of a dB. */
 static const s16 zxr_eq_curves[][ZXR_EQ_VALUES] = {
@@ -310,7 +292,7 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	u32 full_front, full_rear;
 	bool lfe;
 	unsigned int i;
-	int err, soft, gain_idx;
+	int err, soft;
 
 	if (!ae9_is_zxr(chip))
 		return -ENODEV;
@@ -319,14 +301,8 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	lfe = zxr_spk_has_lfe(cfg);
 
 	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
-		gain_idx = spk->level[i] - ZXR_SPK_LVL_MIN;
-		if (gain_idx < 0)
-			gain_idx = 0;
-		else if (gain_idx >= (int)ARRAY_SIZE(zxr_spk_gain))
-			gain_idx = ARRAY_SIZE(zxr_spk_gain) - 1;
 		err = zxr_effect_scp(chip, 0x96, 0x21 + i,
-				     fx_f32(zxr_spk_gain[gain_idx],
-					    ZXR_SPK_GAIN_SCALE));
+				     fx_f32(spk->level[i], 1));
 		if (err)
 			return err;
 	}

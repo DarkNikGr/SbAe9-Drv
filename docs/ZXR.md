@@ -40,9 +40,9 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | 5.1 analog (front, rear, C/Sub) | ✅ | 6 ch real-time, CTHDA BDL fix; RL/RR and C/LFE measured | — |
 | Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
-| Speaker Distance (6 speakers) | 🟡 | controls + 220 µs base delay | verify delay by ear |
-| Bass Redirect + Crossover | 🟡 | 0x96/0x15, 0x96/0x16 | listen with a sub |
-| Full-Range Front/Rear | 🟡 | 0x96/0x1a..0x1c | verify polarity by ear |
+| Speaker Distance (6 speakers) | ✅ | 100 cm = +2.937 ms, 500 cm = +14.687 ms (scale 1.000); 220 µs base for C/Sub/Rear | C/Sub/Rear jacks not looped |
+| Bass Redirect + Crossover | ✅ | 80 Hz front drops 4.15 dB at XO 90; XO 60/90/200 = 1.19/4.15/16.02 dB | sub jack itself not looped |
+| Full-Range Front/Rear | ✅ | front on→off drops 4.15 dB with redirect on, 0.00 dB with redirect off; rear adds no front crosstalk | rear jack itself not looped |
 | SBX (Surround, Crystalizer, Bass, Dialog+, Smart Volume) | ✅ | audible on headphones | — |
 | EQ + 10 presets | ✅ | measured (125 Hz +12 dB) | — |
 | Scout Mode | ✅ | measured through What U Hear | — |
@@ -73,9 +73,10 @@ working without it.
 
 ### Pending hardware checks
 
-- Speaker Distance, Bass Redirect/Crossover, Full-Range: a listening
-  test is running (jacks: front RCA, Rear, C/Sub); keep these 🟡 until
-  measured.
+- Speaker Distance and the front Bass Redirect/Full-Range path are
+  measured through the front RCA loop. The C/Sub and Rear jacks are not
+  looped, so measure the sub output and the 220 µs C/Sub/Rear base delay
+  there if a cable is available.
 - DBpro absent at probe, and suspend/resume with the DBpro present.
 - AC-3/DTS: a receiver on the optical output should report Dolby Digital / DTS 5.1.
 
@@ -330,8 +331,19 @@ change re-sends it too. The 5.1 route itself (12 KiB BDL, stream `0x14`
 at two channels, pins `0x0b`/`0x10`/`0x11`, DACs `0x02`/`0x03`/`0x04`)
 is untouched.
 
-The distance, Bass Redirect, crossover and Full-Range controls have not
-been listening-tested. On the card, verify with low volumes first:
+The distance, Bass Redirect, crossover and Full-Range controls were
+measured on 2026-12-04 through the front RCA loop into the DBpro RCA
+input. At 48 kHz with a 1 ms click train, Front L distance 100 cm and
+500 cm delayed the left channel by +2.937 ms and +14.687 ms (expected
+2.939/14.693 ms, scale 1.000), and the reversed 0/100 cm case gave
+-2.938 ms. At 80 Hz, Bass Redirect on with crossover 90 Hz dropped the
+front path 4.15 dB; crossover 60/90/200 Hz gave 1.19/4.15/16.02 dB. With
+redirect on, turning Full-Range Front off dropped the front 4.15 dB;
+with redirect off it changed by 0.00 dB. Toggling Full-Range Rear did
+not change the front path. The C/Sub and Rear jacks were not looped, so
+the sub output and the 220 µs Center/Sub/Rear base delay are not
+measured. On the card, verify the remaining jacks with low volumes
+first:
 
 - `Bass Redirect Switch` with the Sub jack on Center/Sub (`0x10`) and
   `Full-Range Front/Rear Speakers` off: low-frequency content moves from

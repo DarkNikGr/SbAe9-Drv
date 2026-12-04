@@ -88,8 +88,15 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `amixer` reads the value as an option and leaves the old one set. A
   too-fast level sweep can fill the DSP command queue; a reload clears
   it. Distances start from upstream's 220 us center/sub/rear base; Bass
-  Redirect is forced off in 2.0 and 4.0. Distance, Bass Redirect and
-  Full-Range remain unverified on the card; a listening test is running.
+  Redirect is forced off in 2.0 and 4.0. **Measured on 2026-12-04**
+  through the front RCA loop: Front L distance 100/500 cm delayed
+  +2.937/+14.687 ms (expected 2.939/14.693 ms, scale 1.000); Bass
+  Redirect at 80 Hz dropped the front 4.15 dB with crossover 90 Hz
+  (60/90/200 Hz = 1.19/4.15/16.02 dB); Full-Range Front changed the
+  front 4.15 dB with redirect on and 0.00 dB with it off; Full-Range
+  Rear added no front crosstalk. The C/Sub and Rear jacks are not
+  looped, so the sub output and the C/Sub/Rear base delay remain
+  unmeasured.
 - **Read-only ZxR debugfs.** `cmd` accepts `verb <hex>`,
   `params <cad> <nid> <param>`, `r <cad> <nid> <verb> [payload]` and
   `r0`/`r2 <hex>` BAR reads; writes are rejected. `state` prints the
@@ -133,8 +140,8 @@ is on `main`; it is not a tagged release yet. The fork reports version
   measured; an external line-level source is still the final check. The
   optical input has the 1 kHz loopback.
 - Test tools are committed in `tests/`: `zxr-testsuite.sh` (43/43 before
-  the latest additions) plus the loopback, 5.1, speaker, line-in and
-  mic-monitor scripts. The analog loopback uses the AE-9 rear RCA input
+  the latest additions) plus the loopback, 5.1, speaker-tuning
+  (`zxr-spk-hwtest.py`), line-in and mic-monitor scripts. The analog loopback uses the AE-9 rear RCA input
   (`hw:AE9,3`) for separation, EQ and 5.1 channel levels.
 
 ## 0.14.0 (2026-12-04)

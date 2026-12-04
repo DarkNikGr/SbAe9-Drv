@@ -10,6 +10,8 @@ each converter in the ZxR Windows traces.
 | Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
+| DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
+| DBpro RCA line-in (device 6) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 
 Playback and capture negotiate independently. For 24-bit audio the
@@ -167,6 +169,36 @@ be opened one at a time. The driver selects non-audio for PCM 5 without
 changing the IEC958 default for PCM 4. Use the script and kernel module
 from the same revision. An application using PCM 4 directly with the
 IEC958 control must still set the stream type before preparing the stream.
+
+### DBpro optical and RCA input
+
+The DBpro daughterboard's two recording inputs are separate capture-only
+PCMs when the DBpro answers and the controller has a free input descriptor:
+
+| Input | Cable / connector | ALSA device | Converter |
+| --- | --- | --- | --- |
+| Optical In | TOSLINK in on the DBpro | `hw:CARD=ZxR,DEV=3` | codec 2 ADC `0x09`, pin `0x0e` |
+| Line In | RCA L/R line-in on the DBpro | `hw:CARD=ZxR,DEV=6` | codec 2 ADC `0x08`, pin `0x11` |
+
+Both are 48 kHz, stereo, 24 valid bits in an `S32_LE` container. A stream
+prepare wakes the DBpro function group and the converter, selects the input
+pin, and unmutes the converter input amp at 0 dB. The RCA input is the pair
+on the DBpro, not the main card's microphone jack.
+
+The line-in needs input descriptor 3 (`BAR0+0xe0`). The controller must
+therefore report four input descriptors; with only three, `hw:ZxR,6` is not
+registered and the optical input still uses descriptor 1 (`BAR0+0xa0`).
+Optical input with no TOSLINK signal records silence and restarts when a
+signal arrives, as the AE-9 optical input does. There are no dedicated
+capture volume controls yet; use the source level or a software gain.
+
+```sh
+# TOSLINK source active, receiver locked
+arecord -D hw:ZxR,3 -f S32_LE -r 48000 -c 2 -d 10 optical.wav
+
+# RCA source connected to the DBpro line-in jacks
+arecord -D hw:ZxR,6 -f S32_LE -r 48000 -c 2 -d 10 line.wav
+```
 
 ### Microphone
 

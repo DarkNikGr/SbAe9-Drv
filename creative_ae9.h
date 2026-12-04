@@ -72,6 +72,19 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define AE9_XCAP_WUH 1
 #define AE9_WUH_STREAM_IDX 2
 
+/* ZxR DBpro capture: TOSLINK in on input descriptor 1 (BAR0+0xa0) and the
+ * RCA line-in on input descriptor 3 (BAR0+0xe0). The latter needs a fourth
+ * input descriptor: on a controller with only three it would overlap the
+ * first playback descriptor, so that PCM is not registered there. */
+#define ZXR_DBPRO_CAD		2
+#define ZXR_XCAP_OPTICAL_IN	3
+#define ZXR_XCAP_LINE_IN	4
+#define ZXR_OPTICAL_IN_PCM	3
+#define ZXR_LINE_IN_PCM		6
+#define AE9_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
+
+struct ae9_xcap;
+
 enum zxr_output {
 	ZXR_HEADPHONES,
 	ZXR_SPEAKERS,
@@ -348,7 +361,8 @@ struct creative_chip {
 		unsigned int	n_came;		/* a signal came in: restarted on it */
 		unsigned int	n_lost;		/* the signal went: restarted as silence */
 		unsigned int	n_stopped;	/* stream stopped moving with a signal */
-	} xcap[3];
+		const struct ae9_xcap *cfg;	/* its descriptor at creation */
+	} xcap[AE9_XCAP_SLOTS];
 	unsigned int		mic_boost;	/* node 0x12 input amp, 10 dB steps */
 	unsigned int		mic_level;	/* 0..99 = mute, -89..+9 dB (default 99) */
 	unsigned int		dac_filter;	/* index into dac_filters[] */
@@ -895,6 +909,8 @@ u16 creative_ae9_stream_format(unsigned int channels, unsigned int bits,
 				unsigned int rate);
 void creative_ae9_cap_irq(struct creative_chip *chip);
 void creative_ae9_xcap_irq(struct creative_chip *chip, unsigned int i);
+int creative_ae9_xcap_new_device(struct creative_chip *chip, unsigned int i,
+				 unsigned int device);
 #define CREATIVE_OPT_STREAM_IDX	6
 #define CREATIVE_OPT_STREAM_BASE	(0x80 + 0x20 * CREATIVE_OPT_STREAM_IDX)
 void creative_ae9_opt_irq(struct creative_chip *chip);

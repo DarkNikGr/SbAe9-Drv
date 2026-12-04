@@ -812,6 +812,43 @@ static bool zxr_optical_available(struct creative_chip *chip)
 	       inputs + outputs > CREATIVE_OPT_STREAM_IDX;
 }
 
+/*
+ * The DBpro input converters (codec 2 ADC 0x09 / pin 0x0e for TOSLINK, ADC
+ * 0x08 / pin 0x11 for the RCA jacks) each need one HDA input descriptor.
+ * The first is free at 0xa0; the second is 0xe0 and is only usable when the
+ * controller reports four input descriptors (otherwise it is the first
+ * playback descriptor).
+ */
+static bool zxr_dbpro_input_available(struct creative_chip *chip,
+				      unsigned int slot)
+{
+	unsigned int idx = slot == ZXR_XCAP_OPTICAL_IN ? 1 : 3;
+	unsigned int base = CREATIVE_CAP_STREAM_BASE + 0x20 * idx;
+
+	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
+		return false;
+	return base < chip->playback_stream_base;
+}
+
+static void zxr_dbpro_capture_init(struct creative_chip *chip)
+{
+	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
+		return;
+	if (zxr_dbpro_input_available(chip, ZXR_XCAP_OPTICAL_IN) &&
+	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_OPTICAL_IN,
+					  ZXR_OPTICAL_IN_PCM))
+		dev_info(chip->dev,
+			 "ZxR: PCM 3 is DBpro optical in (48 kHz stereo)\n");
+	if (zxr_dbpro_input_available(chip, ZXR_XCAP_LINE_IN) &&
+	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_LINE_IN,
+					  ZXR_LINE_IN_PCM))
+		dev_info(chip->dev,
+			 "ZxR: PCM 6 is DBpro RCA line in (48 kHz stereo)\n");
+	else if (!zxr_dbpro_input_available(chip, ZXR_XCAP_LINE_IN))
+		dev_info(chip->dev,
+			 "ZxR: no free input descriptor for DBpro line in\n");
+}
+
 static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 {
 	struct snd_pcm *pcm;
@@ -886,6 +923,7 @@ int creative_zxr_pcm_init(struct creative_chip *chip)
 					     0, buffer);
 	zxr_wuh_pcm_init(chip);
 	zxr_optical_pcm_init(chip, buffer);
+	zxr_dbpro_capture_init(chip);
 	return 0;
 }
 

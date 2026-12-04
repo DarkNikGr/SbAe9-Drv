@@ -11,7 +11,6 @@
 MODULE_INFO(zxr_revision, "22");
 
 #define ZXR_MAIN_CAD		1
-#define ZXR_DBPRO_CAD		2
 #define ZXR_CODEC_ID		0x11020011
 #define ZXR_CODEC_SUBSYS	0x11020033
 #define ZXR_DBPRO_SUBSYS	0x1102003f
@@ -1072,6 +1071,8 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	ae9_irq_hands_off(chip);
 	if (chip->zxr_irq_registered)
 		synchronize_irq(chip->pci->irq);
+	/* Stop the optical-in signal watch before the DBpro powers down. */
+	creative_ae9_sense_stop(chip);
 	creative_zxr_optical_shutdown(chip);
 	codec_io = chip->corb_buf && chip->zxr_codec_valid &&
 		   !creative_ae9_dead(chip);

@@ -5785,6 +5785,17 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id)
 		   intsts & BIT(AE9_WUH_STREAM_IDX)) {
 		creative_ae9_xcap_irq(chip, AE9_XCAP_WUH);
 	}
+	if (ae9_is_zxr(chip)) {
+		/* DBpro captures: TOSLINK in on input descriptor 1 (0xa0,
+		 * INTSTS bit 1), RCA line-in on input descriptor 3 (0xe0,
+		 * INTSTS bit 3). */
+		if (READ_ONCE(chip->xcap[ZXR_XCAP_OPTICAL_IN].substream) &&
+		    intsts & BIT(1))
+			creative_ae9_xcap_irq(chip, ZXR_XCAP_OPTICAL_IN);
+		if (READ_ONCE(chip->xcap[ZXR_XCAP_LINE_IN].substream) &&
+		    intsts & BIT(3))
+			creative_ae9_xcap_irq(chip, ZXR_XCAP_LINE_IN);
+	}
 	if ((!ae9_is_zxr(chip) || READ_ONCE(chip->zxr_optical_ready)) &&
 	    (intsts & BIT(CREATIVE_OPT_STREAM_IDX)))
 		creative_ae9_opt_irq(chip);

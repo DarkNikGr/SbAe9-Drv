@@ -43,6 +43,8 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_HEADPHONE_PIN_ON	(AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)
 #define ZXR_CAPTURE_ZERO_DB	0x5a
 #define ZXR_CAPTURE_MAX		0x63 /* +9 dB */
+#define ZXR_LINE_IN_ADC		0x08 /* DBpro RCA line-in converter */
+#define ZXR_LINE_IN_MAX		0x63 /* +9 dB */
 #define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
 
 static bool zxr_d0_wait;
@@ -89,6 +91,95 @@ static int zxr_codec_id(struct creative_chip *chip, u8 cad, u32 *ssid)
 	return zxr_read(chip, cad, 1, AC_VERB_GET_SUBSYSTEM_ID, 0, ssid);
 }
 
+/*
+ * Is the DBpro on the HDA link? STATESTS keeps a bit for every codec the
+ * controller has seen, and is set when one connects after boot. The bit is
+ * sticky, so a codec that disappears without a bus reset still shows here:
+ * a verb timeout is what tells the capture path that it is really gone.
+ */
+static bool zxr_dbpro_present(struct creative_chip *chip)
+{
+	u16 statests;
+
+	if (READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD))
+		return true;
+	if (!chip->corb_buf || pci_dev_is_disconnected(chip->pci) ||
+	    creative_ae9_dead(chip))
+		return false;
+	statests = creative_hda_readw(chip, AZX_REG_STATESTS);
+	if (statests == U16_MAX || !(statests & BIT(ZXR_DBPRO_CAD)))
+		return false;
+	WRITE_ONCE(chip->codec_mask,
+		   READ_ONCE(chip->codec_mask) | BIT(ZXR_DBPRO_CAD));
+	WRITE_ONCE(chip->zxr_dbpro_hotplug, chip->zxr_dbpro_hotplug + 1);
+	dev_info(chip->dev, "ZxR: DBpro connected (STATESTS %#06x)\n",
+		 statests);
+	return true;
+}
+
+/*
+ * Confirm that the DBpro is present, wake its audio function group, and
+ * identify it if probe/resume could not do so while it was asleep. The
+ * capture path (creative_ae9_xcap_prepare) calls this before every
+ * optical/line-in prepare, which also picks up a late hotplug. Returns
+ * -ENODEV when it is absent or does not answer, so capture fails cleanly
+ * instead of hanging on a dead codec address.
+ */
+int creative_zxr_dbpro_ready(struct creative_chip *chip)
+{
+	bool stayed_asleep = false;
+	ktime_t deadline;
+	unsigned int tries;
+	u32 ssid = 0;
+	int err;
+
+	if (!chip->corb_buf || pci_dev_is_disconnected(chip->pci) ||
+	    creative_ae9_dead(chip) || READ_ONCE(chip->unloading))
+		return -ENODEV;
+	if (!zxr_dbpro_present(chip)) {
+		WRITE_ONCE(chip->zxr_dbpro_gone, chip->zxr_dbpro_gone + 1);
+		return -ENODEV;
+	}
+
+	/* Its AFG can still be in D3 after a reload, resume or hotplug. */
+	deadline = ktime_add_ms(ktime_get(), 2000);
+	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline,
+					   &stayed_asleep);
+	if (err) {
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: DBpro did not wake (%d); capture needs it\n",
+				     err);
+		WRITE_ONCE(chip->zxr_dbpro_gone, chip->zxr_dbpro_gone + 1);
+		return -ENODEV;
+	}
+
+	if (!(READ_ONCE(chip->codec_ok_mask) & BIT(ZXR_DBPRO_CAD))) {
+		/* A just-woken codec can need another try to answer its ID. */
+		for (tries = 0; tries < 5; tries++) {
+			err = zxr_codec_id(chip, ZXR_DBPRO_CAD, &ssid);
+			if (!err && ssid == ZXR_DBPRO_SUBSYS)
+				break;
+			if (tries < 4)
+				msleep(20);
+		}
+		if (err || ssid != ZXR_DBPRO_SUBSYS) {
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: DBpro awake but not identified (%d, SSID %#010x)\n",
+					     err, ssid);
+			WRITE_ONCE(chip->zxr_dbpro_gone,
+				   chip->zxr_dbpro_gone + 1);
+			return -ENODEV;
+		}
+		WRITE_ONCE(chip->codec_ok_mask,
+			   READ_ONCE(chip->codec_ok_mask) |
+			   BIT(ZXR_DBPRO_CAD));
+		dev_info(chip->dev,
+			 "ZxR: DBpro confirmed (SSID %#010x)\n", ssid);
+	}
+	WRITE_ONCE(chip->zxr_dbpro_wakes, chip->zxr_dbpro_wakes + 1);
+	return 0;
+}
+
 static int zxr_identify(struct creative_chip *chip)
 {
 	u32 ssid = 0;
@@ -103,16 +194,19 @@ static int zxr_identify(struct creative_chip *chip)
 	chip->zxr_codec_valid = true;
 	dev_info(chip->dev, "ZxR: main codec confirmed (SSID %#010x)\n", ssid);
 
-	if (!(chip->codec_mask & BIT(ZXR_DBPRO_CAD)))
+	/*
+	 * Wake the DBpro before reading its identity: after a reload, resume
+	 * or a cold probe its AFG can be in D3 and its vendor/subsystem reads
+	 * then fail, which used to leave codec_ok_mask without bit 2 and the
+	 * capture PCMs unregistered for the whole session.
+	 */
+	if (!zxr_dbpro_present(chip))
 		return 0;
-	err = zxr_codec_id(chip, ZXR_DBPRO_CAD, &ssid);
-	if (err || ssid != ZXR_DBPRO_SUBSYS) {
-		dev_warn(chip->dev, "ZxR: codec 2 present but DBPro identity unconfirmed\n");
-		return 0;
-	}
-	chip->codec_ok_mask |= BIT(ZXR_DBPRO_CAD);
-	dev_info(chip->dev, "ZxR: DBPro detected (SSID %#010x)\n",
-		 ssid);
+	err = creative_zxr_dbpro_ready(chip);
+	if (err)
+		dev_warn(chip->dev,
+			 "ZxR: DBpro present but not ready (%d); capture will retry\n",
+			 err);
 	return 0;
 }
 
@@ -426,6 +520,285 @@ unlock:
 }
 DEFINE_SHOW_ATTRIBUTE(zxr_playback_stream_format);
 
+/*
+ * debugfs "cmd": send a read-only HDA verb and keep the response for the
+ * next read of the file. Unlike the AE-9's cmd there are no register or
+ * verb writes here: only GET verbs/parameters and BAR reads are accepted,
+ * so a mistyped command cannot disturb audio. CAD is limited to the ZxR's
+ * two codecs, NID to 0..0xff, and the verb must be a 4-bit GET
+ * (stream format / amp gain) or a 12-bit GET/parameter.
+ *
+ *   echo 'verb 112f0900' > cmd     one raw verb (hex, CAD/NID included)
+ *   echo 'r 1 0x12 0xf09 0' > cmd  CAD NID verb [payload]
+ *   echo 'params 2 0x08 0x0a' > cmd  AC_VERB_PARAMETERS shorthand
+ *   echo 'r0 0x40' > cmd / 'r2 0x8fc' > cmd  one BAR0/BAR2 register read
+ *   cat cmd
+ */
+static bool zxr_dbg_read_verb(u32 v)
+{
+	u16 verb = (v >> 8) & 0xfff;
+
+	/* 4-bit GET_STREAM_FORMAT (0) and GET_AMP_GAIN_MUTE (1) */
+	if (verb == 0x000 || verb == 0x001)
+		return true;
+	/* 0xa00..0xdff: GET stream format, amp, proc coefficient/index */
+	if (verb >= 0xa00 && verb <= 0xdff)
+		return true;
+	/* 0xf00..0xfff: parameters and all GET_* verbs */
+	return verb >= 0xf00;
+}
+
+static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
+				 size_t len, loff_t *ppos)
+{
+	struct creative_chip *chip = file_inode(f)->i_private;
+	char buf[128];
+	u32 v = 0, resp = 0;
+	unsigned int cad, nid, vid, payload = 0;
+	int n, ret;
+
+	if (!chip)
+		return -ENODEV;
+	if (!len || len >= sizeof(buf))
+		return -EINVAL;
+	if (copy_from_user(buf, ubuf, len))
+		return -EFAULT;
+	buf[len] = '\0';
+
+	if (!strncmp(buf, "verb ", 5)) {
+		if (kstrtou32(strim(buf + 5), 16, &v))
+			return -EINVAL;
+		cad = (v >> 28) & 0xf;
+		nid = (v >> 20) & 0xff;
+		if ((cad != ZXR_MAIN_CAD && cad != ZXR_DBPRO_CAD) ||
+		    !zxr_dbg_read_verb(v))
+			return -EINVAL;
+	} else if (!strncmp(buf, "r ", 2)) {
+		n = sscanf(buf + 2, "%x %x %x %x", &cad, &nid, &vid, &payload);
+		if (n < 3 || cad < ZXR_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
+		    nid > 0xff || vid > 0xfff ||
+		    (vid <= 0xf ? payload > 0xffff : payload > 0xff))
+			return -EINVAL;
+		v = creative_ae9_verb(cad, nid, vid, payload);
+		if (!zxr_dbg_read_verb(v))
+			return -EINVAL;
+	} else if (!strncmp(buf, "params ", 7)) {
+		n = sscanf(buf + 7, "%x %x %x", &cad, &nid, &payload);
+		if (n != 3 || cad < ZXR_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
+		    nid > 0xff || payload > 0xff)
+			return -EINVAL;
+		v = creative_ae9_verb(cad, nid, AC_VERB_PARAMETERS, payload);
+	} else if (!strncmp(buf, "r0 ", 3) || !strncmp(buf, "r2 ", 3)) {
+		bool bar2 = buf[1] == '2';
+		unsigned int off;
+
+		if (sscanf(buf + 3, "%x", &off) != 1 || off >= 0x4000)
+			return -EINVAL;
+		mutex_lock(&chip->zxr_mutex);
+		if (READ_ONCE(chip->suspended) || READ_ONCE(chip->unloading) ||
+		    pci_dev_is_disconnected(chip->pci) || creative_ae9_dead(chip)) {
+			mutex_unlock(&chip->zxr_mutex);
+			return -ENODEV;
+		}
+		if (bar2 && !chip->ext_regs) {
+			mutex_unlock(&chip->zxr_mutex);
+			return -ENODEV;
+		}
+		resp = bar2 ? creative_ext_readl(chip, off) :
+			      creative_hda_readl(chip, off);
+		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
+			  "r%c 0x%x = 0x%x\n", bar2 ? '2' : '0', off, resp);
+		mutex_unlock(&chip->zxr_mutex);
+		return len;
+	} else {
+		return -EINVAL;
+	}
+
+	mutex_lock(&chip->zxr_mutex);
+	if (!chip->corb_buf || READ_ONCE(chip->suspended) ||
+	    READ_ONCE(chip->unloading) || pci_dev_is_disconnected(chip->pci) ||
+	    creative_ae9_dead(chip)) {
+		mutex_unlock(&chip->zxr_mutex);
+		return -ENODEV;
+	}
+	ret = creative_ae9_corb_send_verb_sync(chip, v, &resp);
+	scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
+		  "verb 0x%08x -> ret=%d response=0x%08x\n", v, ret, resp);
+	mutex_unlock(&chip->zxr_mutex);
+	return len;
+}
+
+static ssize_t zxr_dbg_cmd_read(struct file *f, char __user *ubuf,
+				size_t len, loff_t *ppos)
+{
+	struct creative_chip *chip = file_inode(f)->i_private;
+
+	if (!chip)
+		return -ENODEV;
+	return simple_read_from_buffer(ubuf, len, ppos,
+				       chip->dbg_result, strlen(chip->dbg_result));
+}
+
+static const struct file_operations zxr_dbg_cmd_fops = {
+	.owner = THIS_MODULE,
+	.write = zxr_dbg_cmd_write,
+	.read  = zxr_dbg_cmd_read,
+};
+
+/* One pin or converter as the codec reports it; false when it does not
+ * answer (a sleeping/absent DBpro: skip that codec's remaining nodes). */
+static bool zxr_dbg_node(struct seq_file *m, struct creative_chip *chip,
+			 unsigned int cad, u8 nid, const char *label)
+{
+	u32 power = 0, ctl = 0, fmt = 0, conv = 0, sense = 0;
+	int ep, ec, ef, ev, es;
+
+	ep = zxr_read(chip, cad, nid, AC_VERB_GET_POWER_STATE, 0, &power);
+	if (ep) {
+		seq_printf(m, "  cad%u nid 0x%02x %-14s no response (%d)\n",
+			   cad, nid, label, ep);
+		return false;
+	}
+	ec = zxr_read(chip, cad, nid, AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
+	ef = zxr_read(chip, cad, nid, AC_VERB_GET_STREAM_FORMAT, 0, &fmt);
+	ev = zxr_read(chip, cad, nid, AC_VERB_GET_CONV, 0, &conv);
+	es = zxr_read(chip, cad, nid, AC_VERB_GET_PIN_SENSE, 0, &sense);
+	seq_printf(m, "  cad%u nid 0x%02x %-14s pwr 0x%02x%s ctl 0x%08x%s fmt 0x%04x%s conv 0x%08x%s sense 0x%08x%s\n",
+		   cad, nid, label, power & 0xf, zxr_power_is_d0(power) ? " D0" : "",
+		   ctl, ec ? "?" : "", fmt, ef ? "?" : "", conv, ev ? "?" : "",
+		   sense, es ? "?" : "");
+	return true;
+}
+
+static void zxr_dbg_sd(struct seq_file *m, struct creative_chip *chip,
+		       unsigned int base, const char *label)
+{
+	if (!base || base >= 0x4000)
+		return;
+	seq_printf(m, "  %-14s base 0x%03x ctl 0x%08x sts 0x%02x lpib 0x%08x cbl 0x%08x lvi 0x%04x fmt 0x%04x\n",
+		   label, base,
+		   creative_hda_readl(chip, base + AZX_REG_SD_CTL),
+		   readb(chip->hda_regs + base + AZX_REG_SD_STS),
+		   creative_hda_readl(chip, base + AZX_REG_SD_LPIB),
+		   creative_hda_readl(chip, base + AZX_REG_SD_CBL),
+		   creative_hda_readw(chip, base + AZX_REG_SD_LVI),
+		   creative_hda_readw(chip, base + AZX_REG_SD_FORMAT));
+}
+
+/*
+ * debugfs "state": the ZxR's pins, ADC converters and HDA stream
+ * descriptors, plus what the driver believes. Read-only: only GET verbs
+ * and SDn register reads, under zxr_mutex. A sleeping/absent DBpro is
+ * reported as one "no response" line, not probed node by node.
+ */
+static int zxr_dbg_state_show(struct seq_file *m, void *unused)
+{
+	struct creative_chip *chip = m->private;
+	static const struct {
+		u8 nid;
+		const char *name;
+	} main_pins[] = {
+		{ ZXR_FRONT_PIN, "front out" },
+		{ ZXR_REAR_HP_PIN, "rear headphone" },
+		{ ZXR_ACM_HP_PIN, "ACM hp/C-LFE" },
+		{ ZXR_REAR_SURR_PIN, "rear surround" },
+		{ ZXR_MIC_PIN, "mic in" },
+		{ ZXR_WUH_PIN, "What U Hear" },
+	}, main_adcs[] = {
+		{ ZXR_ADC, "mic ADC 0x07" },
+		{ ZXR_WUH_ADC, "WUH ADC 0x0a" },
+	}, dbpro_pins[] = {
+		{ 0x0c, "optical out" },
+		{ 0x0e, "optical in" },
+		{ 0x11, "RCA line in" },
+	}, dbpro_adcs[] = {
+		{ 0x09, "optical ADC 0x09" },
+		{ 0x08, "line ADC 0x08" },
+	};
+	bool dbpro_ok;
+	unsigned int i;
+	u16 gcap, statests;
+
+	if (!chip)
+		return -ENODEV;
+	gcap = creative_hda_readw(chip, AZX_REG_GCAP);
+	statests = creative_hda_readw(chip, AZX_REG_STATESTS);
+
+	mutex_lock(&chip->zxr_mutex);
+	seq_printf(m, "driver %s, ZxR\n", CREATIVE_AE9_DRV_VERSION);
+	seq_printf(m, "codecs: STATESTS 0x%04x, mask 0x%x, identified 0x%x\n",
+		   statests, READ_ONCE(chip->codec_mask),
+		   READ_ONCE(chip->codec_ok_mask));
+	seq_printf(m, "GCAP 0x%04x, input descriptors %u, playback base 0x%x\n",
+		   gcap, FIELD_GET(AZX_GCAP_ISS, gcap),
+		   chip->playback_stream_base);
+	seq_printf(m, "state: %s%s%s, output %s%s, pb fmt 0x%04x nid 0x%02x, cap fmt 0x%04x, WUH fmt 0x%04x\n",
+		   READ_ONCE(chip->suspended) ? "suspended" :
+		   READ_ONCE(chip->dsp_done) ? "up" : "down",
+		   chip->card_hung ? ", card STOPPED ANSWERING" : "",
+		   chip->card_gone ? ", card GONE" : "",
+		   chip->zxr_output == ZXR_DIRECT ? "Direct Stereo" :
+		   chip->zxr_output == ZXR_SPEAKERS ? "Speakers" : "Headphones",
+		   chip->zxr_output_valid ? "" : " (invalid)",
+		   READ_ONCE(chip->pb_format), chip->zxr_playback_nid,
+		   READ_ONCE(chip->cap_format), READ_ONCE(chip->zxr_wuh_format));
+	seq_printf(m, "optical: ready %d touched %d retry-blocked %d nonaudio %d\n",
+		   READ_ONCE(chip->zxr_optical_ready), chip->zxr_optical_touched,
+		   chip->zxr_optical_retry_blocked, chip->zxr_optical_nonaudio);
+	seq_printf(m, "DBpro: wakes %u, gone/failed %u, hotplug %u, optical-in %s, line-in %s\n",
+		   READ_ONCE(chip->zxr_dbpro_wakes),
+		   READ_ONCE(chip->zxr_dbpro_gone),
+		   READ_ONCE(chip->zxr_dbpro_hotplug),
+		   chip->xcap[ZXR_XCAP_OPTICAL_IN].substream ? "open" : "-",
+		   chip->xcap[ZXR_XCAP_LINE_IN].substream ? "open" : "-");
+
+	seq_puts(m, "streams (SD registers):\n");
+	zxr_dbg_sd(m, chip, chip->playback_stream_base, "playback");
+	zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE, "mic capture");
+	zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20 * AE9_WUH_STREAM_IDX,
+		   "What U Hear");
+	zxr_dbg_sd(m, chip, CREATIVE_OPT_STREAM_BASE, "optical out");
+	if (CREATIVE_CAP_STREAM_BASE + 0x20 < chip->playback_stream_base)
+		zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20,
+			   "optical in");
+	if (CREATIVE_CAP_STREAM_BASE + 0x60 < chip->playback_stream_base)
+		zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x60, "line in");
+
+	if (READ_ONCE(chip->suspended) || chip->card_gone || chip->card_hung ||
+	    !chip->corb_buf) {
+		seq_puts(m, "codec state: not readable now (suspended, gone or not up)\n");
+		goto out;
+	}
+
+	seq_puts(m, "codec 1:\n");
+	for (i = 0; i < ARRAY_SIZE(main_pins); i++)
+		if (!zxr_dbg_node(m, chip, ZXR_MAIN_CAD, main_pins[i].nid,
+				  main_pins[i].name))
+			goto out;
+	for (i = 0; i < ARRAY_SIZE(main_adcs); i++)
+		if (!zxr_dbg_node(m, chip, ZXR_MAIN_CAD, main_adcs[i].nid,
+				  main_adcs[i].name))
+			goto out;
+
+	seq_puts(m, "codec 2 (DBpro):\n");
+	dbpro_ok = READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD);
+	if (dbpro_ok)
+		for (i = 0; i < ARRAY_SIZE(dbpro_pins) && dbpro_ok; i++)
+			dbpro_ok = zxr_dbg_node(m, chip, ZXR_DBPRO_CAD,
+						dbpro_pins[i].nid,
+						dbpro_pins[i].name);
+	for (i = 0; i < ARRAY_SIZE(dbpro_adcs) && dbpro_ok; i++)
+		dbpro_ok = zxr_dbg_node(m, chip, ZXR_DBPRO_CAD,
+					dbpro_adcs[i].nid,
+					dbpro_adcs[i].name);
+	if (!dbpro_ok)
+		seq_puts(m, "  absent, asleep or not identified\n");
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(zxr_dbg_state);
+
 static void zxr_debugfs_init(struct creative_chip *chip)
 {
 	chip->dbg_dir = debugfs_create_dir(pci_name(chip->pci), NULL);
@@ -433,6 +806,10 @@ static void zxr_debugfs_init(struct creative_chip *chip)
 		return;
 	debugfs_create_file("playback_stream_format", 0400, chip->dbg_dir, chip,
 			    &zxr_playback_stream_format_fops);
+	debugfs_create_file("cmd", 0600, chip->dbg_dir, chip,
+			    &zxr_dbg_cmd_fops);
+	debugfs_create_file("state", 0400, chip->dbg_dir, chip,
+			    &zxr_dbg_state_fops);
 }
 
 static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
@@ -639,7 +1016,8 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	err = snd_ctl_add(chip->card, kc);
 	if (!err)
 		chip->zxr_monitor_ctl = kc;
-	return err;
+	/* Speaker tuning comes after the existing controls for the same reason. */
+	return err ?: zxr_add_speaker_controls(chip);
 }
 
 static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
@@ -907,6 +1285,114 @@ static int zxr_capture_switch_put(struct snd_kcontrol *kc,
 	return err;
 }
 
+/*
+ * "Line In Capture Volume"/"Switch": DBpro RCA line-in (PCM 6) only.
+ * ADC 0x08's input amp, 0..99 = -90..+9 dB in 1 dB steps; the switch
+ * mutes both channels. The control stores its value even when the line-in
+ * is closed, and the amp is programmed at prepare and on put while the
+ * stream is open. It does not touch ADC 0x09 (optical in) or ADC 0x07
+ * (mic). See zxr_line_in_write() for the verb layout.
+ */
+static const DECLARE_TLV_DB_SCALE(zxr_line_in_tlv, -9000, 100, 0);
+
+static int zxr_line_in_volume_info(struct snd_kcontrol *kc,
+				   struct snd_ctl_elem_info *info)
+{
+	info->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	info->count = 2;
+	info->value.integer.min = 0;
+	info->value.integer.max = ZXR_LINE_IN_MAX;
+	return 0;
+}
+
+static int zxr_line_in_volume_get(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.integer.value[0] = chip->zxr_line_in_volume[0];
+	value->value.integer.value[1] = chip->zxr_line_in_volume[1];
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_line_in_volume_put(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	long left = value->value.integer.value[0];
+	long right = value->value.integer.value[1];
+	u8 volume[2];
+	bool changed;
+	int err = 0;
+
+	if (left < 0 || left > ZXR_LINE_IN_MAX ||
+	    right < 0 || right > ZXR_LINE_IN_MAX)
+		return -EINVAL;
+	volume[0] = left;
+	volume[1] = right;
+
+	mutex_lock(&chip->zxr_mutex);
+	if (chip->zxr_line_in_prepared) {
+		err = zxr_mixer_ready(chip);
+		if (err)
+			goto out;
+		err = zxr_line_in_write(chip, volume,
+					chip->zxr_line_in_enabled);
+		if (err)
+			goto out;
+	}
+	changed = memcmp(chip->zxr_line_in_volume, volume,
+			 sizeof(chip->zxr_line_in_volume)) != 0;
+	memcpy(chip->zxr_line_in_volume, volume,
+	       sizeof(chip->zxr_line_in_volume));
+	err = changed;
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static int zxr_line_in_switch_get(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.integer.value[0] = chip->zxr_line_in_enabled;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_line_in_switch_put(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	long enabled = value->value.integer.value[0];
+	bool changed;
+	int err = 0;
+
+	if (enabled != 0 && enabled != 1)
+		return -EINVAL;
+
+	mutex_lock(&chip->zxr_mutex);
+	changed = chip->zxr_line_in_enabled != enabled;
+	if (chip->zxr_line_in_prepared) {
+		err = zxr_mixer_ready(chip);
+		if (err)
+			goto out;
+		err = zxr_line_in_write(chip, chip->zxr_line_in_volume,
+					enabled);
+		if (err)
+			goto out;
+	}
+	chip->zxr_line_in_enabled = enabled;
+	err = changed;
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
 static const DECLARE_TLV_DB_SCALE(zxr_capture_tlv, -9000, 100, 0);
 
 static const struct snd_kcontrol_new zxr_capture_controls[] = {
@@ -934,6 +1420,21 @@ static const struct snd_kcontrol_new zxr_capture_controls[] = {
 		.info = snd_ctl_boolean_mono_info,
 		.get = zxr_capture_switch_get,
 		.put = zxr_capture_switch_put,
+	}, {
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.name = "Line In Capture Volume",
+		.access = SNDRV_CTL_ELEM_ACCESS_READWRITE |
+			  SNDRV_CTL_ELEM_ACCESS_TLV_READ,
+		.info = zxr_line_in_volume_info,
+		.get = zxr_line_in_volume_get,
+		.put = zxr_line_in_volume_put,
+		.tlv.p = zxr_line_in_tlv,
+	}, {
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.name = "Line In Capture Switch",
+		.info = snd_ctl_boolean_mono_info,
+		.get = zxr_line_in_switch_get,
+		.put = zxr_line_in_switch_put,
 	},
 };
 
@@ -1025,8 +1526,11 @@ static int zxr_bringup(struct creative_chip *chip)
 		chip->zxr_volume[1] = ZXR_VOLUME_DEFAULT;
 		chip->zxr_capture_volume[0] = ZXR_CAPTURE_MAX;
 		chip->zxr_capture_volume[1] = ZXR_CAPTURE_MAX;
+		chip->zxr_line_in_volume[0] = ZXR_CAPTURE_ZERO_DB;
+		chip->zxr_line_in_volume[1] = ZXR_CAPTURE_ZERO_DB;
 		chip->zxr_mic_boost = 1;
 		chip->zxr_capture_enabled = true;
+		chip->zxr_line_in_enabled = true;
 		chip->zxr_infx_requested = zxr_infx_defaults;
 		err = zxr_outfx_init(chip);
 		if (err)
@@ -1038,6 +1542,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	zxr_route_valid(chip, false);
 	zxr_output_valid(chip, false);
 	chip->zxr_capture_primed = false;
+	chip->zxr_line_in_prepared = false;
 	chip->zxr_capture_diag_done = false;
 	chip->card_hung = false;
 	chip->card_gone = false;
@@ -1189,6 +1694,8 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 				dev_warn(chip->dev,
 					 "ZxR: mic pin shutdown failed (%d)\n", mic_err);
 		}
+		/* Leave line-in at 0 dB, muted; prepare restores the slider. */
+		zxr_line_in_restore_locked(chip);
 		if (!err && chip->zxr_streams_touched) {
 			err = zxr_stream(chip, 0x03, false);
 			err = err ?: zxr_stream(chip, 0x04, false);
@@ -1204,6 +1711,8 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		err = err ?: zxr_chip_verb(chip, VENDOR_CHIPIO_CT_EXTENSIONS_ENABLE, 0);
 		if (err)
 			dev_warn(chip->dev, "ZxR: codec shutdown incomplete (%d)\n", err);
+	} else {
+		chip->zxr_line_in_prepared = false;
 	}
 	if (chip->corb_buf)
 		creative_ae9_corb_free(chip);

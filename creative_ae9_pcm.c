@@ -3190,6 +3190,8 @@ static int creative_ae9_xcap_hw_free(struct snd_pcm_substream *substream)
 		cancel_delayed_work_sync(&chip->xcap[i].sense_work);
 	}
 	ae9_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
+	if (ae9_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
+		creative_zxr_line_in_restore(chip);
 	if (ae9_is_zxr(chip) && x->in_pin && !creative_ae9_dead(chip))
 		ae9_xcap_verb(chip, x, x->in_pin,
 			      AC_VERB_SET_PIN_WIDGET_CONTROL, 0, NULL);
@@ -3222,7 +3224,15 @@ static int ae9_xcap_zxr_setup(struct creative_chip *chip,
 	bool stayed_asleep = false;
 	int err;
 
-	if (!(chip->codec_ok_mask & BIT(x->cad)))
+	/*
+	 * Presence and wake, per prepare: the DBpro can be absent at probe,
+	 * asleep after resume, or connect later. Returns -ENODEV when it is
+	 * gone, which is what the ALSA prepare path reports to the app.
+	 */
+	err = creative_zxr_dbpro_ready(chip);
+	if (err)
+		return err;
+	if (!(READ_ONCE(chip->codec_ok_mask) & BIT(x->cad)))
 		return -ENODEV;
 	/* Widgets cannot enter D0 while their audio function group sleeps. */
 	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
@@ -3283,6 +3293,11 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 		err = ae9_xcap_zxr_setup(chip, x);
 		if (err)
 			return err;
+		if (i == ZXR_XCAP_LINE_IN) {
+			err = creative_zxr_line_in_prepare(chip);
+			if (err)
+				return err;
+		}
 	}
 	ae9_wait_hp_upload(chip);
 	/*

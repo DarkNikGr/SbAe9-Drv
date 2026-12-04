@@ -699,8 +699,11 @@ struct creative_chip {
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	u8			zxr_capture_volume[2];
+	u8			zxr_line_in_volume[2]; /* codec 2 ADC 0x08, under zxr_mutex */
 	u8			zxr_mic_boost;
 	bool			zxr_capture_enabled;
+	bool			zxr_line_in_enabled; /* under zxr_mutex */
+	bool			zxr_line_in_prepared; /* under zxr_mutex */
 	bool			zxr_mic_needs_setup; /* under zxr_mutex */
 	/* In the applied state, MASTER is the effective VIP route. */
 	struct zxr_infx_state	zxr_infx_requested, zxr_infx_applied;
@@ -717,6 +720,13 @@ struct creative_chip {
 	bool			zxr_monitor;
 	bool			zxr_monitor_active;
 	struct snd_kcontrol	*zxr_monitor_ctl;
+	/* DBpro presence/wake handling (core.c, pcm.c): a codec that is
+	 * asleep after a reload/resume is woken before capture; a codec that
+	 * connects later is adopted from STATESTS. Counters are for debugfs
+	 * state only. */
+	unsigned int		zxr_dbpro_wakes;
+	unsigned int		zxr_dbpro_gone;
+	unsigned int		zxr_dbpro_hotplug;
 };
 
 extern const struct ae9_board ae9_board_zxr;
@@ -726,6 +736,7 @@ int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);
 int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid,
 				ktime_t deadline, bool *stayed_asleep);
+int creative_zxr_dbpro_ready(struct creative_chip *chip);
 void creative_zxr_optical_shutdown(struct creative_chip *chip);
 int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare);
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
@@ -735,6 +746,8 @@ int creative_zxr_recover_capture(struct creative_chip *chip);
 int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
 int creative_zxr_prepare_wuh(struct creative_chip *chip);
 void creative_zxr_monitor_sync(struct creative_chip *chip);
+int creative_zxr_line_in_prepare(struct creative_chip *chip);
+void creative_zxr_line_in_restore(struct creative_chip *chip);
 
 static inline bool ae9_is_zxr(const struct creative_chip *chip)
 {

@@ -837,6 +837,11 @@ static bool zxr_optical_available(struct creative_chip *chip)
  * The first is free at 0xa0; the second is 0xe0 and is only usable when the
  * controller reports four input descriptors (otherwise it is the first
  * playback descriptor).
+ *
+ * The PCMs are registered even when the DBpro is absent at probe: a capture
+ * prepare then finds/wakes it (creative_zxr_dbpro_ready), so a DBpro that
+ * connects or wakes later still works. Opening one while it is absent
+ * succeeds, and prepare returns -ENODEV.
  */
 static bool zxr_dbpro_input_available(struct creative_chip *chip,
 				      unsigned int slot)
@@ -844,15 +849,15 @@ static bool zxr_dbpro_input_available(struct creative_chip *chip,
 	unsigned int idx = slot == ZXR_XCAP_OPTICAL_IN ? 1 : 3;
 	unsigned int base = CREATIVE_CAP_STREAM_BASE + 0x20 * idx;
 
-	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
-		return false;
 	return base < chip->playback_stream_base;
 }
 
 static void zxr_dbpro_capture_init(struct creative_chip *chip)
 {
-	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
-		return;
+	if (!(chip->codec_mask & BIT(ZXR_DBPRO_CAD)) &&
+	    !(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
+		dev_info(chip->dev,
+			 "ZxR: DBpro not present; capture devices wait for it\n");
 	if (zxr_dbpro_input_available(chip, ZXR_XCAP_OPTICAL_IN) &&
 	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_OPTICAL_IN,
 					  ZXR_OPTICAL_IN_PCM))

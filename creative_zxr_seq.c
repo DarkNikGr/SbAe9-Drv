@@ -329,28 +329,40 @@ static int zxr_wake_codec_node(struct creative_chip *chip, u8 cad, u8 nid,
 			       ktime_t deadline, bool *stayed_asleep)
 {
 	unsigned int interval = cad == ZXR_DBPRO_CAD ? 10000 : 1000;
+	bool dbpro = cad == ZXR_DBPRO_CAD;
 	s64 timeout = 50000;
-	u32 state;
+	u32 state = 0;
 	int err, io_err;
 
 	err = zxr_read(chip, cad, nid, AC_VERB_GET_POWER_STATE, 0, &state);
-	if (err)
+	if (err && !dbpro)
 		return dev_err_probe(chip->dev, err,
 				     "ZxR: power read failed for cad=%u nid=%#04x\n",
 				     cad, nid);
-	if (zxr_power_is_d0(state))
+	if (!err && zxr_power_is_d0(state))
 		return 0;
 	if (deadline && ktime_compare(ktime_get(), deadline) >= 0)
 		goto timeout;
 
-	if (FIELD_GET(AC_PWRST_SETTING, state) != AC_PWRST_D0) {
-		dev_info(chip->dev,
-			 "ZxR: request D0 cad=%u nid=%#04x raw=0x%08x\n",
-			 cad, nid, state);
-		err = zxr_read(chip, cad, nid, AC_VERB_SET_POWER_STATE,
-			       AC_PWRST_D0, &state);
-		if (err)
-			return dev_err_probe(chip->dev, err,
+	if (err || FIELD_GET(AC_PWRST_SETTING, state) != AC_PWRST_D0) {
+		if (!err)
+			dev_info(chip->dev,
+				 "ZxR: request D0 cad=%u nid=%#04x raw=0x%08x\n",
+				 cad, nid, state);
+		else
+			dev_dbg(chip->dev,
+				"ZxR: DBpro power read failed at nid=%#04x (%d); trying D0 anyway\n",
+				nid, err);
+		io_err = zxr_read(chip, cad, nid, AC_VERB_SET_POWER_STATE,
+				  AC_PWRST_D0, &state);
+		/*
+		 * A DBpro that went to sleep can miss both the state read and
+		 * the acknowledgement of the wake write (the write may still
+		 * have landed). Poll below instead of giving up here. Every
+		 * other codec keeps the old fail-fast behaviour.
+		 */
+		if (io_err && !dbpro)
+			return dev_err_probe(chip->dev, io_err,
 					     "ZxR: D0 request failed for cad=%u nid=%#04x\n",
 					     cad, nid);
 	}
@@ -889,6 +901,78 @@ static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
 	return err ?: zxr_scp(chip, 0x37, 0x03, right);
 }
 
+/*
+ * DBpro RCA line-in level: codec 2 ADC 0x08's input amp. The main card's
+ * ADC 0x07 remains the microphone's and ADC 0x09 the optical input's, so
+ * this never touches either. The amp has the same 1 dB steps as ADC 0x07:
+ * 0x5a = 0 dB, 0x63 = +9 dB, 0x00 = -90 dB. Pin 0x11 keeps its fixed 0 dB
+ * input amp (Windows only ever writes step 0 there). This ADC has no
+ * separate +10/+20/+30 dB boost amp, so there is no "Mic Gain" equivalent.
+ */
+static int zxr_line_in_write(struct creative_chip *chip, const u8 volume[2],
+			     bool enabled)
+{
+	const u16 base = AC_AMP_SET_INPUT | (enabled ? 0 : AC_AMP_MUTE);
+	u32 resp;
+	int err;
+
+	err = creative_ae9_corb_send_verb_sync(chip,
+			creative_ae9_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_ADC,
+				AC_VERB_SET_AMP_GAIN_MUTE,
+				base | AC_AMP_SET_LEFT | volume[0]), &resp);
+	err = err ?: creative_ae9_corb_send_verb_sync(chip,
+			creative_ae9_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_ADC,
+				AC_VERB_SET_AMP_GAIN_MUTE,
+				base | AC_AMP_SET_RIGHT | volume[1]), &resp);
+	return err;
+}
+
+static int zxr_line_in_apply_locked(struct creative_chip *chip)
+{
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
+		return 0;
+	return zxr_line_in_write(chip, chip->zxr_line_in_volume,
+				 chip->zxr_line_in_enabled);
+}
+
+int creative_zxr_line_in_prepare(struct creative_chip *chip)
+{
+	int err;
+
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_line_in_apply_locked(chip);
+	chip->zxr_line_in_prepared = !err;
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static void zxr_line_in_restore_locked(struct creative_chip *chip)
+{
+	static const u8 zero_db[2] = {
+		ZXR_CAPTURE_ZERO_DB, ZXR_CAPTURE_ZERO_DB
+	};
+	int err = 0;
+
+	lockdep_assert_held(&chip->zxr_mutex);
+	if (chip->zxr_line_in_prepared &&
+	    (chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)) &&
+	    !creative_ae9_dead(chip))
+		err = zxr_line_in_write(chip, zero_db, false);
+	if (err)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: line-in amp restore failed (%d)\n",
+				     err);
+	chip->zxr_line_in_prepared = false;
+}
+
+void creative_zxr_line_in_restore(struct creative_chip *chip)
+{
+	mutex_lock(&chip->zxr_mutex);
+	zxr_line_in_restore_locked(chip);
+	mutex_unlock(&chip->zxr_mutex);
+}
+
 static int zxr_set_mic1_direct(struct creative_chip *chip)
 {
 	int err;
@@ -1068,9 +1152,10 @@ static int zxr_setup_speakers(struct creative_chip *chip)
 	int err;
 
 	err = zxr_select_rca(chip);
-	err = err ?: zxr_scp(chip, 0x96, 0x15, 0); /* no LFE redirection */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	/* The outfx restore sends the speaker block too (levels, delays, bass
+	 * redirect, full range), still inside the output mute. */
 	err = err ?: zxr_outfx_restore(chip, true);
 	err = err ?: zxr_enable_speaker_pins(chip);
 	return err ?: zxr_speaker_mute(chip, false);

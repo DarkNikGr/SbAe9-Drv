@@ -177,11 +177,68 @@ other pair. The per-channel checks used the AE-9 rear RCA input
 (`hw:AE9,3`), one ZxR output pair at a time.
 
 Bass redirection, crossover, per-speaker level/distance and full-range
-speaker controls are not implemented yet. The channel-to-jack map has
-now been checked: FL/FR on the front RCA pair, FC/LFE on Center/Sub, and
-RL/RR on the Rear jack. `speaker-test -D hw:ZxR,0 -c 6` remains the quick
-repeatable check. The measurements above are from the 48 kHz six-channel
-run; 44.1, 88.2 and 96 kHz still need the same per-channel run.
+speaker controls are implemented for the Speakers output. They use the
+same DSP module `0x96` requests (and value conventions) as upstream
+`patch_ca0132` for the ZxR (`QUIRK_ZXR`):
+
+| Control | Request | Value |
+| --- | --- | --- |
+| `Speaker Level Front L/R, Center, Sub, Rear L/R Volume` | `0x21`..`0x26` | dB as float, -12..+12 |
+| `Speaker Distance Front L/R, Center, Sub, Rear L/R` | `0x31`..`0x36` | seconds as float, 0..500 cm |
+| `Bass Redirect Switch` | `0x15` | 1.0 on, 0 off |
+| `Bass Redirect Crossover` | `0x16` | Hz as float, 10..1000 |
+| `Full-Range Front Speakers` | `0x1a` | 0.0 full range, 1.0 redirect |
+| `Full-Range Rear Speakers` | `0x1b`/`0x1c` | 0.0 full range, 1.0 redirect |
+
+`Speaker Level` is -12..+12 dB in 1 dB steps. `Speaker Distance` is
+0..500 cm in 1 cm steps and becomes `distance / 34.029` ms. Upstream's
+ZxR default (`zxr_default_delay_values`) is 220 us on Center, Sub and
+both Rear channels, so 0 cm is sent as that base delay for those four
+and as 0 us for the front pair.
+
+`Bass Redirect Crossover` defaults to 90 Hz (upstream's ZxR default).
+`Bass Redirect Switch` is forced off in 2.0 and 4.0, which have no LFE
+channel. It only moves bass from pairs whose `Full-Range ... Speakers`
+switch is off: upstream stores 0.0 for full range and 1.0 for redirect,
+and the center/LFE pair follows the rear pair. Both full-range switches
+default on, as upstream; turn them off to send that pair's bass to the
+sub. In 2.0 and 4.0 the full-range requests are not sent at all
+(upstream returns early there), so the switches only affect layouts with
+an LFE channel. As upstream notes, X-Bass (`FX Bass`) should be off while
+bass redirection is in use. The AE-9's separate sub-boost request (`0x1e`)
+is deliberately not sent: upstream never sends it on the ZxR and the ZxR
+DSP rejects it at boot.
+
+The controls keep their values on every output, but only the Speakers
+output sends them to the DSP, inside the `0x96/0x3a` mute, and unmutes
+last. Headphones and Direct Stereo get no speaker-tuning writes;
+switching back to Speakers sends the saved block. A `Speaker Config`
+change re-sends it too. The 5.1 route itself (12 KiB BDL, stream `0x14`
+at two channels, pins `0x0b`/`0x10`/`0x11`, DACs `0x02`/`0x03`/`0x04`)
+is untouched.
+
+The new controls have not been listening-tested. On the card, verify
+with low volumes first:
+
+- `Bass Redirect Switch` with the Sub jack on Center/Sub (`0x10`) and
+  `Full-Range Front/Rear Speakers` off: low-frequency content moves from
+  the front RCA pair and Rear jack to the sub; turning it off returns it.
+- `Bass Redirect Crossover` sweeps: the frequency where bass leaves the
+  main pair should follow the slider.
+- Each `Speaker Level` slider changes only that jack: front RCA L/R,
+  Center and Sub on Center/Sub, Rear L/R on the Rear jack.
+- Each `Speaker Distance` changes arrival time in the expected direction
+  (measure with a loopback or a microphone); the front pair starts at
+  0 us and the other four at the 220 us upstream base.
+- `Full-Range` on/off changes bass routing on the front or rear pair.
+- No pop, click, stuck mute or DMA stop on any change, including live
+  changes during a six-channel stream and after suspend/resume.
+
+The channel-to-jack map has now been checked: FL/FR on the front RCA
+pair, FC/LFE on Center/Sub, and RL/RR on the Rear jack.
+`speaker-test -D hw:ZxR,0 -c 6` remains the quick repeatable check. The
+measurements above are from the 48 kHz six-channel run; 44.1, 88.2 and
+96 kHz still need the same per-channel run.
 
 ### RCA Direct Stereo
 
@@ -232,6 +289,38 @@ is the reply to `GET_STREAM_FORMAT` from the converter bound to playback
 stereo 24-bit audio at 96 kHz, expect `0x0831` for both. The file requires
 debugfs and returns `ENODATA` when no analog stream is prepared.
 
+### Debugging pins, ADCs and verbs (read-only)
+
+The same directory has a read-only `state` file and a `cmd` file that only
+sends read verbs or reads a BAR register. Neither can write a codec or a
+register, so they are safe to use while audio plays:
+
+```sh
+D=/sys/kernel/debug/0000:06:00.0
+sudo cat $D/state
+echo 'params 2 0x08 0x0a'  | sudo tee $D/cmd   # ADC 0x08 supported rates
+sudo cat $D/cmd
+echo 'r 2 0x08 0xf05 0'    | sudo tee $D/cmd   # ADC power state
+echo 'r 2 0x0e 0xf09 0'    | sudo tee $D/cmd   # optical-in pin sense
+echo 'verb 20ef0900'       | sudo tee $D/cmd   # same read, raw verb
+echo 'r0 0x40'             | sudo tee $D/cmd   # BAR0 register read
+echo 'r2 0x8fc'            | sudo tee $D/cmd   # BAR2 register read
+```
+
+`cmd` accepts `verb <hex32>`, `r <cad> <nid> <verb> [payload]`,
+`params <cad> <nid> <param>`, and `r0 <off>` / `r2 <off>`. CAD is limited
+to 1 (the CA0132) and 2 (the DBpro), NID to `0x00`..`0xff`, and the verb to
+a GET/parameter: a write verb (`SET_*`, vendor write) is rejected with
+`EINVAL`. The response is kept for the next read of `cmd`.
+
+`state` prints the driver's codec masks and output/stream settings, the HDA
+stream descriptors (playback, mic, What U Hear, optical out, optical/line
+in when their descriptors exist), and for each codec pin/converter its
+power state, pin control, stream format, converter binding and pin sense.
+An absent or sleeping DBpro is reported once as `no response`, and the
+`DBpro:` line shows the wake/gone/hotplug counters. It needs debugfs and
+root; the `cmd` file is mode 0600, `state` 0400.
+
 ### DBpro optical playback
 
 The DBpro output is exposed as `hw:ZxR,4` when the daughterboard and its
@@ -269,14 +358,22 @@ In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Line In**
 | Line In | RCA L/R line-in on the DBpro | `hw:CARD=ZxR,DEV=6` | codec 2 ADC `0x08`, pin `0x11` |
 
 Both are 48 kHz, stereo, 24 valid bits in an `S32_LE` container. A stream
-prepare wakes the DBpro function group and the converter, selects the input
-pin, and unmutes the converter input amp at 0 dB. The RCA input is the pair
-on the DBpro, not the main card's microphone jack. The line-in needs input
-descriptor 3 (`BAR0+0xe0`), so the controller must report four input
-descriptors; with only three, `hw:ZxR,6` is not registered and the optical
-input still uses descriptor 1 (`BAR0+0xa0`). Optical input with no TOSLINK
-signal records silence and restarts when a signal arrives, as the AE-9
-optical input does.
+prepare confirms the DBpro, wakes its function group and the converter,
+selects the input pin, and unmutes the converter input amp at 0 dB. If the
+DBpro was asleep after probe/resume it is woken and re-identified; if it
+connected later, its `STATESTS` bit is adopted on the next prepare. The
+capture devices are registered even when no DBpro was present at probe, so
+a DBpro that appears later still works. If it is gone, prepare returns
+`-ENODEV` (and `state` reports `no response`) rather than hanging on the
+codec address. `Line In Capture Volume` (0..99 = -90..+9 dB in 1 dB steps)
+and `Line In Capture Switch` adjust and mute codec 2 ADC `0x08`'s input amp
+for the RCA input; they do not affect the optical input (ADC `0x09`) or the
+main card's microphone (ADC `0x07`). The RCA input is the pair on the DBpro, not the main card's
+microphone jack. The line-in needs input descriptor 3 (`BAR0+0xe0`), so the
+controller must report four input descriptors; with only three, `hw:ZxR,6`
+is not registered and the optical input still uses descriptor 1
+(`BAR0+0xa0`). Optical input with no TOSLINK signal records silence and
+restarts when a signal arrives, as the AE-9 optical input does.
 
 The optical input was verified on 2026-12-05 with a TOSLINK loopback from
 the DBpro optical output (`hw:ZxR,4`) to its optical input

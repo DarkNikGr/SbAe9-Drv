@@ -25,6 +25,52 @@ its own processing rates, including 16 kHz for the mic voice processor.
 The status section below lists the combinations checked on hardware; the
 rest still need end-to-end testing on the card.
 
+
+## Feature status (2026-12-05)
+
+Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pending · ❌ not supported by the card · ➖ not a ZxR feature.
+
+| Feature | Status | What is done | What remains |
+| --- | --- | --- | --- |
+| Stereo playback (ACM headphones, front RCA) | ✅ | 44.1–192 kHz, S16/S32, real-time | — |
+| Direct Stereo (PCM 0, `Output Select`) | ✅ | plays on the single sink; 44.1/48/96/192 kHz | — |
+| 5.1 analog (front, rear, C/Sub) | ✅ | 6 ch real-time, CTHDA BDL fix; RL/RR and C/LFE measured | — |
+| Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
+| Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
+| Speaker Distance (6 speakers) | 🟡 | controls + 220 µs base delay | verify delay by ear |
+| Bass Redirect + Crossover | 🟡 | 0x96/0x15, 0x96/0x16 | listen with a sub |
+| Full-Range Front/Rear | 🟡 | 0x96/0x1a..0x1c | verify polarity by ear |
+| SBX (Surround, Crystalizer, Bass, Dialog+, Smart Volume) | ✅ | audible on headphones | — |
+| EQ + 10 presets | ✅ | measured (125 Hz +12 dB) | — |
+| Scout Mode | ✅ | measured through What U Hear | — |
+| Headphone virtualization | ✅ | audible with SBX on | — |
+| ACM 600 Ohm Gain | ✅ | switch works at ≤ -36 dB | — |
+| Mic capture + InFX (NR, AEC, SVM, Voice Focus, Voice Morphing) | ✅ | SBC input effects audible | — |
+| Hardware Mic Monitor | ✅ | heard in the headphones | — |
+| What U Hear | ✅ | 48 kHz stereo | — |
+| Optical Out (PCM 4) | ✅ | loopback 1 kHz | receiver test optional |
+| Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
+| AC-3/DTS passthrough (PCM 5) | ✅ | bitstream verified over the optical loop; PCM 4 stays audio | receiver should show Dolby Digital/DTS |
+| DBpro RCA Line In (PCM 6) | ✅ | self-loop 1 kHz measured | — |
+| Line In capture volume/switch | 🟡 | controls live on ADC 0x08 | no level change yet (fix in progress) |
+| ZxR debugfs `cmd`/`state` | ✅ | verb/params/r0/r2 readback verified | — |
+| DBpro wake/retry/late hotplug | 🟡 | code + `-ENODEV` on absence | hotplug/resume test |
+| AE-9 RCA unmute verification | ✅ | `48/1d` verified/repaired (`dacw` test) | AE-9 side only |
+| Single output sink + AE-9 profile parity | ✅ | 7 profiles, 2 sinks/4 sources, analog-output port | — |
+| SbAe9-SBC ZxR support | ✅ | installed, 515 tests, Direct is a mode switch | — |
+| SbAe9-AudioMon ZxR support | ✅ | installed, Card selector, 131 tests | — |
+| Native DSD | ❌ | PCM1794A/PCM1798 are PCM-only; DBpro optical ≤ 96 kHz | none possible |
+| SB Command headphone profiles (32) | ➖ | not a ZxR Creative feature | optional custom DT990 probe (unproven) |
+| LED / lighting | ➖ | no ZxR lighting control | — |
+
+### Pending hardware checks
+
+- Speaker Distance, Bass Redirect/Crossover, Full-Range: listening tests (jacks: front RCA, Rear, C/Sub).
+- Line In capture volume/switch: the control does not change the level yet.
+- DBpro absent/late hotplug and resume.
+- AC-3/DTS: a receiver on the optical output should report Dolby Digital / DTS 5.1.
+
+
 ### Status and verified playback (2026-12-04/05)
 
 The paths below were checked on a Sound Blaster ZxR (`1102:0012`,
@@ -42,8 +88,17 @@ subsystem `1102:0033`):
   AE-9 rear RCA input (`hw:AE9,3`).
 - The EQ works: the 125 Hz band set to +12 dB measured +12 dB in the
   loopback.
+- `Speaker Level` front L/R is verified at -12/0/+12 dB: the measured
+  relative levels were -12.00/0.00/+12.00 dB. See
+  [5.1 speakers and Speaker Config](#51-speakers-and-speaker-config-verified).
 - The optical input works in a loopback from the DBpro optical output;
   see [DBpro optical and RCA input](#dbpro-optical-and-rca-input-feature-branch).
+- AC-3 and DTS passthrough on PCM 5 was verified through the same optical
+  loopback; PCM 4's IEC958 default stayed audio. See
+  [DBpro optical playback](#dbpro-optical-playback).
+- The AE-9 RCA output used for the analog loopback now verifies its
+  `48/1d` unmute instead of trusting an asynchronous switch; see
+  [AE-9 RCA output verification](#ae-9-rca-output-verification-head-unit-output).
 - The full test suite passed 43/43. It and the loopback setup are
   described under [Testing](#testing).
 - The PipeWire ACP profile is deterministic: the udev rule matches both
@@ -126,9 +181,32 @@ the RCA pin. Select Speakers again to retry the route. DSP effect writes
 are sent without an individual acknowledgment.
 
 Scout Mode and the SBX headphone-virtualization switch are implemented
-on feature branches but have not been listening-tested on the ZxR. Sound
-Blaster Command headphone profiles and the audible response of each
-effect at each host rate also remain unverified.
+on feature branches but have not been listening-tested on the ZxR. The
+audible response of each effect at each host rate also remains unverified.
+Sound Blaster Command headphone profiles are not a ZxR feature; see
+[DSD and headphone profiles](#dsd-and-headphone-profiles).
+
+### DSD and headphone profiles
+
+DSD is **not supported** on the ZxR and is closed as not applicable. The
+front L/R DACs are TI PCM1794A and the rear/center/sub DACs are PCM1798;
+both are PCM-only (TI lists DSD only for the PCM1792A/DSD1792A/DSD1794A
+family). The ZxR has no DSD decoder, DSD pin or DAC control path, and the
+DBpro optical link tops out at 96 kHz. The AE-9's DSD64 path is an ES9038
+plus CA0113 feature, not a CA0132-family feature. Do not add
+`DSD_U32_BE` to the ZxR PCMs.
+
+The 32 Sound Blaster Command headphone profiles are **not a ZxR feature**
+either. Creative's ZxR software is the Z-Series Control Panel: its
+Speakers/Headphones page has only output selection, speaker/headphone
+configuration, Normal/High gain and "set high gain by default", with no
+per-model headphone list. The ZxR equalizer is one global 10-band EQ, and
+Sound Blaster Command exposes no `Headphone Profile` control for the ZxR.
+The DSP may share the AE-9's Y-memory EQ primitive (the `ctspeq.bin`
+clue), so a custom DT990/DT880 profile probe is technically plausible,
+but the AE-9 upload protocol (`0x80/0x3c`, `0x80/0x3a/0x3b`, `0x96/0x1f`)
+is unproven on the ZxR and needs a live probe before any control or
+claim. A host-side FIR fallback is a userspace option, not a card feature.
 
 ### 5.1 speakers and Speaker Config (verified)
 
@@ -190,18 +268,34 @@ same DSP module `0x96` requests as upstream `patch_ca0132` for the ZxR
 | `Full-Range Front Speakers` | `0x1a` | 0.0 full range, 1.0 redirect |
 | `Full-Range Rear Speakers` | `0x1b`/`0x1c` | 0.0 full range, 1.0 redirect |
 
-`Speaker Level` is -12..+12 dB in 1 dB steps and is sent as the **dB
-number in an IEEE-754 float**, the CA0132 convention
-(`float_vol_db_lookup`: -90..+9 dB are sent as float dB). Do not convert
-it to a linear amplitude: a linear `10^(dB/20)` mapping made +12 dB only
-about +3 dB on the card. The first test's "-12 dB equals +12 dB" was an
-amixer artifact: `amixer sset ... -12` without `--` fails (getopt reads
-`-12` as an option), leaving the previous +12 value set. Its `0 dB` and
-`+12 dB` points were already 12.07 dB apart. `Speaker Distance` is
-0..500 cm in 1 cm steps and becomes `distance / 34.029` ms. Upstream's
-ZxR default (`zxr_default_delay_values`) is 220 us on Center, Sub and
-both Rear channels, so 0 cm is sent as that base delay for those four
-and as 0 us for the front pair.
+`Speaker Level` is -12..+12 dB in 1 dB steps and **verified on the card**
+at `5c8acb8`. The ZxR DSP wants the **dB number as an IEEE-754 float**,
+the CA0132 convention (`float_vol_db_lookup`), not a linear gain:
+`0x21`..`0x26` receive -12.0..+12.0 directly. A linear `10^(dB/20)`
+mapping is wrong; it made +12 dB only about +3 dB and -12 dB about 0 dB.
+Keep the ALSA control's dB TLV and send the dB number.
+
+Measured through the ZxR front RCA loop into the DBpro line-in, Speakers
+5.1, Master -18 dB, 1 kHz front-only six-channel file:
+
+| Setting | FL level | Relative |
+| --- | ---: | ---: |
+| -12 dB | -51.76 dBFS | -12.00 dB |
+| 0 dB | -39.76 dBFS | 0.00 dB |
+| +12 dB | -27.76 dBFS | +12.00 dB |
+
+Use `--` before a negative value: `amixer -c ZxR sset 'Speaker Level
+Front L' -- -12dB`. Without it, `amixer` reads `-12dB` as an option and
+leaves the previous value set. The DSP command queue can fill if a level
+is swept too fast; the write then fails and the mixer can keep the
+requested value. Stop the sweep and reload the driver to clear the queue
+before retrying.
+
+`Speaker Distance` is 0..500 cm in 1 cm steps, sent as
+`distance / 34.029` ms plus the upstream base delay. Upstream's ZxR
+default (`zxr_default_delay_values`) is 220 us on Center, Sub and both
+Rear channels, so 0 cm is sent as that base delay for those four and as
+0 us for the front pair.
 
 `Bass Redirect Crossover` defaults to 90 Hz (upstream's ZxR default).
 `Bass Redirect Switch` is forced off in 2.0 and 4.0, which have no LFE
@@ -224,8 +318,8 @@ change re-sends it too. The 5.1 route itself (12 KiB BDL, stream `0x14`
 at two channels, pins `0x0b`/`0x10`/`0x11`, DACs `0x02`/`0x03`/`0x04`)
 is untouched.
 
-The new controls have not been listening-tested. On the card, verify
-with low volumes first:
+The distance, Bass Redirect, crossover and Full-Range controls have not
+been listening-tested. On the card, verify with low volumes first:
 
 - `Bass Redirect Switch` with the Sub jack on Center/Sub (`0x10`) and
   `Full-Range Front/Rear Speakers` off: low-frequency content moves from
@@ -233,7 +327,9 @@ with low volumes first:
 - `Bass Redirect Crossover` sweeps: the frequency where bass leaves the
   main pair should follow the slider.
 - Each `Speaker Level` slider changes only that jack: front RCA L/R,
-  Center and Sub on Center/Sub, Rear L/R on the Rear jack.
+  Center and Sub on Center/Sub, Rear L/R on the Rear jack. Front L/R is
+  verified at -12/0/+12 dB; Center, Sub and Rear still need the same
+  per-jack check.
 - Each `Speaker Distance` changes arrival time in the expected direction
   (measure with a loopback or a microphone); the front pair starts at
   0 us and the other four at the 220 us upstream base.
@@ -314,8 +410,10 @@ echo 'r0 0x40'             | sudo tee $D/cmd   # BAR0 register read
 echo 'r2 0x8fc'            | sudo tee $D/cmd   # BAR2 register read
 ```
 
-`cmd` accepts `verb <hex32>`, `r <cad> <nid> <verb> [payload]`,
-`params <cad> <nid> <param>`, and `r0 <off>` / `r2 <off>`. CAD is limited
+`cmd` accepts `verb <hex32>` (one raw HDA verb with CAD and NID included;
+`20ef0900` is CAD 2, NID `0x0e`, verb `0xf09`, payload 0),
+`r <cad> <nid> <verb> [payload]`, `params <cad> <nid> <param>`, and
+`r0 <off>` / `r2 <off>` for a BAR0/BAR2 register read. CAD is limited
 to 1 (the CA0132) and 2 (the DBpro), NID to `0x00`..`0xff`, and the verb to
 a GET/parameter: a write verb (`SET_*`, vendor write) is rejected with
 `EINVAL`. The response is kept for the next read of `cmd`.
@@ -325,8 +423,15 @@ stream descriptors (playback, mic, What U Hear, optical out, optical/line
 in when their descriptors exist), and for each codec pin/converter its
 power state, pin control, stream format, converter binding and pin sense.
 An absent or sleeping DBpro is reported once as `no response`, and the
-`DBpro:` line shows the wake/gone/hotplug counters. It needs debugfs and
-root; the `cmd` file is mode 0600, `state` 0400.
+`DBpro:` line shows the wake/gone/hotplug counters. The first lines give
+the quick summary, for example:
+
+```text
+state: codec mask 0x6, output speakers, pb fmt 0x0831 nid 0x02, ...
+DBpro: wakes 1, gone/failed 0, hotplug 0, optical-in ok, line-in ok
+```
+
+It needs debugfs and root; the `cmd` file is mode 0600, `state` 0400.
 
 ### DBpro optical playback
 
@@ -339,6 +444,15 @@ The profile with microphone only is also available if PCM 2 is absent.
 
 The receiver sets the listening level. The optical PCM sends stereo
 audio directly and supports Dolby Digital (AC-3) and DTS passthrough.
+The passthrough path was verified on the card with the DBpro optical
+loopback: PCM 4 played a 1 kHz PCM tone; PCM 5 carried the AC-3 and DTS
+files and the optical input (PCM 3) captured a non-silent, full-scale
+IEC 61937 stream with silent gaps. PCM 4's `IEC958 Playback Default`
+stayed audio (`AES0=0x04`, non-audio bit clear) before and after both
+runs, and PCM 4 played a normal tone again afterwards. The loopback
+proves the bitstream reaches the optical output; the receiver's
+Dolby/DTS indicator still needs a separate check.
+
 To send a compatible track to an optical receiver:
 
 ```sh
@@ -351,6 +465,16 @@ be opened one at a time. The driver selects non-audio for PCM 5 without
 changing the IEC958 default for PCM 4. Use the script and kernel module
 from the same revision. An application using PCM 4 directly with the
 IEC958 control must still set the stream type before preparing the stream.
+
+Sound Blaster Command's Encoder page is card-aware since the ZxR SBC
+patch: it captures What U Hear (PCM 2, stereo) and sends AC-3/DTS **2.0**
+to PCM 5, leaving PCM 4's IEC958 state alone. It is not a 5.1 encoder:
+the ZxR What U Hear is stereo, so 5.1 is supported only as a pre-encoded
+AC-3/DTS file passed through on PCM 5. True Dolby Digital Live/DTS
+Connect inside the ZxR DSP is not implemented and is not feasible from
+the public CA0132 information. The SBC Digital tab's Passthrough
+indicator reads PCM 4 and can stay Off during a real PCM 5 stream; use
+the Encoder page or the passthrough script as the status.
 
 ### DBpro optical and RCA input (feature branch)
 
@@ -372,7 +496,9 @@ connected later, its `STATESTS` bit is adopted on the next prepare. The
 capture devices are registered even when no DBpro was present at probe, so
 a DBpro that appears later still works. If it is gone, prepare returns
 `-ENODEV` (and `state` reports `no response`) rather than hanging on the
-codec address. `Line In Capture Volume` (0..99 = -90..+9 dB in 1 dB steps)
+codec address. The wake and retry run on every capture prepare, so a late
+DBpro needs no driver reload; the `DBpro:` wake/gone/hotplug counters in
+`state` record what happened. `Line In Capture Volume` (0..99 = -90..+9 dB in 1 dB steps)
 and `Line In Capture Switch` adjust and mute codec 2 ADC `0x08`'s input amp
 for the RCA input; they do not affect the optical input (ADC `0x09`) or the
 main card's microphone (ADC `0x07`). The RCA input is the pair on the DBpro, not the main card's
@@ -575,6 +701,36 @@ record the AE-9 input, and compare the channels and levels. This is how
 the about -90 dB left/right crosstalk, the 125 Hz +12 dB EQ result and
 the 5.1 channel measurements were taken. Start with the ZxR and AE-9
 levels low.
+
+### AE-9 RCA output verification (Head Unit Output)
+
+The AE-9's bracket RCA output (the `Head Unit Output` Speakers path) is
+one analog loopback source, for example into the ZxR DBpro RCA input. It
+is gated by ES9038 DAC register `48/1d` bit 7: `0x40` unmuted, `0x80`
+muted about 41 dB. `Head Unit Output` is asynchronous (a put queues the
+switch and the heartbeat applies it), so before `4a87933` the control
+could report `Speakers` while `48/1d` still held `0x80` and the RCA was
+silent.
+
+The driver now reads `48/1d` back after every switch, re-sends the value
+once when the read is stale or NACKed, and reports only the confirmed
+state. A same-value put of `Speakers` asks the heartbeat to verify and
+repair instead of being a no-op. Probe and resume check the register,
+and an unconfirmed RCA route gets a once-a-second retry with one `dev_err`
+instead of log spam. `/sys/kernel/debug/creative_ae9/state` shows
+`output: speakers, DAC 48/1d 0x40, ...`, or flags
+`RCA unmute NOT confirmed` while it is still `0x80`.
+
+Hardware check on the card: select `Speakers`, then read
+`dacr 48 1d` from `/sys/kernel/debug/creative_ae9/cmd`; it returns
+`0x40`. In the deterministic repair test, write `0x80` with
+`dacw 48 1d 80`, select `Speakers` again (same value), read `0x40`, and
+the log shows
+`head unit: DAC 48/1d was 0x80, wanted 0x40; re-applied (RCA unmuted)`.
+`Headphones` still reads `0x80` and switches the head-unit jack, so the
+regression case is unchanged. If the ZxR loopback capture is noise only,
+read `48/1d` first; `0x80` means the AE-9 RCA is muted, not that the ZxR
+input is broken.
 
 `/home/darknik/work/zxr-loopback.py` automates a ZxR output into an AE-9
 capture and reports Goertzel magnitudes. Its default capture is the AE-9

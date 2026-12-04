@@ -5,6 +5,20 @@ tested on two cards (IDT bridge `10e3:8111`; ASMedia bridge `1b21:1080` since 0.
 Since 0.13.0 also the Sound Blaster AE-7, experimental and opt-in (tested on
 three cards: two with an ASMedia bridge, one with a Tsi381).
 
+## AE-9 (unreleased)
+
+- **The RCA output's unmute is verified, not assumed.** `Head Unit Output`
+  is asynchronous: a put queues the switch and the heartbeat applies it.
+  Selecting Speakers could therefore report Speakers while DAC `48/1d`
+  still held `0x80` and the card's RCA output stayed muted. The driver now
+  reads `48/1d` back after every switch, re-sends `0x40`/`0x80` once when
+  the read is stale or NACKed, keeps the control on the confirmed state,
+  and lets a same-value put repair it. Probe and resume check the register;
+  an unconfirmed RCA route retries once a second. On the card, `dacr 48 1d`
+  reads `0x40` after Speakers, and a forced `0x80` is repaired to `0x40` by
+  re-selecting Speakers, with `head unit: DAC 48/1d was 0x80, wanted 0x40;
+  re-applied (RCA unmuted)` in the log.
+
 ## Sound Blaster ZxR (experimental, unreleased)
 First hardware validation of the ZxR path, on 2026-12-04/05. Not a
 release: the ZxR code is not on `main`.
@@ -38,6 +52,46 @@ release: the ZxR code is not on `main`.
   (`hw:ZxR,4`) into its optical input (`hw:ZxR,3`): a 1 kHz tone measured
   magnitude 140M with peak 0.195 on both channels. ALSA registers **ZxR
   Optical In** as device 3 and **ZxR Line In** as device 6.
+- **Speaker tuning controls.** Six per-speaker levels (`0x21`..`0x26`),
+  distances (`0x31`..`0x36`), Bass Redirect and its crossover
+  (`0x15`/`0x16`) and Full-Range front/rear (`0x1a`..`0x1c`) are exposed
+  on Speakers, inside the `0x96/0x3a` mute. **Speaker Level is fixed and
+  verified at `5c8acb8`:** the DSP wants the dB number as an IEEE-754
+  float (the CA0132 `float_vol_db_lookup` convention), not a linear
+  gain. Measured through the ZxR front RCA loop into the DBpro line-in
+  (Speakers 5.1, Master -18 dB, 1 kHz front-only six-channel file),
+  settings of -12/0/+12 dB gave -51.76/-39.76/-27.76 dBFS, i.e.
+  -12.00/0.00/+12.00 dB relative. Use `--` before a negative value, e.g.
+  `amixer -c ZxR sset 'Speaker Level Front L' -- -12dB`; without it
+  `amixer` reads the value as an option and leaves the old one set. A
+  too-fast level sweep can fill the DSP command queue; a reload clears
+  it. Distances start from upstream's 220 us center/sub/rear base; Bass
+  Redirect is forced off in 2.0 and 4.0. Distance, Bass Redirect and
+  Full-Range remain unverified on the card.
+- **Read-only ZxR debugfs.** `cmd` accepts `verb <hex>`,
+  `params <cad> <nid> <param>`, `r <cad> <nid> <verb> [payload]` and
+  `r0`/`r2 <hex>` BAR reads; writes are rejected. `state` prints the
+  codec masks, output/stream settings, every pin/converter's power,
+  format and sense, and the `DBpro:` wake/gone/hotplug counters.
+- **DBpro robustness.** Capture prepare wakes and re-identifies a
+  sleeping DBpro, adopts a late `STATESTS` hotplug without a driver
+  reload, and returns `-ENODEV` instead of hanging when the
+  daughterboard is gone; `state` reports it as `no response`.
+- **Optical AC-3/DTS passthrough verified.** PCM 5 carried AC-3 and DTS
+  through the DBpro optical loopback; the capture was a full-scale
+  IEC 61937 stream and PCM 4's `IEC958 Playback Default` stayed audio
+  (`AES0=0x04`). PCM 4 still played a PCM tone afterwards. Sound Blaster
+  Command's Encoder page now supports the ZxR as AC-3/DTS **2.0** from
+  the stereo What U Hear; 5.1 remains a pre-encoded passthrough file
+  because the ZxR has no 6-channel What U Hear.
+- **DSD is closed as not supported.** The PCM1794A/PCM1798 DACs are
+  PCM-only and the DBpro optical link stops at 96 kHz; there is no DSD
+  decoder, pin or control path. Do not add `DSD_U32_BE`.
+- **Headphone profiles are not a ZxR feature.** Creative's ZxR software
+  is the Z-Series Control Panel with no per-model headphone list, and
+  Sound Blaster Command exposes no `Headphone Profile` for it. A custom
+  DT990/DT880 profile probe may be possible through the AE-9's Y-memory
+  upload primitive, but that protocol is unproven on the ZxR.
 - **The PipeWire ACP profile is deterministic:** the udev rule matches
   both `ACTION=="add"` and `ACTION=="change"`, sets
   `ID_MODEL_FROM_DATABASE` to "Sound Blaster ZxR", and exposes the Analog

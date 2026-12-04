@@ -84,7 +84,7 @@ static int zxr_set_output_pin(struct creative_chip *chip, u8 nid, u16 mode)
 static int zxr_mute_pins(struct creative_chip *chip)
 {
 	static const u8 pins[] = { ZXR_ACM_HP_PIN, ZXR_REAR_HP_PIN,
-				   ZXR_FRONT_PIN, 0x11 };
+				   ZXR_FRONT_PIN, ZXR_REAR_SURR_PIN };
 	unsigned int i;
 	int err;
 
@@ -959,6 +959,25 @@ static int zxr_enable_rca_pins(struct creative_chip *chip)
 	return err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, AC_PINCTL_OUT_EN);
 }
 
+/* Center/LFE and rear surround are only opened for layouts that use them;
+ * 2.0 keeps the previous front-RCA-only pin state. */
+static int zxr_enable_speaker_pins(struct creative_chip *chip)
+{
+	u8 cfg = chip->zxr_speaker_cfg;
+	int err;
+
+	err = zxr_enable_rca_pins(chip);
+	if (cfg == ZXR_SPK_2_0)
+		err = err ?: zxr_set_output_pin(chip, ZXR_CENTER_LFE_PIN, 0);
+	else
+		err = err ?: zxr_set_output_pin(chip, ZXR_CENTER_LFE_PIN,
+						AC_PINCTL_OUT_EN);
+	if (cfg < ZXR_SPK_4_0)
+		return err ?: zxr_set_output_pin(chip, ZXR_REAR_SURR_PIN, 0);
+	return err ?: zxr_set_output_pin(chip, ZXR_REAR_SURR_PIN,
+					 AC_PINCTL_OUT_EN);
+}
+
 static int zxr_setup_speakers(struct creative_chip *chip)
 {
 	int err;
@@ -968,7 +987,7 @@ static int zxr_setup_speakers(struct creative_chip *chip)
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	err = err ?: zxr_outfx_restore(chip, true);
-	err = err ?: zxr_enable_rca_pins(chip);
+	err = err ?: zxr_enable_speaker_pins(chip);
 	return err ?: zxr_speaker_mute(chip, false);
 }
 

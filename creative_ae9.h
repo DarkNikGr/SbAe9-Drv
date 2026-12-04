@@ -78,6 +78,16 @@ enum zxr_output {
 	ZXR_DIRECT,
 };
 
+/* DSP 0x80/0x04 speaker layout; 2.0 keeps the old stereo 1.0/8.0 toggle. */
+enum zxr_speaker_cfg {
+	ZXR_SPK_2_0,
+	ZXR_SPK_2_1,
+	ZXR_SPK_4_0,
+	ZXR_SPK_4_1,
+	ZXR_SPK_5_1,
+	ZXR_SPK_COUNT,
+};
+
 enum zxr_dsp_playback_ref {
 	ZXR_DSP_REF_ABSENT,
 	ZXR_DSP_REF_OWNED,
@@ -670,6 +680,7 @@ struct creative_chip {
 	u8			zxr_dsp_ref_floor; /* count without our reference */
 	u8			zxr_dsp_ref_bindings; /* active 0x05 and 0x0b */
 	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
+	u8			zxr_speaker_cfg; /* enum zxr_speaker_cfg, under zxr_mutex */
 	bool			zxr_hp_high_gain; /* under zxr_mutex */
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;

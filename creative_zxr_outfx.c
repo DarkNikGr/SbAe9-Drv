@@ -5,7 +5,7 @@
 
 enum zxr_outfx_type {
 	ZXR_FX_SWITCH, ZXR_FX_PERCENT, ZXR_FX_MODE, ZXR_FX_XOVER,
-	ZXR_FX_DB, ZXR_FX_PRESET,
+	ZXR_FX_DB, ZXR_FX_PRESET, ZXR_FX_SPKCFG,
 };
 
 struct zxr_outfx_param {
@@ -24,6 +24,7 @@ struct zxr_outfx_param {
 /* Software controls above the last headphone effect request (0x19). */
 #define ZXR_SBX_MASTER 0x1a
 #define ZXR_EQ_PRESET (ZXR_SBX_MASTER + 1)
+#define ZXR_SPEAKER_CFG (ZXR_EQ_PRESET + 1)
 
 struct zxr_outfx_state {
 	s16 value[ZXR_SBX_MASTER + 1];
@@ -63,9 +64,15 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	[0x19] = { "FX Bass Volume", ZXR_FX_PERCENT, 0x18, 10 },
 	[ZXR_SBX_MASTER] = { "SBX Switch", ZXR_FX_SWITCH },
 	[ZXR_EQ_PRESET] = { "EQ Preset", ZXR_FX_PRESET },
+	[ZXR_SPEAKER_CFG] = { "Speaker Config", ZXR_FX_SPKCFG },
 };
 
 static const char * const zxr_sv_modes[] = { "Normal", "Loud", "Night" };
+/* DSP 0x80/0x04 values for the ZxR layout; ca0132's speaker_channel_cfgs. */
+static const char * const zxr_spk_names[] = { "2.0", "2.1", "4.0", "4.1", "5.1" };
+static const u32 zxr_spk_cfgs[] = { 1, 2, 5, 6, 8 };
+static_assert(ARRAY_SIZE(zxr_spk_names) == ZXR_SPK_COUNT);
+static_assert(ARRAY_SIZE(zxr_spk_cfgs) == ZXR_SPK_COUNT);
 static const DECLARE_TLV_DB_SCALE(zxr_eq_tlv, -1200, 10, 0);
 
 /* The Z-series curves used by Linux ca0132, in tenths of a dB. */
@@ -96,6 +103,7 @@ static const struct {
 	[ZXR_FX_XOVER]   = { 1, 100 },
 	[ZXR_FX_DB]      = { -120, 120 },
 	[ZXR_FX_PRESET]  = { 0, ARRAY_SIZE(zxr_eq_curves) },
+	[ZXR_FX_SPKCFG]  = { 0, ZXR_SPK_COUNT - 1 },
 };
 
 static int zxr_outfx_init(struct creative_chip *chip)
@@ -108,6 +116,7 @@ static int zxr_outfx_init(struct creative_chip *chip)
 		return -ENOMEM;
 	for (i = 0; i < ARRAY_SIZE(fx->settings.value); i++)
 		fx->settings.value[i] = zxr_outfx_params[i].initial;
+	chip->zxr_speaker_cfg = ZXR_SPK_2_0;
 	chip->zxr_outfx = fx;
 	return 0;
 }
@@ -128,10 +137,19 @@ static bool zxr_outfx_on(const struct zxr_outfx_state *fx, unsigned int id)
 	return fx->value[id] && (id == ZXR_EQ_SWITCH || fx->value[ZXR_SBX_MASTER]);
 }
 
-/* Windows keeps the EQ independent of the stereo speaker layout. */
+/* Upstream ca0132_alt_select_out(): 2.0 with SBX off keeps the Windows
+ * 8.0 "no DSP processing" value; every other layout sends its speaker
+ * config value even with SBX off.
+ */
 static int zxr_speaker_config(struct creative_chip *chip, bool sbx)
 {
-	return zxr_scp(chip, 0x80, 0x04, fx_f32(sbx ? 1 : 8, 1));
+	u8 cfg = chip->zxr_speaker_cfg;
+
+	if (cfg >= ZXR_SPK_COUNT)
+		cfg = ZXR_SPK_2_0;
+	if (cfg == ZXR_SPK_2_0 && !sbx)
+		return zxr_scp(chip, 0x80, 0x04, fx_f32(8, 1));
+	return zxr_scp(chip, 0x80, 0x04, fx_f32(zxr_spk_cfgs[cfg], 1));
 }
 
 /* Try every switch even if one of the writes fails. */
@@ -228,6 +246,18 @@ static int zxr_outfx_restore(struct creative_chip *chip, bool speakers)
 	return 0;
 }
 
+/* Live Speaker Config change while the speakers output is selected. */
+static int zxr_spk_cfg_apply(struct creative_chip *chip)
+{
+	struct zxr_outfx_state *fx = &chip->zxr_outfx->settings;
+	int err;
+
+	err = zxr_speaker_mute(chip, true);
+	err = err ?: zxr_enable_speaker_pins(chip);
+	err = err ?: zxr_speaker_config(chip, fx->value[ZXR_SBX_MASTER]);
+	return err ?: zxr_speaker_mute(chip, false);
+}
+
 static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	enum zxr_outfx_type type = zxr_outfx_params[kc->private_value].type;
@@ -236,6 +266,8 @@ static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_sv_modes), zxr_sv_modes);
 	if (type == ZXR_FX_PRESET)
 		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_eq_names), zxr_eq_names);
+	if (type == ZXR_FX_SPKCFG)
+		return snd_ctl_enum_info(ui, 1, ZXR_SPK_COUNT, zxr_spk_names);
 	if (type == ZXR_FX_SWITCH)
 		return snd_ctl_boolean_mono_info(kc, ui);
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
@@ -255,6 +287,8 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	mutex_lock(&chip->zxr_mutex);
 	if (id == ZXR_EQ_PRESET)
 		val->value.enumerated.item[0] = zxr_eq_preset(fx);
+	else if (id == ZXR_SPEAKER_CFG)
+		val->value.enumerated.item[0] = chip->zxr_speaker_cfg;
 	else if (zxr_outfx_params[id].type == ZXR_FX_MODE)
 		val->value.enumerated.item[0] = fx->value[id];
 	else
@@ -270,9 +304,11 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	struct zxr_outfx_state *fx = &out->settings, old;
 	unsigned int i, id = kc->private_value;
 	enum zxr_outfx_type type = zxr_outfx_params[id].type;
-	long value = type == ZXR_FX_MODE || type == ZXR_FX_PRESET ?
+	long value = type == ZXR_FX_MODE || type == ZXR_FX_PRESET ||
+		     type == ZXR_FX_SPKCFG ?
 		     (long)val->value.enumerated.item[0] : val->value.integer.value[0];
 	bool layout_change, speakers;
+	u8 old_cfg;
 	int err;
 
 	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
@@ -287,6 +323,43 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto out;
 	}
 	old = *fx;
+	if (id == ZXR_SPEAKER_CFG) {
+		if (value == chip->zxr_speaker_cfg && !old.dirty)
+			goto out;
+		old_cfg = chip->zxr_speaker_cfg;
+		chip->zxr_speaker_cfg = value;
+		/* Headphones and Direct hold the value for the next Speakers
+		 * selection; only a live speakers route needs new pin/DSP work.
+		 */
+		if (chip->zxr_output != ZXR_SPEAKERS)
+			goto notify;
+		err = zxr_spk_cfg_apply(chip);
+		if (!err) {
+			err = 1;
+			goto notify;
+		}
+		chip->zxr_speaker_cfg = old_cfg;
+		{
+			int recovery = zxr_speaker_mute(chip, true);
+
+			recovery = recovery ?: zxr_enable_speaker_pins(chip);
+			recovery = recovery ?: zxr_speaker_config(chip,
+					old.value[ZXR_SBX_MASTER]);
+			recovery = recovery ?: zxr_speaker_mute(chip, false);
+			if (recovery) {
+				int stop_err, pin_err;
+
+				fx->dirty = true;
+				zxr_output_valid(chip, false);
+				stop_err = creative_zxr_stop_playback(chip, false);
+				pin_err = zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+				dev_warn_ratelimited(chip->dev,
+						     "ZxR: speaker config recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
+						     recovery, stop_err, pin_err);
+			}
+		}
+		goto out;
+	}
 	if (id == ZXR_EQ_PRESET) {
 		/* Restoring "Custom" must leave the saved band values intact. */
 		if (value < ARRAY_SIZE(zxr_eq_curves))

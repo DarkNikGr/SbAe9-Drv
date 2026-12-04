@@ -4,6 +4,7 @@
 #include <linux/bitfield.h>
 #include <linux/interrupt.h>
 #include <linux/sizes.h>
+#include <sound/pcm_params.h>
 
 #define ZXR_CAPTURE_NID		0x07
 #define ZXR_DIRECT_PCM		1
@@ -11,8 +12,31 @@
 #define ZXR_PASSTHROUGH_PCM	5
 #define ZXR_OPTICAL_PIN		0x0c
 
-/* CTHDA descriptors must not span a 4 KiB boundary. */
+/* CTHDA descriptors must not span a 4 KiB boundary. A 6-channel frame is
+ * 12 or 24 bytes, so a 4 KiB period is not frame-aligned: 12 KiB is the
+ * smallest larger period that is both 4 KiB-aligned and a whole number of
+ * 6-channel frames (1024 S16 frames, 512 S32 frames).
+ */
 #define ZXR_PERIOD_BYTES	SZ_4K
+#define ZXR_PERIOD_BYTES_6CH	(SZ_4K * 3)
+#define ZXR_RATE_MAX_6CH	96000
+
+/* Windows' 5.1 order: FL FR FC LFE RL RR. Pin 0x10 carries C/LFE and
+ * pin 0x11 rear, the reverse of ALSA's default pin order.
+ */
+static const struct snd_pcm_chmap_elem zxr_chmaps[] = {
+	{ .channels = 2, .map = { SNDRV_CHMAP_FL, SNDRV_CHMAP_FR } },
+	{ .channels = 6, .map = { SNDRV_CHMAP_FL, SNDRV_CHMAP_FR,
+				  SNDRV_CHMAP_FC, SNDRV_CHMAP_LFE,
+				  SNDRV_CHMAP_RL, SNDRV_CHMAP_RR } },
+	{ }
+};
+
+static const unsigned int zxr_ch_list[] = { 2, 6 };
+static const struct snd_pcm_hw_constraint_list zxr_ch_constraint = {
+	.count = ARRAY_SIZE(zxr_ch_list),
+	.list = zxr_ch_list,
+};
 
 static const struct snd_pcm_hardware zxr_pcm_hardware = {
 	.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID |
@@ -95,6 +119,36 @@ static void zxr_pcm_format(struct creative_chip *chip, enum zxr_pcm_path path,
 	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
 }
 
+/* 5.1 is limited to 96 kHz; stereo keeps the 192 kHz rate. */
+static int zxr_rule_rate_by_ch(struct snd_pcm_hw_params *params,
+			       struct snd_pcm_hw_rule *rule)
+{
+	struct snd_interval *ch = hw_param_interval(params,
+						    SNDRV_PCM_HW_PARAM_CHANNELS);
+	struct snd_interval *rate = hw_param_interval(params,
+						      SNDRV_PCM_HW_PARAM_RATE);
+	struct snd_interval merge = { .min = 44100, .max = ZXR_RATE_MAX_6CH,
+				      .integer = 1 };
+
+	if (ch->min <= 2)
+		return 0;
+	return snd_interval_refine(rate, &merge);
+}
+
+static int zxr_rule_ch_by_rate(struct snd_pcm_hw_params *params,
+			       struct snd_pcm_hw_rule *rule)
+{
+	struct snd_interval *ch = hw_param_interval(params,
+						    SNDRV_PCM_HW_PARAM_CHANNELS);
+	struct snd_interval *rate = hw_param_interval(params,
+						      SNDRV_PCM_HW_PARAM_RATE);
+	struct snd_interval stereo = { .min = 2, .max = 2, .integer = 1 };
+
+	if (rate->min <= ZXR_RATE_MAX_6CH)
+		return 0;
+	return snd_interval_refine(ch, &stereo);
+}
+
 static int zxr_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
@@ -119,6 +173,33 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 	case ZXR_PCM_PLAYBACK: /* DACs 0x02 and 0x06 both report 0x000a05e0 */
 		hw->rates |= SNDRV_PCM_RATE_192000;
 		hw->rate_max = 192000;
+		if (substream->pcm->device == 0) {
+			/* Processed PCM 0: stereo or 5.1 through the DSP. */
+			hw->channels_max = 6;
+			hw->period_bytes_max = ZXR_PERIOD_BYTES_6CH;
+			err = snd_pcm_hw_constraint_list(runtime, 0,
+					SNDRV_PCM_HW_PARAM_CHANNELS,
+					&zxr_ch_constraint);
+			if (err < 0)
+				return err;
+			err = snd_pcm_hw_rule_add(runtime, 0,
+					SNDRV_PCM_HW_PARAM_RATE,
+					zxr_rule_rate_by_ch, NULL,
+					SNDRV_PCM_HW_PARAM_CHANNELS, -1);
+			if (err < 0)
+				return err;
+			err = snd_pcm_hw_rule_add(runtime, 0,
+					SNDRV_PCM_HW_PARAM_CHANNELS,
+					zxr_rule_ch_by_rate, NULL,
+					SNDRV_PCM_HW_PARAM_RATE, -1);
+			if (err < 0)
+				return err;
+			err = snd_pcm_hw_constraint_step(runtime, 0,
+					SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
+					ZXR_PERIOD_BYTES);
+			if (err < 0)
+				return err;
+		}
 		break;
 	case ZXR_PCM_MIC: /* ADC 0x07: PCM capability 0x000a01e4 */
 		hw->rates |= SNDRV_PCM_RATE_16000;
@@ -492,6 +573,9 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int max_periods = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
 				   CREATIVE_PCM_BDL_MAX : CREATIVE_CAP_BDL_MAX;
 	unsigned int bytes = snd_pcm_lib_buffer_bytes(substream);
+	unsigned int period = snd_pcm_lib_period_bytes(substream);
+	unsigned int frame = snd_pcm_format_physical_width(runtime->format) / 8 *
+			     runtime->channels;
 	u16 format = creative_ae9_stream_format(runtime->channels,
 			runtime->format == SNDRV_PCM_FORMAT_S16_LE ? 16 : 24,
 			runtime->rate);
@@ -527,9 +611,10 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		goto out;
 
 	bdl = zxr_pcm_bdl(chip, path, &bdl_dma);
-	if (!bdl || runtime->periods < 2 || runtime->periods > max_periods ||
-	    bytes != ZXR_PERIOD_BYTES * runtime->periods ||
-	    snd_pcm_lib_period_bytes(substream) != ZXR_PERIOD_BYTES) {
+	if (!bdl || !frame || runtime->periods < 2 ||
+	    runtime->periods > max_periods ||
+	    period < ZXR_PERIOD_BYTES || period % frame ||
+	    period % ZXR_PERIOD_BYTES || bytes != period * runtime->periods) {
 		err = -EINVAL;
 		goto out;
 	}
@@ -545,11 +630,11 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	}
 	creative_ae9_stream_reset(chip, base);
 	for (i = 0; i < runtime->periods; i++) {
-		dma_addr_t addr = runtime->dma_addr + i * ZXR_PERIOD_BYTES;
+		dma_addr_t addr = runtime->dma_addr + i * period;
 
 		*bdl++ = cpu_to_le32(lower_32_bits(addr));
 		*bdl++ = cpu_to_le32(upper_32_bits(addr));
-		*bdl++ = cpu_to_le32(ZXR_PERIOD_BYTES);
+		*bdl++ = cpu_to_le32(period);
 		*bdl++ = cpu_to_le32(1);
 	}
 	/* Publish the BDL before handing its address to the controller. */
@@ -760,6 +845,11 @@ int creative_zxr_pcm_init(struct creative_chip *chip)
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &zxr_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
 					     buffer, buffer);
+	err = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK,
+				     zxr_chmaps, 6, 0, NULL);
+	if (err < 0)
+		dev_warn(chip->dev, "ZxR: playback channel map unavailable (%d)\n",
+			 err);
 	chip->pcm = pcm;
 	err = snd_pcm_new(chip->card, "ZxR Direct Stereo", ZXR_DIRECT_PCM, 1, 0,
 			  &pcm);

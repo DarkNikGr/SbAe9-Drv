@@ -6,7 +6,7 @@ each converter in the ZxR Windows traces.
 
 | Endpoint | Sample rates (kHz) | PCM format |
 | --- | --- | --- |
-| Headphones and front RCA | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Headphones and front RCA | 44.1, 48, 88.2, 96, 192 (2 ch); 44.1, 48, 88.2, 96 (6 ch) | `S16_LE` or 24 valid bits in `S32_LE` |
 | Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
@@ -78,6 +78,28 @@ are sent without an individual acknowledgment.
 
 Multichannel virtualization, Sound Blaster Command headphone profiles and
 the audible response of each effect at each host rate remain unverified.
+
+### 5.1 speakers and Speaker Config
+
+The processed PCM `hw:CARD=ZxR,DEV=0` also accepts six channels in the
+Windows order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz
+option, and Direct Stereo stays stereo. The six channels use 12 KiB periods
+because a 4 KiB period is not a whole number of six-channel frames; the
+buffer still uses the controller's BDL entries.
+`Speaker Config` selects the DSP layout `2.0`, `2.1`, `4.0`, `4.1` or
+`5.1`. It changes DSP request `0x80/0x04` (`1`, `2`, `5`, `6`, `8`). On
+speakers, `2.0`/`2.1` open the front RCA pair; `2.1` and larger also open
+the Center/Sub jack (`0x10`), and `4.0` and larger also open the Rear jack
+(`0x11`). Headphones keep `0x10` as the ACM headphone pin. Master volume
+is applied to the front, Center/Sub and rear DACs (`0x02`, `0x03`, `0x04`).
+`2.0` keeps the previous stereo behavior; Direct Stereo ignores the
+speaker layout.
+
+Bass redirection, crossover, per-speaker level/distance and full-range
+speaker controls are not implemented yet. The six-channel DSP router and
+the Center/Sub and Rear jacks still need validation with
+`speaker-test -D hw:ZxR,0 -c 6`; see the notes from the implementation
+change for the exact channel-to-jack map.
 
 ### RCA Direct Stereo
 

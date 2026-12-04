@@ -18,9 +18,12 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_FRONT_PIN		0x0b
 #define ZXR_REAR_HP_PIN		0x0f
 #define ZXR_ACM_HP_PIN		0x10
+#define ZXR_CENTER_LFE_PIN	0x10	/* same widget as the ACM headphone pin */
+#define ZXR_REAR_SURR_PIN	0x11
 #define ZXR_MIC_PIN		0x12
 #define ZXR_DAC			0x02
-#define ZXR_ACM_PIN_DAC		0x03
+#define ZXR_ACM_PIN_DAC		0x03	/* ZxR center/LFE DAC */
+#define ZXR_REAR_DAC		0x04	/* ZxR rear surround DAC */
 #define ZXR_DIRECT_DAC		0x06
 #define ZXR_DECODE_LOOP		0x0c
 #define ZXR_ADC			0x07
@@ -114,21 +117,33 @@ static int zxr_identify(struct creative_chip *chip)
 	return 0;
 }
 
-static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
+static int zxr_set_dac_volume(struct creative_chip *chip, u8 nid,
+			      const u8 volume[2])
 {
-	static const u8 dacs[] = { ZXR_DAC, ZXR_ACM_PIN_DAC };
-	unsigned int i;
 	int err;
 
-	for (i = 0; i < ARRAY_SIZE(dacs); i++) {
-		err = zxr_write(chip, dacs[i], AC_VERB_SET_AMP_GAIN_MUTE,
-				AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | volume[0]);
-		err = err ?: zxr_write(chip, dacs[i], AC_VERB_SET_AMP_GAIN_MUTE,
-				       AC_AMP_SET_OUTPUT | AC_AMP_SET_RIGHT |
-				       volume[1]);
-		if (err)
-			return err;
-	}
+	err = zxr_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
+			AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | volume[0]);
+	return err ?: zxr_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
+				AC_AMP_SET_OUTPUT | AC_AMP_SET_RIGHT | volume[1]);
+}
+
+static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
+{
+	int err;
+
+	/* Front and Center/Sub were already programmed by the stereo path. */
+	err = zxr_set_dac_volume(chip, ZXR_DAC, volume);
+	err = err ?: zxr_set_dac_volume(chip, ZXR_ACM_PIN_DAC, volume);
+	if (err)
+		return err;
+	/* Rear is new with 5.1. A missing/ asleep converter must not break
+	 * the stereo and headphone paths that do not use it.
+	 */
+	err = zxr_set_dac_volume(chip, ZXR_REAR_DAC, volume);
+	if (err)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: rear DAC volume not applied (%d)\n", err);
 	return 0;
 }
 
@@ -321,6 +336,7 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 {
 	bool direct = chip->zxr_output == ZXR_DIRECT;
 	u8 nid = direct ? ZXR_DIRECT_DAC : ZXR_DAC;
+	unsigned int channels = (format & 0xf) + 1; /* HDA SDnFMT channels */
 	u32 binding;
 	int err;
 
@@ -337,6 +353,16 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	if (direct)
 		err = err ?: zxr_wake_node(chip, nid, NULL);
 	err = err ?: zxr_write(chip, nid, AC_VERB_SET_STREAM_FORMAT, format);
+	/* Processed playback can carry 6 channels; the DSP route (stream
+	 * 0x14) was set up for stereo at bring-up, so follow the host stream.
+	 * Direct Stereo stays stereo.
+	 */
+	if (!direct) {
+		err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID,
+				       ZXR_PLAYBACK_STREAM);
+		err = err ?: zxr_param(chip, CONTROL_PARAM_STREAMS_CHANNELS,
+				       channels);
+	}
 	if (direct) {
 		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_1, 0x15);
 		err = err ?: zxr_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_2, 0x12);

@@ -528,8 +528,9 @@ To validate the line input and the remaining cases:
   when the source stops and starts.
 - Connect a line-level source to the DBpro RCA L/R input and record
   `hw:ZxR,6`; check left/right identity, level and clipping.
-- With the DBpro absent or not identified, devices 3 and 6 must not
-  appear and the other ZxR PCMs must still work.
+- With the DBpro absent, devices 3 and 6 are still registered (so a
+  DBpro that appears later works); opening them fails at prepare with
+  -ENODEV until it is identified, and the other ZxR PCMs keep working.
 - On a controller with only three input descriptors, device 6 must be
   omitted with a log line, while device 3 still works.
 - Run the microphone, What U Hear, optical/line capture and playback

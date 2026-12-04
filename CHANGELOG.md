@@ -21,6 +21,16 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **600 Ohm is a load relay, not a gain boost.** Upstream's
+  `zxr_headphone_gain_set()` drives GPIO pin 1, a relay that sets the
+  headphone amplifier for a 600-ohm load. A click is normal and the level
+  may barely change. The earlier -36 dB Master interlock is removed: the
+  switch only needs Headphones selected, and SBC now selects it.
+- **5.1 is six channels on PCM 0.** With the profile set loaded (a full
+  PipeWire restart is needed after installing it), `analog-surround-51`
+  opens `hw:ZxR,0` at six channels; AudioMon reports 6 ch and SBC's
+  Speaker Config / 5.1 Stream switch it. Direct Mode moves the shared ZxR
+  sink back to stereo (Direct is 2.0) and restores 5.1 when it ends.
 - **Direct Stereo works on the ACM headphones too.** Direct follows the
   output selected before it: Headphones routes converter `0x06` to the
   ACM relay (GPIO 2/3/5, DAC2PORT `0x21`, pin `0x10` `0xc0`), Speakers

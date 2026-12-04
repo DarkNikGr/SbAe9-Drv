@@ -441,6 +441,10 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 		stop = zxr_stop_playback_route(chip);
 		chip->zxr_direct_cleanup = mute || stop;
 	}
+	if (mute || detach || stop)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: unbind failed mute %d detach %d stop %d\n",
+				     mute, detach, stop);
 	return mute ?: detach ?: stop;
 }
 
@@ -1099,14 +1103,6 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 						 ZXR_HEADPHONE_PIN_ON);
 		goto out;
 	}
-	if (high && (chip->zxr_volume[0] > ZXR_VOLUME_DEFAULT ||
-		     chip->zxr_volume[1] > ZXR_VOLUME_DEFAULT)) {
-		dev_warn_ratelimited(chip->dev,
-				     "ZxR: lower Master to -36 dB or below before enabling 600 Ohm Gain\n");
-		err = -ERANGE;
-		goto out;
-	}
-
 	/* Mute only the analog headphone pin while the relay changes. */
 	err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
 	if (err) {

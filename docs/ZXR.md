@@ -47,7 +47,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | EQ + 10 presets | ✅ | measured (125 Hz +12 dB) | — |
 | Scout Mode | ✅ | measured through What U Hear | — |
 | Headphone virtualization | ✅ | audible with SBX on | — |
-| ACM 600 Ohm Gain | ✅ | switch works at ≤ -36 dB | — |
+| ACM 600 Ohm Gain | ✅ | GPIO 1 relay for a 600-ohm load; click is normal, no volume boost | — |
 | Mic capture + InFX (NR, AEC, SVM, Voice Focus, Voice Morphing) | ✅ | SBC input effects audible | — |
 | Hardware Mic Monitor | ✅ | heard in the headphones | — |
 | What U Hear | ✅ | 48 kHz stereo | — |
@@ -157,16 +157,14 @@ keeps the outputs muted and continues microphone setup. Once the codec
 confirms the mute, select the desired output again with the ALSA
 `Output Select` control in alsamixer to retry playback.
 
-`ACM 600 Ohm Gain` switches the headphone relay to high gain for
-high-impedance headphones. Set both Master channels to -36 dB or lower
-before enabling the switch. The driver briefly disables the headphone
-pin during a change and starts again in low gain after resume or an
-output change. The gain switch is available with the headphone output.
-If a gain change fails, select Off again to retry the pin. After an
-output change fails, reselect Headphones to recover the route before
-retrying the gain switch. ALSA can replay a saved mixer switch setting
-before WirePlumber restores the output level. Save the switch off for
-low-impedance headphones.
+`ACM 600 Ohm Gain` closes GPIO pin 1's relay, which switches the ACM
+headphone amplifier to handle a 600-ohm load. Upstream describes pin 1 as
+a relay, not a gain stage: a click is normal and the level may barely
+change. It is available only while Headphones is selected; the driver
+briefly mutes the headphone pin while the relay changes and returns it to
+the low-load position after resume or an output change. There is no
+volume interlock: set the level you want first. SBC selects Headphones
+automatically when you pick `600 Ohm (ACM)`.
 
 ### Playback SBX and equalizer
 
@@ -714,6 +712,11 @@ If the udev rule is already installed, the profile and its mixer paths
 can also be installed in the corresponding
 `~/.config/alsa-card-profile/mixer/` subdirectories. Restart the user
 WirePlumber service to apply the updated files in an active session.
+After installing or changing the profile set itself, restart PipeWire as
+well (`systemctl --user restart pipewire pipewire-pulse wireplumber`);
+WirePlumber alone keeps the card's old profile list until the card is
+re-created. With the profile loaded, the ZxR exposes the 5.1 output and
+`hw:ZxR,0` opens six channels for it.
 
 For WirePlumber 0.5, install `config/50-ae9-safe-volume.conf` in
 `/etc/wireplumber/wireplumber.conf.d/` when setting up the ZxR from source.

@@ -334,8 +334,11 @@ int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare)
 		zxr_pcm_format(chip, ZXR_PCM_PLAYBACK, 0);
 	if (creative_ae9_dead(chip))
 		return -ENODEV;
-	if (!zxr_stop_sd(chip, chip->playback_stream_base))
+	if (!zxr_stop_sd(chip, chip->playback_stream_base)) {
+		dev_warn_ratelimited(chip->dev, "ZxR: PCM stop failed at base %#x\n",
+				     chip->playback_stream_base);
 		return creative_ae9_gone(chip, "ZxR playback stop") ? -ENODEV : -EIO;
+	}
 	return creative_ae9_dead(chip) ? -ENODEV : 0;
 }
 

@@ -133,12 +133,21 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 	default:
 		return -EINVAL;
 	}
+	/* snd_pcm_hw_constraint_integer() returns >0 when it changed the
+	 * interval, 0 when it was already satisfied, and <0 on error; the
+	 * msbits helper returns 0 or <0. Only a negative value is an error.
+	 * Returning the positive value aborted open() before
+	 * playback_substream was set, so the IRQ handler never called
+	 * snd_pcm_period_elapsed() and every write/drain timed out (~one
+	 * buffer) with -EIO.
+	 */
 	err = snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
-	if (err)
+	if (err < 0)
 		return err;
 	err = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
-	if (err)
+	if (err < 0)
 		return err;
+	err = 0;
 	if (path == ZXR_PCM_OPTICAL) {
 		mutex_lock(&chip->zxr_mutex);
 		/* PCM 4 and PCM 5 share one DMA descriptor and converter. */

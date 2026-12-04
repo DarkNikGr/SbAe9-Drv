@@ -5994,12 +5994,12 @@ static void creative_ae9_shutdown(struct pci_dev *pdev)
 	/* a resume still in its wait has "suspended" set: waited for before
 	 * that is looked at, or it brings the card up behind the shutdown */
 	creative_ae9_stop_works(chip);
+	if (READ_ONCE(chip->suspended))
+		return;
 	if (ae9_is_zxr(chip)) {
 		zxr_shutdown(chip, "reboot/power-off");
 		return;
 	}
-	if (READ_ONCE(chip->suspended))
-		return;
 	creative_ae9_dsd_abort(chip, "reboot/power-off");	/* native DSD (pcm_dsd) off */
 	ae9_irq_hands_off(chip);
 	creative_ae9_win_shutdown(chip, "reboot/power-off");

@@ -249,7 +249,10 @@ the Center/Sub jack (`0x10`), and `4.0` and larger also open the Rear jack
 (`0x11`). Headphones keep `0x10` as the ACM headphone pin. Master volume
 is applied to the front, Center/Sub and rear DACs (`0x02`, `0x03`, `0x04`).
 `2.0` keeps the previous stereo behavior; Direct Stereo ignores the
-speaker layout.
+speaker layout. While a PCM 0 stream is running, `Speaker Config`
+follows it: six channels sets `5.1` (from `2.0`/`2.1`), two channels sets
+`2.1` (from `5.1`). `4.0`/`4.1` stay as chosen, and Direct Stereo does
+not change it.
 
 Measured on the card on 2026-12-04/05:
 

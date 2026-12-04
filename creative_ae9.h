@@ -992,6 +992,7 @@ void creative_ae9_hu_reroute_request(struct creative_chip *chip);
 void creative_ae9_fx_hp_work(struct work_struct *w);
 void creative_ae9_fx_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_ae9_fx_spk_follow_work(struct work_struct *w);
+void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_ae9_dsp_switch_kick(struct creative_chip *chip);
 void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp);
 void creative_ae9_dsp_mode_start(struct creative_chip *chip, u16 format);

@@ -719,6 +719,15 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		dev_warn_ratelimited(chip->dev, "ZxR: What U Hear ADC detach failed\n");
 	if (!err && path != ZXR_PCM_OPTICAL)
 		zxr_pcm_format(chip, path, format);
+	/* Speaker Config follows a stream that is still playing 1.5 s later,
+	 * as on the AE-9: PipeWire probes profiles at login, so a short-lived
+	 * 6-channel open must not flip the DSP.
+	 */
+	if (!err && path == ZXR_PCM_PLAYBACK && chip->zxr_output != ZXR_DIRECT) {
+		chip->spk_follow_ch = runtime->channels;
+		mod_delayed_work(chip->wq, &chip->spk_follow_work,
+				 msecs_to_jiffies(1500));
+	}
 out:
 	mutex_unlock(&chip->zxr_mutex);
 	return err;

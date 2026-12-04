@@ -1561,6 +1561,11 @@ void creative_ae9_fx_spk_follow(struct creative_chip *chip, unsigned int channel
 	struct creative_ae9_fx *fx = &chip->fx;
 	unsigned int want = fx->spk, i;
 
+	if (ae9_is_zxr(chip)) {
+		creative_zxr_spk_follow(chip, channels);
+		return;
+	}
+
 	/* in headphone mode too: the value is stored (the DSP downmixes 5.1
 	 * itself there) and sent at the switch back to speakers */
 	if (!ae9_surround)

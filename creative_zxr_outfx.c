@@ -510,6 +510,51 @@ static int zxr_spk_cfg_apply(struct creative_chip *chip)
 	return err ?: zxr_speaker_mute(chip, false);
 }
 
+/*
+ * The ZxR's Speaker Config follows the stream, like the AE-9's: a 6-channel
+ * stream moves a stereo layout to 5.1, and a 2-channel stream moves 5.1 back
+ * to 2.1. 4.0/4.1 stay the user's choice. Headphones hold the value for the
+ * next Speakers selection; Direct Stereo bypasses the DSP and is ignored.
+ */
+void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
+{
+	struct zxr_outfx *out = chip->zxr_outfx;
+	struct snd_kcontrol *kc;
+	unsigned int want;
+	u8 old;
+	int err;
+
+	mutex_lock(&chip->zxr_mutex);
+	if (!chip->zxr_output_valid || chip->zxr_output == ZXR_DIRECT)
+		goto out;
+	want = chip->zxr_speaker_cfg;
+	if (channels == 6 && chip->zxr_speaker_cfg <= ZXR_SPK_2_1)
+		want = ZXR_SPK_5_1;
+	else if (channels == 2 && chip->zxr_speaker_cfg == ZXR_SPK_5_1)
+		want = ZXR_SPK_2_1;
+	if (want == chip->zxr_speaker_cfg)
+		goto out;
+	old = chip->zxr_speaker_cfg;
+	chip->zxr_speaker_cfg = want;
+	if (chip->zxr_output == ZXR_SPEAKERS) {
+		err = zxr_spk_cfg_apply(chip);
+		if (err) {
+			chip->zxr_speaker_cfg = old;
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: Speaker Config follow failed (%d)\n",
+					     err);
+			goto out;
+		}
+	}
+	dev_info(chip->dev, "ZxR: Speaker Config %s (follows the %u-channel stream)\n",
+		 zxr_spk_names[want], channels);
+	kc = out->controls[ZXR_SPEAKER_CFG];
+	if (kc)
+		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
+out:
+	mutex_unlock(&chip->zxr_mutex);
+}
+
 static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	enum zxr_outfx_type type = zxr_outfx_params[kc->private_value].type;

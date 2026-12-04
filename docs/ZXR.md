@@ -10,8 +10,8 @@ each converter in the ZxR Windows traces.
 | Front RCA Direct Stereo (device 1) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
-| DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
-| DBpro RCA line-in (device 6) | 48 | 24 valid bits in `S32_LE` |
+| DBpro optical input (device 3, feature branch) | 48 | 24 valid bits in `S32_LE` |
+| DBpro RCA line-in (device 6, feature branch) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 
 Playback and capture negotiate independently. For 24-bit audio the
@@ -21,7 +21,51 @@ applications to its graph rate. During playback or capture, read
 `/proc/asound/ZxR/pcm0c/sub0/hw_params` to see the actual ALSA stream
 format. The converter rates describe the host interface. The DSP keeps
 its own processing rates, including 16 kHz for the mic voice processor.
-The new combinations still need end-to-end testing on the card.
+The status section below lists the combinations checked on hardware; the
+rest still need end-to-end testing on the card.
+
+### Status and verified playback (2026-12-04/05)
+
+The paths below were checked on a Sound Blaster ZxR (`1102:0012`,
+subsystem `1102:0033`):
+
+- Processed PCM `hw:CARD=ZxR,DEV=0` plays at 44.1, 48, 88.2, 96 and
+  192 kHz in `S16_LE` and in 24 valid bits of `S32_LE`. Six-channel
+  playback now works too; see [5.1 speakers](#51-speakers-and-speaker-config-verified).
+- Direct Stereo `hw:CARD=ZxR,DEV=1` plays at 44.1, 48, 96 and 192 kHz.
+  The 88.2 kHz rate is advertised from the converter data but was not
+  part of this run.
+- Left/right separation measured about -90 dB crosstalk through the
+  AE-9 rear RCA input (`hw:AE9,3`).
+- The EQ works: the 125 Hz band set to +12 dB measured +12 dB in the
+  loopback.
+- The optical input works in a loopback from the DBpro optical output;
+  see [DBpro optical and RCA input](#dbpro-optical-and-rca-input-feature-branch).
+- The full test suite passed 43/43. It and the loopback setup are
+  described under [Testing](#testing).
+- The PipeWire ACP profile is deterministic: the udev rule matches both
+  `ACTION=="add"` and `ACTION=="change"`, sets
+  `ID_MODEL_FROM_DATABASE` to "Sound Blaster ZxR", and exposes the
+  Analog Stereo ports.
+
+The microphone, What U Hear and the remaining six-channel rates in the
+table have not all had the same end-to-end check.
+
+### If playback fails with EIO after about 0.4 s
+
+Older ZxR builds could open a playback stream and then fail every
+`write()` or `drain()` with `-EIO` after roughly 0.38 s, about one
+buffer. The cause was in `zxr_pcm_open()`: it returned the positive
+result of `snd_pcm_hw_constraint_integer()` or the 24-bit `msbits`
+helper before `chip->playback_substream` was set. Those helpers return
+a positive value when they change the interval, 0 when it is already
+satisfied, and a negative value only on error. Because the substream
+was never recorded, the interrupt handler did not call
+`snd_pcm_period_elapsed()` and ALSA timed out. Current builds treat only
+negative results as errors and return 0 from open. Use a build that
+includes that fix; changing the mixer or reloading the old module does
+not work around it. The six-channel BDL failure below is a different
+bug.
 
 The headphone relay starts in low gain. The hardware Master Playback Volume
 starts at -36 dB on a fresh probe and can reach 0 dB. Start with the ACM
@@ -78,34 +122,63 @@ effects cannot be recovered, the driver stops playback and tries to mute
 the RCA pin. Select Speakers again to retry the route. DSP effect writes
 are sent without an individual acknowledgment.
 
-Multichannel virtualization, Sound Blaster Command headphone profiles and
-the audible response of each effect at each host rate remain unverified.
+Scout Mode and the SBX headphone-virtualization switch are implemented
+on feature branches but have not been listening-tested on the ZxR. Sound
+Blaster Command headphone profiles and the audible response of each
+effect at each host rate also remain unverified.
 
-### 5.1 speakers and Speaker Config
+### 5.1 speakers and Speaker Config (verified)
 
-The processed PCM `hw:CARD=ZxR,DEV=0` also accepts six channels in the
+**Status on 2026-12-05: works on the card.** The earlier six-channel
+`-EIO` failure and the one-third-speed stereo regression are fixed. The
+previous "experimental, not working" note is resolved.
+
+The 12 KiB ALSA period for six channels was emitted as one BDL entry.
+CTHDA controllers require every BDL entry to stay inside a 4 KiB page, so
+the stream stopped at the first page boundary and `write()` or `drain()`
+returned `-EIO`; stereo had also picked 12 KiB periods and played at one
+third of the rate. The driver now writes one 4 KiB BDL entry per page,
+raises the interrupt (IOC) only on the last entry of each ALSA period,
+and programs `SD_LVI` with the entry count minus one. Stream `0x14` also
+stays at two channels: it is DAC0 front L/R, the host channel count is
+carried by `SDnFMT`, and the processed six-channel output is stream
+`0x0c`. Writing six channels to `0x14` was wrong, but it was not the
+cause of the `-EIO`.
+
+The processed PCM `hw:CARD=ZxR,DEV=0` accepts six channels in the
 Windows order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz
 option, and Direct Stereo stays stereo. The six channels use 12 KiB
 periods because a 4 KiB period is not a whole number of six-channel
-frames. The CTHDA controller never fetches a BDL entry across a 4 KiB
-page, so each 12 KiB period is described by three 4 KiB BDL entries and
-only the last one raises the period interrupt.
+frames; each period is now three 4 KiB BDL entries.
 `Speaker Config` selects the DSP layout `2.0`, `2.1`, `4.0`, `4.1` or
 `5.1`. It changes DSP request `0x80/0x04` (`1`, `2`, `5`, `6`, `8`). On
 speakers, `2.0`/`2.1` open the front RCA pair; `2.1` and larger also open
 the Center/Sub jack (`0x10`), and `4.0` and larger also open the Rear jack
 (`0x11`). Headphones keep `0x10` as the ACM headphone pin. Master volume
 is applied to the front, Center/Sub and rear DACs (`0x02`, `0x03`, `0x04`).
-The host stream reaches the DSP through the firmware-managed stream
-`0x05`; stream `0x14`, which feeds DAC0, stays at its usual two channels
-even for six-channel playback. `2.0` keeps the previous stereo behavior;
-Direct Stereo ignores the speaker layout.
+`2.0` keeps the previous stereo behavior; Direct Stereo ignores the
+speaker layout.
+
+Measured on the card on 2026-12-04/05:
+
+- A rear-only six-channel file plays in 3.0 s; stereo returned to 2.05 s
+  for a 2 s file (before the fix it played at one third of the rate).
+- Front pair: left 440 Hz = 3.62M, right 880 Hz = 3.59M.
+- Rear pair: left 440 Hz = 9.21M, right 880 Hz = 9.23M.
+- Center/Sub: 1 kHz center = left 8.52M; 60 Hz LFE = right 8.35M;
+  crosstalk about -70 dB.
+
+The numbers are loopback analysis magnitudes for the driven channel, not
+absolute levels; compare each with the opposite channel and with the
+other pair. The per-channel checks used the AE-9 rear RCA input
+(`hw:AE9,3`), one ZxR output pair at a time.
 
 Bass redirection, crossover, per-speaker level/distance and full-range
-speaker controls are not implemented yet. The six-channel DSP router and
-the Center/Sub and Rear jacks still need validation with
-`speaker-test -D hw:ZxR,0 -c 6`; see the notes from the implementation
-change for the exact channel-to-jack map.
+speaker controls are not implemented yet. The channel-to-jack map has
+now been checked: FL/FR on the front RCA pair, FC/LFE on Center/Sub, and
+RL/RR on the Rear jack. `speaker-test -D hw:ZxR,0 -c 6` remains the quick
+repeatable check. The measurements above are from the 48 kHz six-channel
+run; 44.1, 88.2 and 96 kHz still need the same per-channel run.
 
 ### RCA Direct Stereo
 
@@ -170,10 +243,12 @@ changing the IEC958 default for PCM 4. Use the script and kernel module
 from the same revision. An application using PCM 4 directly with the
 IEC958 control must still set the stream type before preparing the stream.
 
-### DBpro optical and RCA input
+### DBpro optical and RCA input (feature branch)
 
-The DBpro daughterboard's two recording inputs are separate capture-only
-PCMs when the DBpro answers and the controller has a free input descriptor:
+The DBpro's two recording inputs are implemented as separate capture-only
+PCMs on the ZxR feature branches. ALSA registers them as **ZxR Optical
+In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Line In**
+(`hw:CARD=ZxR,DEV=6`):
 
 | Input | Cable / connector | ALSA device | Converter |
 | --- | --- | --- | --- |
@@ -183,22 +258,34 @@ PCMs when the DBpro answers and the controller has a free input descriptor:
 Both are 48 kHz, stereo, 24 valid bits in an `S32_LE` container. A stream
 prepare wakes the DBpro function group and the converter, selects the input
 pin, and unmutes the converter input amp at 0 dB. The RCA input is the pair
-on the DBpro, not the main card's microphone jack.
+on the DBpro, not the main card's microphone jack. The line-in needs input
+descriptor 3 (`BAR0+0xe0`), so the controller must report four input
+descriptors; with only three, `hw:ZxR,6` is not registered and the optical
+input still uses descriptor 1 (`BAR0+0xa0`). Optical input with no TOSLINK
+signal records silence and restarts when a signal arrives, as the AE-9
+optical input does.
 
-The line-in needs input descriptor 3 (`BAR0+0xe0`). The controller must
-therefore report four input descriptors; with only three, `hw:ZxR,6` is not
-registered and the optical input still uses descriptor 1 (`BAR0+0xa0`).
-Optical input with no TOSLINK signal records silence and restarts when a
-signal arrives, as the AE-9 optical input does. There are no dedicated
-capture volume controls yet; use the source level or a software gain.
+The optical input was verified on 2026-12-05 with a TOSLINK loopback from
+the DBpro optical output (`hw:ZxR,4`) to its optical input
+(`hw:ZxR,3`): a 1 kHz tone measured magnitude 140M with peak 0.195 on both
+channels. The DBpro RCA line-in is **untested on hardware**; do not assume
+it works from the optical result.
 
-```sh
-# TOSLINK source active, receiver locked
-arecord -D hw:ZxR,3 -f S32_LE -r 48000 -c 2 -d 10 optical.wav
+To validate the line input and the remaining cases:
 
-# RCA source connected to the DBpro line-in jacks
-arecord -D hw:ZxR,6 -f S32_LE -r 48000 -c 2 -d 10 line.wav
-```
+- Repeat the optical loopback at 48 kHz: check stereo, pitch, left/right
+  identity and dropouts, and that capture returns silence and recovers
+  when the source stops and starts.
+- Connect a line-level source to the DBpro RCA L/R input and record
+  `hw:ZxR,6`; check left/right identity, level and clipping.
+- With the DBpro absent or not identified, devices 3 and 6 must not
+  appear and the other ZxR PCMs must still work.
+- On a controller with only three input descriptors, device 6 must be
+  omitted with a log line, while device 3 still works.
+- Run the microphone, What U Hear, optical/line capture and playback
+  together, or confirm a clean `-EBUSY` when the controller has too few
+  streams.
+- Close and reopen each capture device, then repeat after suspend/resume.
 
 ### Microphone
 
@@ -250,27 +337,25 @@ capture volume. Check echo cancellation separately. The native CA0132
 driver hides it on PCI MMIO cards and the ZxR setting needs hardware
 validation.
 
-For a live mic return, use `Mic Monitor Playback Switch` in alsamixer
-(off by default). It mirrors the AE-9's hardware monitor: the DSP mixes the
-captured microphone into the selected Headphones or Speakers output with no
-host round trip, so no application has to record. The selected output's jack
-decides where it is heard; Direct Stereo bypasses the DSP, so the switch can
-stay stored on but the monitor is silent until Headphones or Speakers is
-selected again. The monitor is independent of a capture client: closing a
-recording does not turn it off. The driver mutes the internal loopback at
-suspend and shutdown and restores the switch on resume.
-Start with the headphone knob low and the microphone away from the
-headphones: monitoring on speakers can feed back. The ZxR monitor still
-needs a listening test on both microphone jacks and both outputs.
+A hardware `Mic Monitor Playback Switch` is implemented on a ZxR
+feature branch, off by default like the AE-9. It mixes the captured
+microphone into the selected Headphones or Speakers output inside the
+DSP, with no capture client and no host round trip. It uses the ZxR's two
+internal mic-to-output loopbacks (`0x37` requests `0x08` and `0x10`),
+cleared to 0 to enable and set to 1.0 to disable. Direct Stereo bypasses
+the DSP, so the switch can stay stored on while the monitor is silent
+until a processed output is selected again. The code builds, but it has
+**not been listening-tested** on the ZxR. To validate it, check:
 
-The two internal mic-to-output loopbacks (`0x37` requests `0x08` and `0x10`)
-are disabled at startup, as the native Linux Z-series driver does. Enabling
-`Mic Monitor Playback Switch` clears both to 0; disabling it writes 1.0
-back. The AE-9 uses a different DSP request (`0x80/0x0d`) for its monitor.
-If the ZxR path is silent on hardware, compare the two before changing the
-route.
+- both microphone jacks (ACM 3.5 mm/1/4" and rear 1/4") into both
+  outputs (ACM headphones and front RCA Speakers);
+- with no capture client, and again with `arecord` running, including
+  after the capture closes;
+- output changes Headphones -> Speakers -> Direct Stereo -> Headphones;
+- InFX and Noise Reduction while monitoring, suspend/resume, feedback at
+  normal levels, and clicks or a stuck route when toggling.
 
-For a software return to the headphones on PipeWire, run
+Until that is validated, for a live mic return on PipeWire, run
 `wpctl status -n` to find the ZxR microphone source and headphone
 sink. Substitute their node names in the command below. These example
 names use a ZxR at PCI address `06:00.0`. Start with the headphone knob
@@ -283,9 +368,9 @@ pw-loopback -C alsa_input.pci-0000_06_00.0.stereo-fallback \
             --playback-props='node.dont-fallback=true'
 ```
 
-With this software return, PipeWire carries the microphone signal to the
-selected output for as long as the command runs. Use the microphone source
-here, since feeding What U Hear into the same output creates a feedback loop.
+PipeWire carries the microphone signal to the selected output for as
+long as the command runs. Use the microphone source here, since feeding
+What U Hear into the same output creates a feedback loop.
 
 ## What U Hear
 
@@ -353,3 +438,28 @@ registration. PipeWire should expose a playback and capture endpoint.
 At low volume, verify left and right independently on the ACM, verify
 the microphone level with speech, and check simultaneous playback and
 capture. Boot the ordinary entry again to return to the native driver.
+
+## Testing
+
+`/home/darknik/work/zxr-testsuite.sh` is the repeatable check used on
+this machine. It addresses the card only by the ALSA id `ZxR`, never by
+card number, so an AE-9 in the same machine is not touched. It generates
+its own WAVs and checks playback on device 0 at 44.1, 48, 88.2, 96 and
+192 kHz in `S16_LE` and `S32_LE`, Direct Stereo on device 1 at 44.1, 48,
+96 and 192 kHz, the mixer controls, microphone and What U Hear capture,
+and optical playback when present. It never raises Master above 30% and
+restores the controls it changes. The full run on 2026-12-04 passed
+43/43; `--dry-run`, `--keep` and `--verbose` are available.
+
+Objective loopback measurements use the ZxR front RCA output into the
+AE-9 rear RCA input, `hw:AE9,3`. Play a tone or sweep on a ZxR PCM,
+record the AE-9 input, and compare the channels and levels. This is how
+the about -90 dB left/right crosstalk, the 125 Hz +12 dB EQ result and
+the 5.1 channel measurements were taken. Start with the ZxR and AE-9
+levels low.
+
+`/home/darknik/work/zxr-loopback.py` automates a ZxR output into an AE-9
+capture and reports Goertzel magnitudes. Its default capture is the AE-9
+ACM microphone input (`hw:AE9,0`); the rear RCA input (`hw:AE9,3`) gives
+a line-level stereo capture for the speaker outputs. Use the same TOSLINK
+cable for the DBpro optical loopback, `hw:ZxR,4` out to `hw:ZxR,3` in.

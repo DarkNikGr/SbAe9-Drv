@@ -5,6 +5,51 @@ tested on two cards (IDT bridge `10e3:8111`; ASMedia bridge `1b21:1080` since 0.
 Since 0.13.0 also the Sound Blaster AE-7, experimental and opt-in (tested on
 three cards: two with an ASMedia bridge, one with a Tsi381).
 
+## Sound Blaster ZxR (experimental, unreleased)
+First hardware validation of the ZxR path, on 2026-12-04/05. Not a
+release: the ZxR code is not on `main`.
+
+- **Playback opens again.** `zxr_pcm_open()` returned the positive result
+  of `snd_pcm_hw_constraint_integer()` or the 24-bit `msbits` helper
+  before `chip->playback_substream` was set. Those helpers return a
+  positive value when they change the interval, 0 when it is already
+  satisfied, and a negative value only on error. With the substream never
+  recorded, the interrupt handler did not call
+  `snd_pcm_period_elapsed()`: every `write()` or `drain()` timed out with
+  `-EIO` after about 0.38 s, one buffer. Only negative results are errors
+  now, and open returns 0 on success.
+- **5.1 analog playback works on the card.** The earlier six-channel
+  `-EIO` and the one-third-speed stereo regression came from the 12 KiB
+  ALSA period being written as one BDL entry across CTHDA's 4 KiB BDLE
+  boundary. One 4 KiB BDL entry per page, IOC only on the last entry of
+  each period and `SD_LVI = entries - 1` fixed both. Stream `0x14` also
+  stays at two channels: it is DAC0 front L/R, the host channel count is
+  carried by `SDnFMT`, and the processed output is stream `0x0c` at six
+  channels. Measured: a rear-only six-channel file plays in 3.0 s; stereo
+  is back to 2.05 s for a 2 s file; front pair 3.62M/3.59M, rear pair
+  9.21M/9.23M, Center/Sub 8.52M/8.35M with about -70 dB crosstalk.
+- **Verified on a ZxR** (`1102:0012`, subsystem `1102:0033`): processed
+  PCM `dev0` at 44.1, 48, 88.2, 96 and 192 kHz in `S16_LE` and `S32_LE`,
+  and six-channel playback at 48 kHz; Direct Stereo `dev1` at 44.1, 48,
+  96 and 192 kHz; about -90 dB left/right crosstalk through the AE-9 rear
+  RCA input; the EQ's 125 Hz band at +12 dB measured +12 dB; the full
+  test suite passed 43/43.
+- **Optical loopback verified.** The DBpro optical output
+  (`hw:ZxR,4`) into its optical input (`hw:ZxR,3`): a 1 kHz tone measured
+  magnitude 140M with peak 0.195 on both channels. ALSA registers **ZxR
+  Optical In** as device 3 and **ZxR Line In** as device 6.
+- **The PipeWire ACP profile is deterministic:** the udev rule matches
+  both `ACTION=="add"` and `ACTION=="change"`, sets
+  `ID_MODEL_FROM_DATABASE` to "Sound Blaster ZxR", and exposes the Analog
+  Stereo ports.
+- **On feature branches, not listening-tested:** Scout Mode, SBX
+  headphone virtualization and the hardware `Mic Monitor Playback
+  Switch`. The DBpro RCA line-in is also untested; the optical input is
+  the only DBpro capture input verified on hardware.
+- Test tools: `/home/darknik/work/zxr-testsuite.sh` (43/43) and
+  `/home/darknik/work/zxr-loopback.py`; the analog loopback uses the AE-9
+  rear RCA input (`hw:AE9,3`) for separation, EQ and 5.1 channel levels.
+
 ## 0.14.0 (2026-12-04)
 The EQ without SBX, a sturdier start-up, and the AE-7's speaker setup and
 optical out.

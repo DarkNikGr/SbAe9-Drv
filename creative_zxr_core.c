@@ -306,6 +306,7 @@ static void zxr_capture_unprepare(struct creative_chip *chip)
 static int zxr_apply_infx(struct creative_chip *chip,
 			  const struct zxr_infx_state *requested, u8 binding);
 static int zxr_outfx_restore(struct creative_chip *chip, bool speakers);
+static int zxr_headphone_config(struct creative_chip *chip);
 
 #include "creative_zxr_seq.c"
 #include "creative_zxr_infx.c"
@@ -454,8 +455,9 @@ static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 	}
 	if (!chip->zxr_processed_route_ready)
 		err = err ?: zxr_restore_processed_route(chip);
+	/* Headphones: 0 plain, 1.0 when SBX drives the virtualizer. */
 	if (output == ZXR_HEADPHONES)
-		err = err ?: zxr_scp(chip, 0x80, 0x04, 0); /* headphones */
+		err = err ?: zxr_headphone_config(chip);
 	return err ?: zxr_setup_output(chip, output == ZXR_SPEAKERS);
 }
 

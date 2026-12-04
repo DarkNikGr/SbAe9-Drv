@@ -25,6 +25,7 @@ struct zxr_outfx_param {
 #define ZXR_SBX_MASTER 0x1a
 #define ZXR_EQ_PRESET (ZXR_SBX_MASTER + 1)
 #define ZXR_SPEAKER_CFG (ZXR_EQ_PRESET + 1)
+#define ZXR_SCOUT (ZXR_SPEAKER_CFG + 1)
 
 struct zxr_outfx_state {
 	s16 value[ZXR_SBX_MASTER + 1];
@@ -35,6 +36,14 @@ struct zxr_outfx {
 	struct zxr_outfx_state settings;
 	struct snd_kcontrol *bands[ZXR_EQ_VALUES];
 	struct snd_kcontrol *preset;
+	struct snd_kcontrol *controls[ZXR_SCOUT + 1];
+	bool scout;
+	/* Scout Mode's saved Smart Volume and EQ state for the off transition. */
+	bool saved_sv_on;
+	s16 saved_sv_level;
+	s16 saved_sv_mode;
+	bool saved_eq_on;
+	s16 saved_eq[ZXR_EQ_VALUES];
 };
 
 static const struct zxr_outfx_param zxr_outfx_params[] = {
@@ -65,6 +74,12 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	[ZXR_SBX_MASTER] = { "SBX Switch", ZXR_FX_SWITCH },
 	[ZXR_EQ_PRESET] = { "EQ Preset", ZXR_FX_PRESET },
 	[ZXR_SPEAKER_CFG] = { "Speaker Config", ZXR_FX_SPKCFG },
+	[ZXR_SCOUT] = { "Scout Mode", ZXR_FX_SWITCH },
+};
+
+/* Scout Mode's curve, as the AE-9's fx_scout sends it (tenths of a dB). */
+static const s16 zxr_eq_scout[ZXR_EQ_VALUES] = {
+	0, 20, 30, 30, -20, -20, 0, 30, 40, 30, 20
 };
 
 static const char * const zxr_sv_modes[] = { "Normal", "Loud", "Night" };
@@ -152,6 +167,67 @@ static int zxr_speaker_config(struct creative_chip *chip, bool sbx)
 	return zxr_scp(chip, 0x80, 0x04, fx_f32(zxr_spk_cfgs[cfg], 1));
 }
 
+/*
+ * MASTERCONTROL 0x04 on the headphones: 0 is plain headphones, 1.0 lets
+ * SBX drive the headphone virtualizer. Speakers keep their own 2.0/5.1
+ * value above. Direct Stereo bypasses the DSP and never changes this.
+ */
+static int zxr_headphone_config(struct creative_chip *chip)
+{
+	const struct zxr_outfx_state *fx = &chip->zxr_outfx->settings;
+	bool virt = fx->value[ZXR_SBX_MASTER];
+
+	if (!ae9_is_zxr(chip))
+		return -ENODEV;
+	return zxr_scp(chip, 0x80, 0x04, fx_f32(virt ? 1 : 0, 1));
+}
+
+/*
+ * Scout Mode is the AE-9's software preset: Smart Volume on at 90 in
+ * Normal mode, plus its EQ curve. The previous Smart Volume and EQ state
+ * is kept for the off transition; nothing reaches the DSP while disabled.
+ */
+static void zxr_outfx_scout_set(struct zxr_outfx *out, bool on)
+{
+	struct zxr_outfx_state *fx = &out->settings;
+
+	if (on) {
+		out->saved_sv_on = fx->value[0x04];
+		out->saved_sv_level = fx->value[0x05];
+		out->saved_sv_mode = fx->value[0x06];
+		out->saved_eq_on = fx->value[ZXR_EQ_SWITCH];
+		memcpy(out->saved_eq, &fx->value[ZXR_EQ_FIRST],
+		       sizeof(out->saved_eq));
+		fx->value[0x04] = 1;
+		fx->value[0x05] = 90;
+		fx->value[0x06] = 0;
+		fx->value[ZXR_EQ_SWITCH] = 1;
+		memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_scout,
+		       sizeof(zxr_eq_scout));
+	} else {
+		fx->value[0x04] = out->saved_sv_on;
+		fx->value[0x05] = out->saved_sv_level;
+		fx->value[0x06] = out->saved_sv_mode;
+		fx->value[ZXR_EQ_SWITCH] = out->saved_eq_on;
+		memcpy(&fx->value[ZXR_EQ_FIRST], out->saved_eq,
+		       sizeof(out->saved_eq));
+	}
+	out->scout = on;
+}
+
+/* Scout Mode rewrites Smart Volume and EQ: refresh those controls. */
+static void zxr_outfx_notify_others(struct creative_chip *chip,
+				    struct snd_kcontrol *self)
+{
+	struct zxr_outfx *out = chip->zxr_outfx;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(out->controls); i++)
+		if (out->controls[i] && out->controls[i] != self)
+			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
+				       &out->controls[i]->id);
+}
+
 /* Try every switch even if one of the writes fails. */
 static int zxr_outfx_switches(struct creative_chip *chip,
 			      const struct zxr_outfx_state *next,
@@ -192,9 +268,11 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 	unsigned int i;
 	int err;
 
-	if (speakers && (!old || old->value[ZXR_SBX_MASTER] !=
-				 next->value[ZXR_SBX_MASTER])) {
-		err = zxr_speaker_config(chip, next->value[ZXR_SBX_MASTER]);
+	if (!old || old->value[ZXR_SBX_MASTER] !=
+		     next->value[ZXR_SBX_MASTER]) {
+		err = speakers ?
+			zxr_speaker_config(chip, next->value[ZXR_SBX_MASTER]) :
+			zxr_headphone_config(chip);
 		if (err)
 			return err;
 	}
@@ -289,6 +367,8 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		val->value.enumerated.item[0] = zxr_eq_preset(fx);
 	else if (id == ZXR_SPEAKER_CFG)
 		val->value.enumerated.item[0] = chip->zxr_speaker_cfg;
+	else if (id == ZXR_SCOUT)
+		val->value.integer.value[0] = chip->zxr_outfx->scout;
 	else if (zxr_outfx_params[id].type == ZXR_FX_MODE)
 		val->value.enumerated.item[0] = fx->value[id];
 	else
@@ -307,10 +387,12 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	long value = type == ZXR_FX_MODE || type == ZXR_FX_PRESET ||
 		     type == ZXR_FX_SPKCFG ?
 		     (long)val->value.enumerated.item[0] : val->value.integer.value[0];
-	bool layout_change, speakers;
+	bool layout_change, speakers, scout_change, old_scout;
 	u8 old_cfg;
 	int err;
 
+	if (!ae9_is_zxr(chip))
+		return -ENODEV;
 	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
 		return -EINVAL;
 
@@ -323,6 +405,8 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto out;
 	}
 	old = *fx;
+	old_scout = out->scout;
+	scout_change = id == ZXR_SCOUT;
 	if (id == ZXR_SPEAKER_CFG) {
 		if (value == chip->zxr_speaker_cfg && !old.dirty)
 			goto out;
@@ -360,7 +444,11 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		}
 		goto out;
 	}
-	if (id == ZXR_EQ_PRESET) {
+	if (id == ZXR_SCOUT) {
+		if (!!value == out->scout)
+			goto out;
+		zxr_outfx_scout_set(out, !!value);
+	} else if (id == ZXR_EQ_PRESET) {
 		/* Restoring "Custom" must leave the saved band values intact. */
 		if (value < ARRAY_SIZE(zxr_eq_curves))
 			memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_curves[value],
@@ -369,8 +457,13 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		fx->value[id] = value;
 	}
 	if ((!old.dirty || chip->zxr_output == ZXR_DIRECT) &&
-	    !memcmp(fx->value, old.value, sizeof(fx->value)))
+	    !memcmp(fx->value, old.value, sizeof(fx->value))) {
+		/* Scout can change only its own switch if the saved values
+		 * already match the preset; the DSP needs nothing then. */
+		if (scout_change)
+			goto notify;
 		goto out;
+	}
 	/* Direct bypasses the DSP. Retain the requested settings for later. */
 	if (chip->zxr_output == ZXR_DIRECT)
 		goto notify;
@@ -386,6 +479,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		int recovery;
 
 		*fx = old;
+		out->scout = old_scout;
 		if (speakers) {
 			recovery = zxr_speaker_mute(chip, true);
 			recovery = recovery ?: zxr_outfx_restore(chip, true);
@@ -409,7 +503,9 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	}
 	fx->dirty = false;
 notify:
-	if (id == ZXR_EQ_PRESET) {
+	if (scout_change) {
+		zxr_outfx_notify_others(chip, kc);
+	} else if (id == ZXR_EQ_PRESET) {
 		for (i = 0; i < ZXR_EQ_VALUES; i++)
 			if (old.value[ZXR_EQ_FIRST + i] != fx->value[ZXR_EQ_FIRST + i])
 				snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
@@ -448,6 +544,7 @@ static int zxr_add_outfx_controls(struct creative_chip *chip)
 		err = snd_ctl_add(chip->card, kc);
 		if (err)
 			return err;
+		chip->zxr_outfx->controls[i] = kc;
 		if (p->type == ZXR_FX_DB)
 			chip->zxr_outfx->bands[i - ZXR_EQ_FIRST] = kc;
 		else if (i == ZXR_EQ_PRESET)

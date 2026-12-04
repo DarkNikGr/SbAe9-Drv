@@ -20,7 +20,7 @@ see [§7](#7-the-test-script)).
 * The ZxR card is HDA codec 1 (CAD 1), the DBpro daughterboard is HDA codec 2
   (CAD 2). The main codec subsystem is `0x11020033`; the DBpro subsystem is
   `0x1102003f` (`creative_zxr_core.c:14-16`).
-* PCM 3 (`ZxR Optical In`, ADC `0x09`, pin `0x0e`) and PCM 6 (`ZxR Line In`,
+* PCM 3 (`ZxR Optical In`, ADC `0x09`, pin `0x0e`) and PCM 6 (`ZxR Rear RCA In`,
   ADC `0x08`, pin `0x11`) are registered only when `STATESTS` bit 2 was set
   at probe (`creative_zxr_pcm.c:855+`). A DBpro that is present but asleep
   still sets the bit, so its PCMs exist and prepare wakes it.
@@ -171,7 +171,7 @@ directly and does not increment it.
      (`-ETIMEDOUT`/`-EIO`), not necessarily `-ENODEV`.
    * Selects the input pin and unmutes the converter input amp.
 4. For PCM 6 only, `creative_zxr_line_in_prepare(chip)` applies the
-   `Line In Mute Switch` (`creative_zxr_seq.c:950-959`).
+   `Rear RCA In Mute Switch` (`creative_zxr_seq.c:950-959`).
 5. The rest of the prepare programs the HDA stream descriptor.
 
 ALSA therefore reports `-ENODEV` (userspace: `No such device`) from
@@ -315,7 +315,7 @@ cd /home/darknik/work
 
 Pass evidence:
 
-* Preflight finds PCM 3 `ZxR Optical In` and PCM 6 `ZxR Line In`.
+* Preflight finds PCM 3 `ZxR Optical In` and PCM 6 `ZxR Rear RCA In`.
 * `state` before/after: `identified 0x6`; `wakes` increases by at least 1;
   `gone/failed` stays 0; `hotplug` stays 0.
 * PCM 6 `open+prepare+capture` succeeds.
@@ -475,7 +475,7 @@ checks.
   stopped, and verifies `subdevices_avail` returns to the pre-test value.
 * It makes no mixer/control writes. Closing a successful PCM 6 capture mutes
   DBpro pin `0x11` by design (`creative_zxr_line_in_restore()`); the next
-  prepare unmutes it according to `Line In Mute Switch`.
+  prepare unmutes it according to `Rear RCA In Mute Switch`.
 * Counters are not reset by suspend/resume; only a module reload resets them.
 * If a live-unplug test leaves the card confused, a full power-off (PSU
   switch or unplug for 15-30 s) is the reliable recovery; a module reload
@@ -608,7 +608,7 @@ bash -n: OK
 
 $ /home/darknik/work/zxr-dbpro-test.sh --dry-run
 ... card ZxR (card 4), PCI 0000:2f:00.0
-... PCM 3 'ZxR Optical In', PCM 6 'ZxR Line In'
+... PCM 3 'ZxR Optical In', PCM 6 'ZxR Rear RCA In'
 ... debugfs state not readable as uid 1000 (mode 0400)
 ... PCM 6 dry-run only; no device opened
 ... verdict: dry-run complete (no hardware touched)

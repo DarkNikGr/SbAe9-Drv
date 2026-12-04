@@ -1319,7 +1319,7 @@ static int zxr_capture_switch_put(struct snd_kcontrol *kc,
 }
 
 /*
- * "Line In Mute Switch": DBpro RCA line-in (PCM 6) only.
+ * "Rear RCA In Mute Switch": DBpro RCA line-in (PCM 6) only.
  *
  * There is no usable capture gain on this path. ADC 0x08's input-amp
  * register accepts 0..23 (caps 0x00031700: offset 0, 23 steps of 0.75 dB)
@@ -1401,7 +1401,7 @@ static const struct snd_kcontrol_new zxr_capture_controls[] = {
 		.put = zxr_capture_switch_put,
 	}, {
 		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-		.name = "Line In Mute Switch",
+		.name = "Rear RCA In Mute Switch",
 		.info = snd_ctl_boolean_mono_info,
 		.get = zxr_line_in_mute_get,
 		.put = zxr_line_in_mute_put,

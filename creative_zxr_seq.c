@@ -911,7 +911,7 @@ static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
  * and the converter's only connection is [0x11], so there is no other
  * gain element to program. The real control is the pin input enable:
  * 0x24 = unmuted, 0x00 = muted. Exposing an inert volume slider would be
- * misleading, so only "Line In Mute Switch" is exposed.
+ * misleading, so only "Rear RCA In Mute Switch" is exposed.
  */
 static int zxr_line_in_set_pin(struct creative_chip *chip, bool enabled)
 {

@@ -55,7 +55,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
 | AC-3/DTS passthrough (PCM 5) | ✅ | bitstream verified over the optical loop; PCM 4 stays audio | receiver should show Dolby Digital/DTS |
 | DBpro RCA Line In (PCM 6) | ✅ | 1 kHz loopback measured; mute-only, no usable gain | — |
-| Line In mute switch (pin 0x11) | ✅ | `Line In Mute Switch` gates the pin (`0x24`/`0x00`); measured working | no gain control exists |
+| Rear RCA In mute switch (pin 0x11) | ✅ | `Rear RCA In Mute Switch` gates the pin (`0x24`/`0x00`); measured working | no gain control exists |
 | ZxR debugfs `cmd`/`state` | ✅ | verb/params/r0/r2 readback verified | — |
 | DBpro wake/retry | 🟡 | probe-gated PCM 3/6; prepare wakes a sleeping DBpro; `-ENODEV` when gone | suspend/resume test |
 | AE-9 RCA unmute race | 🟡 | our read-back reverted; upstream fixing it write-only | upstream patch |
@@ -527,7 +527,7 @@ the Encoder page or the passthrough script as the status.
 
 The DBpro's two recording inputs are implemented as separate capture-only
 PCMs on the ZxR. ALSA registers them as **ZxR Optical
-In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Line In**
+In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Rear RCA In**
 (`hw:CARD=ZxR,DEV=6`):
 
 | Input | Cable / connector | ALSA device | Converter |
@@ -556,14 +556,14 @@ exactly what is written, but the captured level is bit-identical at every
 step: the amp is not in the RCA audio path. Pin `0x11` has no amp
 (widget caps `0x400589`, amp caps `0x0`) and the converter's only
 connection is `[0x11]`, so there is no other gain element to program.
-The one real control is `Line In Mute Switch`, which gates pin `0x11`'s
+The one real control is `Rear RCA In Mute Switch`, which gates pin `0x11`'s
 input enable (`SET_PIN_WIDGET_CONTROL` `0x24` unmuted, `0x00` muted).
 It was measured working on the card. There is deliberately no volume
 control: the earlier `Line In Capture Volume` was removed after hardware
 proved it inert. The control is mute-only, with no gain.
 `amixer -c ZxR scontrols` abbreviates this single switch to
-`Line In Mute`; `amixer contents` and
-`amixer cget name='Line In Mute Switch'` show the full name. It does not
+`Rear RCA In Mute`; `amixer contents` and
+`amixer cget name='Rear RCA In Mute Switch'` show the full name. It does not
 affect the optical input (ADC `0x09`) or the main card's microphone
 (ADC `0x07`). The RCA input is the pair on the DBpro, not the main card's
 microphone jack. The line-in needs input descriptor 3 (`BAR0+0xe0`), so
@@ -577,7 +577,7 @@ The optical input was verified on 2026-12-05 with a TOSLINK loopback from
 the DBpro optical output (`hw:ZxR,4`) to its optical input
 (`hw:ZxR,3`): a 1 kHz tone measured magnitude 140M with peak 0.195 on both
 channels. The DBpro RCA line-in captured the front RCA loop
-(`hw:ZxR,0` → `hw:ZxR,6`) at -23.4 dBFS, and `Line In Mute Switch`
+(`hw:ZxR,0` → `hw:ZxR,6`) at -23.4 dBFS, and `Rear RCA In Mute Switch`
 dropped and restored it; connecting an external line-level source is
 still the best final check.
 

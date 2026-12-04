@@ -38,7 +38,7 @@ import wave
 CARD = "ZxR"
 TONE_HZ = 1000.0
 RATE = 48000
-CAPTURE_DEV = 6       # ZxR Line In (DBpro RCA)
+CAPTURE_DEV = 6       # ZxR Rear RCA In (DBpro RCA)
 OPTICAL_IN_DEV = 3    # ZxR Optical In
 OPTICAL_OUT_DEV = 4   # ZxR Optical Out
 MIC_CAPTURE_DEV = 0   # ZxR ACM capture (mic)
@@ -47,7 +47,7 @@ PLAYBACK_DEV = 0      # ZxR ACM playback (Speakers)
 VOL_CONTROL = "Line In Capture Volume"
 # The working control is the pin-0x11 mute. The first name is the fixed
 # driver; the second is accepted for older builds.
-MUTE_CONTROLS = ("Line In Mute Switch", "Line In Capture Switch")
+MUTE_CONTROLS = ("Rear RCA In Mute Switch", "Line In Mute Switch", "Line In Capture Switch")
 SW_CONTROL = MUTE_CONTROLS[0]
 SWEEP = [0, 30, 60, 90, 99]
 
@@ -57,6 +57,7 @@ SNAPSHOT_CONTROLS = [
     "Speaker Config",
     "Master Playback Volume",
     VOL_CONTROL,
+    "Rear RCA In Mute Switch",
     "Line In Mute Switch",
     "Line In Capture Switch",
     "Capture Volume",

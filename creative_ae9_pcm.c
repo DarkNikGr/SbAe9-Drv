@@ -2999,7 +2999,7 @@ static const struct ae9_xcap zxr_xcaps[2] = {
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
 	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
 	  .rate_max = 48000, .signal_pin = 0x0e, .in_pin = 0x0e },
-	{ .name = "ZxR Line In", .base = 0xe0, .tag = 5,
+	{ .name = "ZxR Rear RCA In", .base = 0xe0, .tag = 5,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x08,
 	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
 	  .rate_max = 48000, .in_pin = 0x11, .in_pin_amp = true },

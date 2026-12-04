@@ -67,8 +67,8 @@ readonly DIRECT_RATES=(44100 48000 96000 192000)
 readonly DIRECT_CLOCK_RATES=(96000 192000 96000)
 
 readonly LINE_IN_PCM=6          # ZxR DBpro RCA line-in (48 kHz S32_LE)
-readonly LINE_IN_MUTE_CTL='Line In Mute'
-readonly LINE_IN_MUTE_FULL='Line In Mute Switch'
+readonly LINE_IN_MUTE_CTL='Rear RCA In Mute'
+readonly LINE_IN_MUTE_FULL='Rear RCA In Mute Switch'
 
 readonly EXPECTED_CONTROLS=(
   'Master'
@@ -89,7 +89,7 @@ readonly EXPECTED_CONTROLS=(
   'Bass Redirect Crossover'
   'Full-Range Front Speakers'
   'Full-Range Rear Speakers'
-  'Line In Mute'
+  'Rear RCA In Mute'
   'Output Select'
   'SBX'
   'EQ'
@@ -1170,13 +1170,13 @@ line_in_control_test() {
   amixer_has_full 'Line In Capture Volume' && have_volume=1
 
   if [ "$have_mute" -eq 0 ]; then
-    record 'mixer: Line In Mute Switch present, inert volume absent' FAIL \
+    record 'mixer: Rear RCA In Mute Switch present, inert volume absent' FAIL \
       "$LINE_IN_MUTE_FULL is missing"
   elif [ "$have_volume" -eq 1 ]; then
-    record 'mixer: Line In Mute Switch present, inert volume absent' FAIL \
+    record 'mixer: Rear RCA In Mute Switch present, inert volume absent' FAIL \
       'Line In Capture Volume is still exposed (71e1ef3 removed it)'
   else
-    record 'mixer: Line In Mute Switch present, inert volume absent' PASS \
+    record 'mixer: Rear RCA In Mute Switch present, inert volume absent' PASS \
       "$LINE_IN_MUTE_FULL present; no Line In Capture Volume"
   fi
 }
@@ -1392,7 +1392,7 @@ PY
 }
 
 line_in_loop_test() {
-  local name='line-in self-loop: Line In Mute drops and restores the tone'
+  local name='line-in self-loop: Rear RCA In Mute drops and restores the tone'
   local tone="$TEMP_DIR/linein_tone.wav"
   local cap_on="$TEMP_DIR/linein_on.wav"
   local cap_off="$TEMP_DIR/linein_off.wav"
@@ -1429,7 +1429,7 @@ line_in_loop_test() {
   orig_lvl_r=$(get_mono_volume 'Speaker Level Front R')
   if [ -z "$orig_out" ] || [ -z "$orig_cfg" ] || [ -z "$orig_master" ] || \
      [ -z "$orig_mute" ]; then
-    record "$name" FAIL 'cannot read Output Select / Speaker Config / Master / Line In Mute'
+    record "$name" FAIL 'cannot read Output Select / Speaker Config / Master / Rear RCA In Mute'
     return
   fi
 

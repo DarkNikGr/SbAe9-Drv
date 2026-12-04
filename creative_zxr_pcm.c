@@ -888,7 +888,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 
 	if (!zxr_optical_available(chip))
 		return;
-	err = snd_pcm_new(chip->card, "ZxR Optical Out", ZXR_OPTICAL_PCM,
+	err = snd_pcm_new(chip->card, "Sound Blaster ZxR DBpro Optical Out", ZXR_OPTICAL_PCM,
 			  1, 0, &pcm);
 	if (!err) {
 		err = creative_ae9_opt_iec958_new(chip, pcm->device);
@@ -899,20 +899,20 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 		dev_warn(chip->dev, "ZxR: optical PCM unavailable (%d)\n", err);
 		return;
 	}
-	strscpy(pcm->name, "ZxR Optical Out", sizeof(pcm->name));
+	strscpy(pcm->name, "Sound Blaster ZxR DBpro Optical Out", sizeof(pcm->name));
 	pcm->private_data = chip;
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 					      chip->dev, buffer, buffer);
 	ae9_pcm_track(chip, pcm);
 
-	err = snd_pcm_new(chip->card, "ZxR Optical Passthrough", ZXR_PASSTHROUGH_PCM,
+	err = snd_pcm_new(chip->card, "Sound Blaster ZxR DBpro Optical Passthrough", ZXR_PASSTHROUGH_PCM,
 			  1, 0, &pcm);
 	if (err) {
 		dev_warn(chip->dev, "ZxR: optical passthrough PCM unavailable (%d)\n", err);
 		return;
 	}
-	strscpy(pcm->name, "ZxR Optical Passthrough", sizeof(pcm->name));
+	strscpy(pcm->name, "Sound Blaster ZxR DBpro Optical Passthrough", sizeof(pcm->name));
 	pcm->private_data = chip;
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,

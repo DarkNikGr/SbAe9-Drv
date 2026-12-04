@@ -38,9 +38,9 @@ import wave
 CARD = "ZxR"
 TONE_HZ = 1000.0
 RATE = 48000
-CAPTURE_DEV = 6       # ZxR Rear RCA In (DBpro RCA)
-OPTICAL_IN_DEV = 3    # ZxR Optical In
-OPTICAL_OUT_DEV = 4   # ZxR Optical Out
+CAPTURE_DEV = 6       # Sound Blaster ZxR DBpro Rear RCA In (DBpro RCA)
+OPTICAL_IN_DEV = 3    # Sound Blaster ZxR DBpro Optical In
+OPTICAL_OUT_DEV = 4   # Sound Blaster ZxR DBpro Optical Out
 MIC_CAPTURE_DEV = 0   # ZxR ACM capture (mic)
 PLAYBACK_DEV = 0      # ZxR ACM playback (Speakers)
 

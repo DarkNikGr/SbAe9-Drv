@@ -2995,11 +2995,11 @@ static const struct ae9_xcap ae9_xcaps[3] = {
  * Tags 4 and 5 are free here (ZxR mic uses 2, What U Hear 3).
  */
 static const struct ae9_xcap zxr_xcaps[2] = {
-	{ .name = "ZxR Optical In", .base = 0xa0, .tag = 4,
+	{ .name = "Sound Blaster ZxR DBpro Optical In", .base = 0xa0, .tag = 4,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
 	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
 	  .rate_max = 48000, .signal_pin = 0x0e, .in_pin = 0x0e },
-	{ .name = "ZxR Rear RCA In", .base = 0xe0, .tag = 5,
+	{ .name = "Sound Blaster ZxR DBpro Rear RCA In", .base = 0xe0, .tag = 5,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x08,
 	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
 	  .rate_max = 48000, .in_pin = 0x11, .in_pin_amp = true },

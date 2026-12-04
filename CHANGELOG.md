@@ -81,7 +81,7 @@ is on `main`; it is not a tagged release yet. The fork reports version
 - **Optical loopback verified.** The DBpro optical output
   (`hw:ZxR,4`) into its optical input (`hw:ZxR,3`): a 1 kHz tone measured
   magnitude 140M with peak 0.195 on both channels. ALSA registers **ZxR
-  Optical In** as device 3 and **ZxR Rear RCA In** as device 6.
+  Optical In** as device 3 and **Sound Blaster ZxR DBpro Rear RCA In** as device 6.
 - **Speaker tuning controls.** Six per-speaker levels (`0x21`..`0x26`),
   distances (`0x31`..`0x36`), Bass Redirect and its crossover
   (`0x15`/`0x16`) and Full-Range front/rear (`0x1a`..`0x1c`) are exposed

@@ -527,7 +527,7 @@ the Encoder page or the passthrough script as the status.
 
 The DBpro's two recording inputs are implemented as separate capture-only
 PCMs on the ZxR. ALSA registers them as **ZxR Optical
-In** (`hw:CARD=ZxR,DEV=3`) and **ZxR Rear RCA In**
+In** (`hw:CARD=ZxR,DEV=3`) and **Sound Blaster ZxR DBpro Rear RCA In**
 (`hw:CARD=ZxR,DEV=6`):
 
 | Input | Cable / connector | ALSA device | Converter |

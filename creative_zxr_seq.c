@@ -905,25 +905,163 @@ static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
  * DBpro RCA line-in level: codec 2 ADC 0x08's input amp. The main card's
  * ADC 0x07 remains the microphone's and ADC 0x09 the optical input's, so
  * this never touches either. The amp has the same 1 dB steps as ADC 0x07:
- * 0x5a = 0 dB, 0x63 = +9 dB, 0x00 = -90 dB. Pin 0x11 keeps its fixed 0 dB
- * input amp (Windows only ever writes step 0 there). This ADC has no
- * separate +10/+20/+30 dB boost amp, so there is no "Mic Gain" equivalent.
+ * 0x5a = 0 dB, 0x63 = +9 dB, 0x00 = -90 dB.
+ *
+ * A converter can have one input amp per input connection, selected by
+ * SET_CONNECT_SEL. Writing only input-amp index 0 is what the first cut
+ * did; on the DBpro the RCA input can sit on another index, in which case
+ * the write succeeds and is ignored (hardware: level stuck at 0 dB for
+ * every slider value). Write the selected index and the other low indexes,
+ * and use the widget/amp caps and a read-back to say what the hardware
+ * really has. Only if the ADC has no input amp at all do we fall back to
+ * pin 0x11, and only when that amp has a full 1 dB range (the mic pin's
+ * +10/+20/+30 dB boost is step 0..3 and must not receive a 0..99 value).
  */
-static int zxr_line_in_write(struct creative_chip *chip, const u8 volume[2],
-			     bool enabled)
+#define ZXR_LINE_IN_LAST_IDX	3
+
+static int zxr_line_in_get(struct creative_chip *chip, u8 nid, u16 verb,
+			   u16 parm, u32 *val)
 {
-	const u16 base = AC_AMP_SET_INPUT | (enabled ? 0 : AC_AMP_MUTE);
+	u32 resp = U32_MAX;
+	int err;
+
+	err = creative_ae9_corb_send_verb_sync(chip,
+			creative_ae9_verb(ZXR_DBPRO_CAD, nid, verb, parm),
+			&resp);
+	if (err)
+		return err;
+	if (resp == U32_MAX)
+		return -EIO;
+	*val = resp;
+	return 0;
+}
+
+static int zxr_line_in_set_amp(struct creative_chip *chip, u8 nid,
+			       unsigned int idx, const u8 volume[2],
+			       bool enabled)
+{
+	const u16 base = AC_AMP_SET_INPUT |
+			 ((idx & 0xf) << AC_AMP_SET_INDEX_SHIFT) |
+			 (enabled ? 0 : AC_AMP_MUTE);
 	u32 resp;
 	int err;
 
 	err = creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_ADC,
+			creative_ae9_verb(ZXR_DBPRO_CAD, nid,
 				AC_VERB_SET_AMP_GAIN_MUTE,
 				base | AC_AMP_SET_LEFT | volume[0]), &resp);
 	err = err ?: creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_ADC,
+			creative_ae9_verb(ZXR_DBPRO_CAD, nid,
 				AC_VERB_SET_AMP_GAIN_MUTE,
 				base | AC_AMP_SET_RIGHT | volume[1]), &resp);
+	return err;
+}
+
+/*
+ * AC_PAR_AMP_IN_CAP: offset in bits 7:0 (the step that is 0 dB), number
+ * of steps in bits 15:8, step size in bits 23:16 in 0.25 dB units.  The
+ * CA0132 1 dB volume amps use offset 0x5a and 0x63 steps; the mic pin's
+ * boost amp (caps 0x00270300) has offset 0, three steps of 9.75 dB.
+ */
+static u32 zxr_line_in_amp_steps(u32 amp_caps)
+{
+	return (amp_caps >> 8) & 0xff;
+}
+
+static u32 zxr_line_in_amp_offset(u32 amp_caps)
+{
+	return amp_caps & 0xff;
+}
+
+static int zxr_line_in_write(struct creative_chip *chip, const u8 volume[2],
+			     bool enabled)
+{
+	u32 adc_caps = 0, adc_amp_caps = 0, pin_caps = 0, pin_amp_caps = 0;
+	u32 sel = 0, back_l = 0, back_r = 0;
+	u32 conn_len = 0, conn0 = 0, conn1 = 0;
+	bool adc_amp = false, pin_amp = false;
+	unsigned int idx = 0, i;
+	int err = 0, e;
+
+	/* Best-effort capability read: never fail the capture over a read. */
+	if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
+			     AC_PAR_AUDIO_WIDGET_CAP, &adc_caps))
+		adc_amp = !!(adc_caps & AC_WCAP_IN_AMP);
+	zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
+			AC_PAR_AMP_IN_CAP, &adc_amp_caps);
+	zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
+			AC_PAR_CONNLIST_LEN, &conn_len);
+	if (conn_len) {
+		zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
+				AC_VERB_GET_CONNECT_LIST, 0, &conn0);
+		if (conn_len > 4)
+			zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
+					AC_VERB_GET_CONNECT_LIST, 4, &conn1);
+	}
+	if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
+			     AC_VERB_GET_CONNECT_SEL, 0, &sel) && sel < 16)
+		idx = sel;
+
+	if (adc_amp && adc_amp_caps &&
+	    (zxr_line_in_amp_steps(adc_amp_caps) < 0x63 ||
+	     zxr_line_in_amp_offset(adc_amp_caps) != ZXR_CAPTURE_ZERO_DB)) {
+		/* Not a 1 dB volume amp: keep the old 0 dB programming. */
+		dev_info_ratelimited(chip->dev,
+			"ZxR line-in: ADC 0x08 amp caps %#x (steps %u, offset %#x), not a 1 dB volume amp\n",
+			adc_amp_caps, zxr_line_in_amp_steps(adc_amp_caps),
+			zxr_line_in_amp_offset(adc_amp_caps));
+		adc_amp = false;
+	}
+
+	if (adc_amp) {
+		e = zxr_line_in_set_amp(chip, ZXR_LINE_IN_ADC, idx,
+					volume, enabled);
+		err = err ?: e;
+		for (i = 0; i <= ZXR_LINE_IN_LAST_IDX; i++) {
+			if (i == idx)
+				continue;
+			e = zxr_line_in_set_amp(chip, ZXR_LINE_IN_ADC, i,
+						volume, enabled);
+			err = err ?: e;
+		}
+	}
+
+	/* Pin 0x11 fallback, only when the converter has no usable amp. */
+	if (!zxr_line_in_get(chip, ZXR_LINE_IN_PIN, AC_VERB_PARAMETERS,
+			     AC_PAR_AUDIO_WIDGET_CAP, &pin_caps))
+		pin_amp = !!(pin_caps & AC_WCAP_IN_AMP);
+	if (pin_amp)
+		zxr_line_in_get(chip, ZXR_LINE_IN_PIN, AC_VERB_PARAMETERS,
+				AC_PAR_AMP_IN_CAP, &pin_amp_caps);
+	if (pin_amp && !adc_amp &&
+	    zxr_line_in_amp_steps(pin_amp_caps) >= ZXR_LINE_IN_MAX &&
+	    zxr_line_in_amp_offset(pin_amp_caps) == ZXR_CAPTURE_ZERO_DB) {
+		e = zxr_line_in_set_amp(chip, ZXR_LINE_IN_PIN, 0,
+					volume, enabled);
+		err = err ?: e;
+	}
+
+	if (adc_amp) {
+		if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
+				     AC_VERB_GET_AMP_GAIN_MUTE,
+				     (idx & 0xf) | AC_AMP_GET_LEFT, &back_l))
+			back_l &= 0xff;
+		if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
+				     AC_VERB_GET_AMP_GAIN_MUTE,
+				     idx & 0xf, &back_r))
+			back_r &= 0xff;
+	}
+	dev_info_ratelimited(chip->dev,
+		"ZxR line-in: vol %u/%u %s, adc caps %#x amp caps %#x conlen %u [%02x %02x %02x %02x %02x %02x %02x %02x] sel %u, pin caps %#x amp caps %#x, wrote %s amp sel %u + 0..%u, readback %#x/%#x%s\n",
+		volume[0], volume[1], enabled ? "on" : "muted",
+		adc_caps, adc_amp_caps, conn_len,
+		conn0 & 0xff, (conn0 >> 8) & 0xff, (conn0 >> 16) & 0xff,
+		conn0 >> 24, conn1 & 0xff, (conn1 >> 8) & 0xff,
+		(conn1 >> 16) & 0xff, conn1 >> 24,
+		idx, pin_caps, pin_amp_caps,
+		adc_amp ? "ADC 0x08" : (pin_amp ? "pin 0x11" : "none"),
+		idx, ZXR_LINE_IN_LAST_IDX,
+		back_l, back_r, err ? " (verb error)" : "");
 	return err;
 }
 

@@ -502,7 +502,14 @@ DBpro needs no driver reload; the `DBpro:` wake/gone/hotplug counters in
 and `Line In Capture Switch` adjust and mute codec 2 ADC `0x08`'s input amp
 for the RCA input; they do not affect the optical input (ADC `0x09`) or the
 main card's microphone (ADC `0x07`). The RCA input is the pair on the DBpro, not the main card's
-microphone jack. The line-in needs input descriptor 3 (`BAR0+0xe0`), so the
+microphone jack. A converter can have one input amp per input connection;
+the driver reads `GET_CONNECT_SEL` and programs that index (and the low
+indexes) instead of only index 0, because on the DBpro the RCA input was
+observed to stay at 0 dB when only index 0 was written. Each change also
+logs the converter/pin widget and amp capabilities, the connection list,
+the selected index and the amp read-back (`ZxR line-in: ...`), so the
+retest says which amp the hardware actually uses. The line-in needs input
+descriptor 3 (`BAR0+0xe0`), so the
 controller must report four input descriptors; with only three, `hw:ZxR,6`
 is not registered and the optical input still uses descriptor 1
 (`BAR0+0xa0`). Optical input with no TOSLINK signal records silence and

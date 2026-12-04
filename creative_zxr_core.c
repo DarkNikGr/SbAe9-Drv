@@ -44,6 +44,7 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_CAPTURE_ZERO_DB	0x5a
 #define ZXR_CAPTURE_MAX		0x63 /* +9 dB */
 #define ZXR_LINE_IN_ADC		0x08 /* DBpro RCA line-in converter */
+#define ZXR_LINE_IN_PIN		0x11 /* DBpro RCA line-in pin (codec 2) */
 #define ZXR_LINE_IN_MAX		0x63 /* +9 dB */
 #define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
 

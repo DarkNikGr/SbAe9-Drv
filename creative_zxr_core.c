@@ -59,6 +59,18 @@ module_param(zxr_d0_wait, bool, 0444);
 MODULE_PARM_DESC(zxr_d0_wait,
 		 "ZxR: wait 2000 ms after D0 on initial probe (diagnostic)");
 
+/*
+ * Direct Stereo follows the output that was selected before it: Headphones
+ * routes converter 0x06 to the ACM pin 0x10 (DAC2PORT 0x21, headphone relay),
+ * Speakers keeps the front RCA pin 0x0b (DAC2PORT 0x24). This is decided at
+ * the Direct transition and kept until the next one, so the pin that carries
+ * a Direct stream is always known when the route is torn down.
+ */
+static u8 zxr_direct_pin(struct creative_chip *chip)
+{
+	return chip->zxr_direct_hp ? ZXR_ACM_HP_PIN : ZXR_FRONT_PIN;
+}
+
 static int zxr_read(struct creative_chip *chip, u8 cad, u8 nid, u16 verb,
 		    u16 value, u32 *response)
 {
@@ -418,7 +430,7 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_direct_cleanup)
-		mute = zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+		mute = zxr_set_output_pin(chip, zxr_direct_pin(chip), 0);
 	if (chip->zxr_playback_nid) {
 		detach = zxr_write(chip, chip->zxr_playback_nid,
 				   AC_VERB_SET_CHANNEL_STREAMID, 0);
@@ -449,7 +461,7 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	}
 	if (direct)
 		chip->zxr_direct_cleanup = true;
-	err = direct ? zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0) : 0;
+	err = direct ? zxr_set_output_pin(chip, zxr_direct_pin(chip), 0) : 0;
 	if (direct)
 		err = err ?: zxr_wake_node(chip, nid, NULL);
 	/* The converter's SDnFMT carries the host channel count. Leave DSP
@@ -478,7 +490,9 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 		if (!err && binding != (u32)tag << 4)
 			err = -EIO;
 		err = err ?: zxr_direct_route(chip, rate);
-		err = err ?: zxr_enable_rca_pins(chip);
+		err = err ?: (chip->zxr_direct_hp ?
+			      zxr_enable_acm_hp_pins(chip) :
+			      zxr_enable_rca_pins(chip));
 		if (err) {
 			int detach = creative_zxr_unbind_playback(chip);
 
@@ -834,7 +848,8 @@ static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 		}
 		err = err ?: zxr_set_dsp_playback_ref(chip, false);
 		/* Unmute during prepare, once the new converter is ready. */
-		return err ?: zxr_select_rca(chip);
+		return err ?: (chip->zxr_direct_hp ?
+			       zxr_select_acm_hp(chip) : zxr_select_rca(chip));
 	}
 	if (!chip->zxr_processed_route_ready)
 		err = err ?: zxr_restore_processed_route(chip);
@@ -874,6 +889,7 @@ static int zxr_output_put(struct snd_kcontrol *kc,
 	unsigned int output = value->value.enumerated.item[0];
 	struct snd_pcm_runtime *runtime;
 	enum zxr_output previous;
+	bool previous_direct_hp;
 	bool change_dac;
 	int err, recovery, retries = 0;
 
@@ -882,6 +898,7 @@ static int zxr_output_put(struct snd_kcontrol *kc,
 retry:
 	mutex_lock(&chip->zxr_mutex);
 	previous = chip->zxr_output;
+	previous_direct_hp = chip->zxr_direct_hp;
 	change_dac = (previous == ZXR_DIRECT) != (output == ZXR_DIRECT);
 	err = zxr_mixer_ready(chip);
 	if (err || (chip->zxr_output_valid && output == previous))
@@ -910,9 +927,18 @@ retry:
 			goto out;
 		}
 	}
+	/* Direct follows the Headphones/Speakers choice made before it. Keep
+	 * the old pin selection until creative_zxr_unbind_playback() above has
+	 * muted the pin that actually carried the previous Direct stream.
+	 */
+	if (output != ZXR_DIRECT)
+		chip->zxr_direct_hp = output == ZXR_HEADPHONES;
+	else if (previous != ZXR_DIRECT)
+		chip->zxr_direct_hp = previous == ZXR_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
 	err = zxr_apply_output(chip, output);
 	if (err) {
+		chip->zxr_direct_hp = previous_direct_hp;
 		recovery = zxr_apply_output(chip, previous);
 		if (recovery) {
 			int stop_err, mute_err;

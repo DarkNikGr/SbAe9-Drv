@@ -689,7 +689,8 @@ struct creative_chip {
 	bool			zxr_processed_route_ready; /* under zxr_mutex */
 	u8			zxr_src_clock; /* last verified clock, 0 if unknown */
 	u8			zxr_playback_nid; /* tag programmed or attempted */
-	bool			zxr_direct_cleanup; /* RCA pin and stream 0x14 */
+	bool			zxr_direct_cleanup; /* Direct pin and stream 0x14 */
+	bool			zxr_direct_hp; /* Direct follows Headphones (ACM) */
 	enum zxr_dsp_playback_ref zxr_dsp_playback_ref; /* under zxr_mutex */
 	u8			zxr_dsp_ref_floor; /* count without our reference */
 	u8			zxr_dsp_ref_bindings; /* active 0x05 and 0x0b */

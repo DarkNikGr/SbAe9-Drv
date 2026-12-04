@@ -21,6 +21,14 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **Direct Stereo works on the ACM headphones too.** Direct follows the
+  output selected before it: Headphones routes converter `0x06` to the
+  ACM relay (GPIO 2/3/5, DAC2PORT `0x21`, pin `0x10` `0xc0`), Speakers
+  keeps the front RCA (DAC2PORT `0x24`, pin `0x0b` `0x40`). The choice is
+  latched at the Direct transition and used again when the route is torn
+  down. Measured on the card: the ACM played the tone with pin `0x10`
+  `0xc0` / pin `0x0b` `0x00`; from Speakers the front RCA loop measured
+  1 kHz at 73.7M with pin `0x0b` `0x40` / pin `0x10` `0x00`.
 - **The Direct clock switch no longer pulses GPIO.** `zxr_direct_clock()`
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0

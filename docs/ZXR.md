@@ -8,7 +8,7 @@ exposes the rates reported by each converter in the ZxR Windows traces.
 | Endpoint | Sample rates (kHz) | PCM format |
 | --- | --- | --- |
 | Headphones and front RCA | 44.1, 48, 88.2, 96, 192 (2 ch); 44.1, 48, 88.2, 96 (6 ch) | `S16_LE` or 24 valid bits in `S32_LE` |
-| Front RCA Direct Stereo (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
+| Direct Stereo, ACM headphones or front RCA (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
@@ -36,7 +36,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Feature | Status | What is done | What remains |
 | --- | --- | --- | --- |
 | Stereo playback (ACM headphones, front RCA) | ✅ | 44.1–192 kHz, S16/S32, real-time | — |
-| Direct Stereo (PCM 0, `Output Select`) | ✅ | plays on the single sink; 44.1/48/96/192 kHz; 96↔192 without a GPIO reset | — |
+| Direct Stereo (PCM 0, `Output Select`) | ✅ | single sink; 44.1/48/96/192 kHz; 96↔192 without a GPIO reset; follows Headphones→ACM / Speakers→RCA | — |
 | 5.1 analog (front, rear, C/Sub) | ✅ | 6 ch real-time, CTHDA BDL fix; RL/RR and C/LFE measured | — |
 | Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
@@ -367,7 +367,7 @@ pair, FC/LFE on Center/Sub, and RL/RR on the Rear jack.
 measurements above are from the 48 kHz six-channel run; 44.1, 88.2 and
 96 kHz still need the same per-channel run.
 
-### RCA Direct Stereo
+### Direct Stereo
 
 Direct Stereo no longer needs a second PCM. Select `Direct Stereo` with
 the ALSA `Output Select` control (alsamixer) and keep playing on
@@ -395,6 +395,19 @@ independently, including an EQ preset with SBX off. The analog-stereo
 profile includes the microphone. The profile with What U Hear also
 includes loopback when PCM 2 is available. The loopback signal during
 Direct playback needs hardware validation.
+
+**Direct follows the selected output.** Direct Stereo is a mode, not a
+third output. Selecting it from Headphones routes converter `0x06` to the
+ACM headphone relay (GPIO 2/3/5 low/high/high, DAC2PORT `0x21`, pin
+`0x10` with `OUT_EN|HP_EN`); selecting it from Speakers keeps the front
+RCA (DAC2PORT `0x24`, pin `0x0b`). The choice is made at the transition
+and kept until the next one, so leaving Direct returns to the same
+Headphones or Speakers route. Measured on the card: Headphones→Direct
+left pin `0x10` at `0xc0` and pin `0x0b` at `0x00`, with the tone heard
+on the ACM; Speakers→Direct left pin `0x0b` at `0x40` and pin `0x10` at
+`0x00`, and the front RCA loop measured 1 kHz at 73.7M. A Direct stream
+is line level and the hardware Master may not apply to converter `0x06`,
+so turn the ACM knob down before the first test.
 
 The Direct 96↔192 kHz clock switch no longer sends a GPIO reset pulse.
 An earlier `zxr_direct_clock()` drove GPIO pins 5, 2 and 3 low and pin 0

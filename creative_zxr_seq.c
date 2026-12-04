@@ -1136,6 +1136,33 @@ static int zxr_enable_rca_pins(struct creative_chip *chip)
 	return err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, AC_PINCTL_OUT_EN);
 }
 
+/*
+ * Experimental Direct-on-ACM-headphones selection. This mirrors the relay
+ * and DAC2PORT part of zxr_setup_headphones() but deliberately leaves the DSP
+ * muted: Direct bypasses the DSP, so only the converter's stream and the
+ * analog pin/relay may carry audio. The pin itself stays muted until the
+ * Direct route has been verified, then zxr_enable_acm_hp_pins() opens it.
+ */
+static int zxr_select_acm_hp(struct creative_chip *chip)
+{
+	bool was_valid = chip->zxr_hp_gain_valid;
+	bool was_high = chip->zxr_hp_high_gain;
+	int err;
+
+	/* Windows ZxR headphone relay: GPIO 2 low, 3 high, 5 high. */
+	err = zxr_gpio_command(chip, 0x002);
+	err = err ?: zxr_gpio_command(chip, 0x103);
+	err = err ?: zxr_gpio_command(chip, 0x105);
+	err = err ?: zxr_set_headphone_gain(chip, false);
+	zxr_headphone_gain_notify(chip, was_valid, was_high);
+	return err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+}
+
+static int zxr_enable_acm_hp_pins(struct creative_chip *chip)
+{
+	return zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
+}
+
 /* Center/LFE and rear surround are only opened for layouts that use them;
  * 2.0 keeps the previous front-RCA-only pin state. */
 static int zxr_enable_speaker_pins(struct creative_chip *chip)

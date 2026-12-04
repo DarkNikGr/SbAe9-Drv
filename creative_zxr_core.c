@@ -45,7 +45,15 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_CAPTURE_MAX		0x63 /* +9 dB */
 #define ZXR_LINE_IN_ADC		0x08 /* DBpro RCA line-in converter */
 #define ZXR_LINE_IN_PIN		0x11 /* DBpro RCA line-in pin (codec 2) */
-#define ZXR_LINE_IN_MAX		0x63 /* +9 dB */
+/*
+ * Real DBpro ADC 0x08 input amp: AC_PAR_AMP_IN_CAP = 0x00031700.
+ * offset 0 (bits 7:0), 23 steps (15:8), step size 3 = 0.75 dB (23:16),
+ * mute bit not capable (bit 31 clear). 0 = 0 dB, 23 = +17.25 dB.
+ */
+#define ZXR_LINE_IN_STEPS	23
+#define ZXR_LINE_IN_STEP_DB	75 /* 0.75 dB in TLV 0.01 dB units */
+#define ZXR_LINE_IN_MAX		ZXR_LINE_IN_STEPS
+#define ZXR_LINE_IN_PIN_ON	(AC_PINCTL_IN_EN | AC_PINCTL_VREF_80)
 #define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
 
 static bool zxr_d0_wait;
@@ -1288,13 +1296,16 @@ static int zxr_capture_switch_put(struct snd_kcontrol *kc,
 
 /*
  * "Line In Capture Volume"/"Switch": DBpro RCA line-in (PCM 6) only.
- * ADC 0x08's input amp, 0..99 = -90..+9 dB in 1 dB steps; the switch
- * mutes both channels. The control stores its value even when the line-in
- * is closed, and the amp is programmed at prepare and on put while the
- * stream is open. It does not touch ADC 0x09 (optical in) or ADC 0x07
- * (mic). See zxr_line_in_write() for the verb layout.
+ * ADC 0x08's input amp is a boost, not the old -90..+9 dB volume the
+ * first cut assumed: its caps (0x00031700) are offset 0, 23 steps of
+ * 0.75 dB, so the control exposes 0..23 = 0..+17.25 dB. It has no mute
+ * bit (caps bit 31 clear), so the switch gates pin 0x11's input enable
+ * instead. The control stores its value even when the line-in is closed,
+ * and is programmed at prepare and on put while the stream is open. It
+ * does not touch ADC 0x09 (optical in) or ADC 0x07 (mic). See
+ * zxr_line_in_write() for the verb layout.
  */
-static const DECLARE_TLV_DB_SCALE(zxr_line_in_tlv, -9000, 100, 0);
+static const DECLARE_TLV_DB_SCALE(zxr_line_in_tlv, 0, ZXR_LINE_IN_STEP_DB, 0);
 
 static int zxr_line_in_volume_info(struct snd_kcontrol *kc,
 				   struct snd_ctl_elem_info *info)
@@ -1527,8 +1538,8 @@ static int zxr_bringup(struct creative_chip *chip)
 		chip->zxr_volume[1] = ZXR_VOLUME_DEFAULT;
 		chip->zxr_capture_volume[0] = ZXR_CAPTURE_MAX;
 		chip->zxr_capture_volume[1] = ZXR_CAPTURE_MAX;
-		chip->zxr_line_in_volume[0] = ZXR_CAPTURE_ZERO_DB;
-		chip->zxr_line_in_volume[1] = ZXR_CAPTURE_ZERO_DB;
+		chip->zxr_line_in_volume[0] = 0; /* 0 dB */
+		chip->zxr_line_in_volume[1] = 0;
 		chip->zxr_mic_boost = 1;
 		chip->zxr_capture_enabled = true;
 		chip->zxr_line_in_enabled = true;

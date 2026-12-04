@@ -498,18 +498,23 @@ a DBpro that appears later still works. If it is gone, prepare returns
 `-ENODEV` (and `state` reports `no response`) rather than hanging on the
 codec address. The wake and retry run on every capture prepare, so a late
 DBpro needs no driver reload; the `DBpro:` wake/gone/hotplug counters in
-`state` record what happened. `Line In Capture Volume` (0..99 = -90..+9 dB in 1 dB steps)
-and `Line In Capture Switch` adjust and mute codec 2 ADC `0x08`'s input amp
-for the RCA input; they do not affect the optical input (ADC `0x09`) or the
-main card's microphone (ADC `0x07`). The RCA input is the pair on the DBpro, not the main card's
-microphone jack. A converter can have one input amp per input connection;
-the driver reads `GET_CONNECT_SEL` and programs that index (and the low
-indexes) instead of only index 0, because on the DBpro the RCA input was
-observed to stay at 0 dB when only index 0 was written. Each change also
-logs the converter/pin widget and amp capabilities, the connection list,
-the selected index and the amp read-back (`ZxR line-in: ...`), so the
-retest says which amp the hardware actually uses. The line-in needs input
-descriptor 3 (`BAR0+0xe0`), so the
+`state` record what happened. `Line In Capture Volume` is the DBpro
+RCA input's real amp range, **0..23 = 0..+17.25 dB in 0.75 dB steps**
+(`AC_PAR_AMP_IN_CAP` `0x00031700`: offset 0, 23 steps, step size 3,
+no mute bit). The earlier 0..99 / -90..+9 dB assumption was wrong: values
+above 23 are not valid gain steps and the codec ignored them, so the
+control looked dead. `Line In Capture Switch` gates pin `0x11`'s input
+enable (`SET_PIN_WIDGET_CONTROL` `0x24` on, `0x00` off) because the
+converter amp has no mute bit and the pin has no amp of its own
+(widget caps `0x400589`, amp caps `0x0`). Neither control touches the
+optical input (ADC `0x09`) or the main card's microphone (ADC `0x07`).
+The converter has one connection (`[0x11]`, select 0); the driver still
+reads `GET_CONNECT_SEL` and programs the selected input-amp index rather
+than assuming index 0. Each change logs the converter/pin caps, the
+decoded offset/steps/step size/mute, the connection list, the selected
+index and the amp read-back (`ZxR line-in: ...`). The RCA input is the
+pair on the DBpro, not the main card's microphone jack. The line-in needs
+input descriptor 3 (`BAR0+0xe0`), so the
 controller must report four input descriptors; with only three, `hw:ZxR,6`
 is not registered and the optical input still uses descriptor 1
 (`BAR0+0xa0`). Optical input with no TOSLINK signal records silence and

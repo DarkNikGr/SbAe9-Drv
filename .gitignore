@@ -7,3 +7,7 @@
 Module.symvers
 modules.order
 .tmp_versions/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

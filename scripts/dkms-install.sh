@@ -154,7 +154,12 @@ DEST=/usr/src/$NAME-$VER
 mkdir -p "$DEST"
 # Include the experimental board sources pulled in by the common objects.
 cp "$SRC"/Makefile "$SRC"/creative_ae[79]*.c "$SRC"/creative_ae[79]*.h \
-	"$SRC"/creative_zxr*.c "$SRC"/ca0132_regs.h "$DEST"/
+	"$SRC"/ca0132_regs.h "$DEST"/
+# the experimental board sources are optional: a tree without them must
+# still install (set -euo pipefail would make an unmatched glob abort cp)
+if compgen -G "$SRC/creative_zxr*.c" >/dev/null; then
+	cp "$SRC"/creative_zxr*.c "$DEST"/
+fi
 sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$DEST/dkms.conf"
 dkms add -m "$NAME" -v "$VER"
 

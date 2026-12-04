@@ -477,8 +477,7 @@ def add(model, key, name=None):
 def card_ids(sysfs='/sys'):
     """The ALSA ids to name in hints: every card our driver registered (an
     AE-9, a Sound Blaster AE-7, a second one as AE7_1 or a name the user set),
-    found by its driver as ae9-full-dump does. None loaded: AE9, or AE7 on a
-    PC with only the Sound Blaster AE-7 (custom profiles work there too)."""
+    found by its driver as ae9-full-dump does. None loaded: AE9."""
     ids = []
     base = os.path.join(sysfs, 'class/sound')
     try:
@@ -494,11 +493,7 @@ def card_ids(sysfs='/sys'):
             ids.append(open(os.path.join(base, c, 'id')).read().strip())
         except OSError:
             pass
-    if ids:
-        return ids
-    if not os.path.exists('/proc/asound/AE9') and os.path.exists('/proc/asound/AE7'):
-        return ['AE7']
-    return ['AE9']
+    return ids or ['AE9']
 
 
 def main(a):

@@ -902,58 +902,17 @@ static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
 }
 
 /*
- * DBpro RCA line-in: codec 2 ADC 0x08's input amp and pin 0x11.
+ * DBpro RCA line-in mute: pin 0x11's input enable.
  *
- * The real amp (AC_PAR_AMP_IN_CAP 0x00031700) is a 0.75 dB-step boost:
- * offset 0 (bits 7:0), 23 steps (15:8), step size 3 (23:16, 0.25 dB
- * units), no mute bit (bit 31 clear). 0 = 0 dB, 23 = +17.25 dB. The
- * original 0..99 / -90..+9 dB assumption was wrong: values above 23 are
- * not valid steps, so the codec ignored them and the sweep looked flat.
- * The control now exposes the real 0..23 range.
- *
- * The amp cannot mute, so the switch gates pin 0x11's input enable
- * (SET_PIN_WIDGET_CONTROL 0x24 on, 0 off). Pin 0x11 has no amp of its own
- * (caps 0x0). The converter has one connection (list [0x11], sel 0); the
- * selected input-amp index is still used rather than assuming index 0.
+ * There is no usable capture gain on this path. ADC 0x08's input-amp
+ * register (caps 0x00031700: offset 0, 23 steps of 0.75 dB) reads back
+ * exactly what is written but is not in the RCA audio path: the captured
+ * level is bit-identical at every step. Pin 0x11 has no amp (caps 0x0)
+ * and the converter's only connection is [0x11], so there is no other
+ * gain element to program. The real control is the pin input enable:
+ * 0x24 = unmuted, 0x00 = muted. Exposing an inert volume slider would be
+ * misleading, so only "Line In Mute Switch" is exposed.
  */
-static int zxr_line_in_get(struct creative_chip *chip, u8 nid, u16 verb,
-			   u16 parm, u32 *val)
-{
-	u32 resp = U32_MAX;
-	int err;
-
-	err = creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, nid, verb, parm),
-			&resp);
-	if (err)
-		return err;
-	if (resp == U32_MAX)
-		return -EIO;
-	*val = resp;
-	return 0;
-}
-
-static int zxr_line_in_set_amp(struct creative_chip *chip, u8 nid,
-			       unsigned int idx, const u8 volume[2],
-			       bool mute)
-{
-	const u16 base = AC_AMP_SET_INPUT |
-			 ((idx & 0xf) << AC_AMP_SET_INDEX_SHIFT) |
-			 (mute ? AC_AMP_MUTE : 0);
-	u32 resp;
-	int err;
-
-	err = creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, nid,
-				AC_VERB_SET_AMP_GAIN_MUTE,
-				base | AC_AMP_SET_LEFT | volume[0]), &resp);
-	err = err ?: creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, nid,
-				AC_VERB_SET_AMP_GAIN_MUTE,
-				base | AC_AMP_SET_RIGHT | volume[1]), &resp);
-	return err;
-}
-
 static int zxr_line_in_set_pin(struct creative_chip *chip, bool enabled)
 {
 	u32 resp;
@@ -964,99 +923,19 @@ static int zxr_line_in_set_pin(struct creative_chip *chip, bool enabled)
 				enabled ? ZXR_LINE_IN_PIN_ON : 0), &resp);
 }
 
-/*
- * AC_PAR_AMP_IN_CAP: offset in bits 7:0 (the step that is 0 dB), number
- * of steps in bits 15:8, step size in bits 23:16 (0.25 dB units), mute
- * capability in bit 31. 0x00031700 = offset 0, 23 steps, 0.75 dB/step,
- * no mute.
- */
-static u32 zxr_line_in_amp_steps(u32 amp_caps)
+static int zxr_line_in_write(struct creative_chip *chip, bool enabled)
 {
-	return (amp_caps >> 8) & 0xff;
-}
+	int err = zxr_line_in_set_pin(chip, enabled);
 
-static u32 zxr_line_in_amp_offset(u32 amp_caps)
-{
-	return amp_caps & 0xff;
-}
-
-static u32 zxr_line_in_amp_size(u32 amp_caps)
-{
-	return (amp_caps >> 16) & 0xff;
-}
-
-static int zxr_line_in_write(struct creative_chip *chip, const u8 volume[2],
-			     bool enabled)
-{
-	u32 adc_caps = 0, amp_caps = 0, pin_caps = 0, sel = 0;
-	u32 back_l = 0, back_r = 0;
-	u32 conn_len = 0, conn0 = 0, conn1 = 0;
-	u32 steps = 0, offset = 0, size = 0;
-	bool amp = false, mute_cap = false;
-	unsigned int idx = 0;
-	u8 val[2];
-	int err = 0, e;
-
-	/* Best-effort capability reads: never fail the capture over a read. */
-	zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
-			AC_PAR_AUDIO_WIDGET_CAP, &adc_caps);
-	if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
-			     AC_PAR_AMP_IN_CAP, &amp_caps) && amp_caps) {
-		amp = true;
-		steps = zxr_line_in_amp_steps(amp_caps);
-		offset = zxr_line_in_amp_offset(amp_caps);
-		size = zxr_line_in_amp_size(amp_caps);
-		mute_cap = !!(amp_caps & BIT(31));
-	}
-	zxr_line_in_get(chip, ZXR_LINE_IN_ADC, AC_VERB_PARAMETERS,
-			AC_PAR_CONNLIST_LEN, &conn_len);
-	if (conn_len) {
-		zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
-				AC_VERB_GET_CONNECT_LIST, 0, &conn0);
-		if (conn_len > 4)
-			zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
-					AC_VERB_GET_CONNECT_LIST, 4, &conn1);
-	}
-	if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
-			     AC_VERB_GET_CONNECT_SEL, 0, &sel) && sel < 16)
-		idx = sel;
-	zxr_line_in_get(chip, ZXR_LINE_IN_PIN, AC_VERB_PARAMETERS,
-			AC_PAR_AUDIO_WIDGET_CAP, &pin_caps);
-
-	/* The control is already 0..23, but clamp to what the amp reports. */
-	val[0] = volume[0] > steps ? steps : volume[0];
-	val[1] = volume[1] > steps ? steps : volume[1];
-
-	if (amp) {
-		e = zxr_line_in_set_amp(chip, ZXR_LINE_IN_ADC, idx, val,
-					!enabled && mute_cap);
-		err = err ?: e;
-	}
-
-	/* No amp mute bit on this hardware: pin 0x11 gates the input. */
-	e = zxr_line_in_set_pin(chip, enabled);
-	err = err ?: e;
-
-	if (amp) {
-		if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
-				     AC_VERB_GET_AMP_GAIN_MUTE,
-				     (idx & 0xf) | AC_AMP_GET_LEFT, &back_l))
-			back_l &= 0xff;
-		if (!zxr_line_in_get(chip, ZXR_LINE_IN_ADC,
-				     AC_VERB_GET_AMP_GAIN_MUTE,
-				     idx & 0xf, &back_r))
-			back_r &= 0xff;
-	}
-	dev_info_ratelimited(chip->dev,
-		"ZxR line-in: vol %u/%u %s, adc caps %#x amp caps %#x decode off %u steps %u size %u mute %u, conlen %u [%02x %02x %02x %02x %02x %02x %02x %02x] sel %u, pin caps %#x, pin %#x, wrote amp %s idx %u, readback %#x/%#x%s\n",
-		volume[0], volume[1], enabled ? "on" : "muted",
-		adc_caps, amp_caps, offset, steps, size, mute_cap,
-		conn_len, conn0 & 0xff, (conn0 >> 8) & 0xff,
-		(conn0 >> 16) & 0xff, conn0 >> 24, conn1 & 0xff,
-		(conn1 >> 8) & 0xff, (conn1 >> 16) & 0xff, conn1 >> 24,
-		idx, pin_caps, enabled ? ZXR_LINE_IN_PIN_ON : 0,
-		amp ? "ADC 0x08" : "none", idx,
-		back_l, back_r, err ? " (verb error)" : "");
+	if (err)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: line-in mute %s failed (%d)\n",
+				     enabled ? "unmute" : "mute", err);
+	else
+		dev_info_ratelimited(chip->dev,
+			"ZxR line-in: pin 0x11 %s (%#x); no accessible gain\n",
+			enabled ? "unmuted" : "muted",
+			enabled ? ZXR_LINE_IN_PIN_ON : 0);
 	return err;
 }
 
@@ -1065,8 +944,7 @@ static int zxr_line_in_apply_locked(struct creative_chip *chip)
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
 		return 0;
-	return zxr_line_in_write(chip, chip->zxr_line_in_volume,
-				 chip->zxr_line_in_enabled);
+	return zxr_line_in_write(chip, chip->zxr_line_in_enabled);
 }
 
 int creative_zxr_line_in_prepare(struct creative_chip *chip)
@@ -1082,17 +960,16 @@ int creative_zxr_line_in_prepare(struct creative_chip *chip)
 
 static void zxr_line_in_restore_locked(struct creative_chip *chip)
 {
-	static const u8 zero_db[2] = { 0, 0 }; /* 0 dB on the real 0.75 dB amp */
 	int err = 0;
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_line_in_prepared &&
 	    (chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)) &&
 	    !creative_ae9_dead(chip))
-		err = zxr_line_in_write(chip, zero_db, false);
+		err = zxr_line_in_write(chip, false);
 	if (err)
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: line-in amp restore failed (%d)\n",
+				     "ZxR: line-in mute restore failed (%d)\n",
 				     err);
 	chip->zxr_line_in_prepared = false;
 }

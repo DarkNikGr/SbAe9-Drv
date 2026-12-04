@@ -704,10 +704,9 @@ struct creative_chip {
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	u8			zxr_capture_volume[2];
-	u8			zxr_line_in_volume[2]; /* codec 2 ADC 0x08, under zxr_mutex */
 	u8			zxr_mic_boost;
 	bool			zxr_capture_enabled;
-	bool			zxr_line_in_enabled; /* under zxr_mutex */
+	bool			zxr_line_in_enabled; /* pin 0x11 mute, under zxr_mutex */
 	bool			zxr_line_in_prepared; /* under zxr_mutex */
 	bool			zxr_mic_needs_setup; /* under zxr_mutex */
 	/* In the applied state, MASTER is the effective VIP route. */

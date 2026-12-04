@@ -1,62 +1,123 @@
-#!/bin/sh
+#!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Play a file's audio to the AE-9 optical output as a Dolby Digital or DTS
-# bitstream (IEC61937), straight to the hardware PCM (hw:AE9,4).
+# Play Dolby Digital or DTS (IEC 61937) on the separate optical PCM.
 # (DarkNikGr; non-audio bit and sink hand-back by 3xHelix)
 #
-#   ae9-optical-passthrough FILE [hw:AE9,4]
+#   ae9-optical-passthrough FILE [hw:AE9,4|hw:ZxR,4]
 #
-# AC-3 and DTS are passed through; anything else (AAC, FLAC, PCM...) is
-# encoded to Dolby Digital 5.1 640 kbps / 48 kHz. Sets the S/PDIF
-# "non-audio" bit while it plays (driver 0.12+: "IEC958 Playback Default"
-# on PCM device 4), so receivers don't play the bitstream as PCM noise, and
-# clears it again at the end. mpv can't do this: it appends AES0..AES3 to
-# the ALSA device and the raw hw device rejects them.
-# Needs ffmpeg, ffprobe, aplay, iecset (alsa-utils).
-set -u
-# the AE-9 only: on a Sound Blaster AE-7 (experimental) it has nothing to work on
-if [ ! -e /proc/asound/AE9 ] && [ -e /proc/asound/AE7 ]; then
-	echo "ae9-optical-passthrough: for the AE-9 only; this PC's card is a Sound Blaster AE-7 (it has no optical out on this driver)" >&2
+# AC-3 and DTS are passed through. Other tracks are encoded to AC-3 at
+# 48 kHz with FFmpeg. Use the PCM's IEC958 control to mark non-audio.
+set -euo pipefail
+
+file=${1:?usage: ae9-optical-passthrough FILE [hw:AE9,4|hw:ZxR,4]}
+dev=${2:-hw:AE9,4}
+if [[ $# == 1 && ! -d /proc/asound/AE9/pcm4p && -d /proc/asound/ZxR/pcm4p ]]; then
+	dev=hw:ZxR,4
+fi
+case $dev in
+	hw:*,4) card=${dev#hw:}; card=${card%,4} ;;
+	*) printf 'Use the separate optical PCM, e.g. hw:AE9,4 or hw:ZxR,4.\n' >&2; exit 1 ;;
+esac
+cardno=$(awk -v id="$card" '$2 == "["id || $1 == id {print $1; exit}' /proc/asound/cards)
+if [[ -z $cardno || ! -d /proc/asound/card$cardno/pcm4p ]]; then
+	printf '%s: optical playback PCM not available.\n' "$dev" >&2
 	exit 1
 fi
-file=${1:?usage: ae9-optical-passthrough FILE [hw:AE9,4]}
-dev=${2:-hw:AE9,4}
-card=${dev#hw:}; card=${card%%,*}
+zxr=0
+if [[ /proc/asound/card$cardno/pcm4p -ef /proc/asound/ZxR/pcm4p ]]; then
+	zxr=1
+	if [[ ! -d /proc/asound/card$cardno/pcm5p ]]; then
+		printf '%s: the ZxR passthrough PCM is not available in the loaded driver.\n' "$dev" >&2
+		exit 1
+	fi
+fi
 
 codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$file")
 rate=$(ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of csv=p=0 "$file")
 
-# PipeWire's optical sink (card profile: alsa_output.*optical_out; or the
-# old drop-in's alsa_output.ae9_optical) holds the PCM: suspend it, and
-# give it back at the end
-sinks=$(pactl list sinks short 2>/dev/null | awk '$2 ~ /optical_out$|^alsa_output\.ae9_optical$/ {print $2}')
-# the card's number for iecset (amixer can't write IEC958 controls: it
-# silently leaves them as they are)
-cardno=$(awk -v id="$card" '$2 == "["id {print $1; exit}' /proc/asound/cards)
-iec() {	# non-audio on (1) or off (0): iecset "audio off" = AES0 non-audio bit
-	if ! command -v iecset >/dev/null || [ -z "$cardno" ] ||
-	   ! iecset -c "$cardno" audio "$([ "$1" = 1 ] && echo off || echo on)" >/dev/null 2>&1; then
-		echo "note: couldn't set the S/PDIF non-audio bit (needs iecset from alsa-utils and driver 0.12+): receivers must detect the bitstream themselves" >&2
+# Serialize this tool's IEC958 and PCM ownership across invocations.
+exec {card_lock}<"/dev/snd/controlC$cardno"
+if ! flock -n "$card_lock"; then
+	printf '%s: another optical passthrough is active.\n' "$dev" >&2
+	exit 1
+fi
+if ((!zxr)); then
+	iecset -D "hw:$card" -x >/dev/null
+fi
+
+# Release only the selected card's optical sink. The PCM stays exclusive
+# for aplay while the IEC958 non-audio bit is in use.
+sinks=()
+suspended=()
+non_audio=0
+if command -v pactl >/dev/null; then
+	mapfile -t sinks < <(LC_ALL=C pactl list sinks 2>/dev/null | awk -v card="$cardno" '
+		function emit() {
+			if (matches && name ~ /[.]optical_out$|^alsa_output[.]ae9_optical$/) print name
+		}
+		/^Sink #/ { emit(); name = ""; matches = 0 }
+		$1 == "Name:" { name = $2 }
+		$1 == "alsa.card" || $1 == "api.alsa.pcm.card" {
+			gsub(/"/, "", $3); if ($3 == card) matches = 1
+		}
+		END { emit() }
+	')
+fi
+
+cleanup() {
+	local sink status=$? failed=0
+	# Keep the optical sink suspended if clearing the bit fails, so a
+	# reopened desktop PCM cannot inherit non-audio status.
+	if ((non_audio)) && ! iecset -D "hw:$card" audio on >/dev/null; then
+		printf '%s: could not restore IEC958 PCM mode.\n' "$dev" >&2
+		return 1
+	fi
+	for sink in "${suspended[@]}"; do
+		if ! pactl suspend-sink "$sink" 0 >/dev/null && ((zxr)); then
+			printf '%s: could not resume optical sink %s.\n' "$dev" "$sink" >&2
+			failed=1
+		fi
+	done
+	if ((failed && !status)); then
+		exit 1
 	fi
 }
-cleanup() {
-	iec 0
-	for s in $sinks; do pactl suspend-sink "$s" 0 >/dev/null 2>&1; done
-}
-trap cleanup EXIT INT TERM
-for s in $sinks; do pactl suspend-sink "$s" 1 >/dev/null 2>&1; done
-sleep 1
-iec 1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if ((zxr)); then
+	trap 'exit 129' HUP
+fi
+for sink in "${sinks[@]}"; do
+	if ((zxr)); then
+		# A signal can arrive after pactl changes the sink but before it returns.
+		suspended+=("$sink")
+	fi
+	pactl suspend-sink "$sink" 1 >/dev/null
+	if ((!zxr)); then
+		suspended+=("$sink")
+	fi
+done
 
-case "$codec" in
-  ac3|dts)
-    echo "$codec $rate Hz: passing through" >&2
-    ffmpeg -v error -i "$file" -map 0:a:0 -c:a copy -f spdif - \
-      | aplay -D "$dev" -f S16_LE -c 2 -r "$rate" -q
-    ;;
-  *)
-    echo "${codec:-?}: encoding to Dolby Digital 5.1 640k/48k" >&2
-    ffmpeg -v error -i "$file" -map 0:a:0 -vn -c:a ac3 -b:a 640k -ar 48000 -ac 6 -f spdif - \
-      | aplay -D "$dev" -f S16_LE -c 2 -r 48000 -q
-    ;;
+playback=(-D "$dev" -f S16_LE -c 2 -q)
+if ((zxr)); then
+	# PCM 5 requests non-audio for its own stream, without changing PCM 4.
+	playback[1]="hw:$card,5"
+	# ZxR uses 4 KiB periods. Match the mmap path and ring size
+	# exercised by the ZxR PCM tests.
+	playback+=(-M -N -t raw --period-size=1024 --buffer-size=16384)
+else
+	non_audio=1
+	iecset -D "hw:$card" audio off >/dev/null
+fi
+
+case $codec in
+	ac3|dts)
+		ffmpeg -v error -i "$file" -map 0:a:0 -c:a copy -f spdif - \
+			| aplay "${playback[@]}" -r "$rate"
+		;;
+	*)
+		ffmpeg -v error -i "$file" -map 0:a:0 -vn -c:a ac3 -b:a 640k -ar 48000 -ac 6 -f spdif - \
+			| aplay "${playback[@]}" -r 48000
+		;;
 esac

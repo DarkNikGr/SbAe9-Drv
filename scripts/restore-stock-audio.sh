@@ -83,6 +83,10 @@ FILES=(
     /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
     /usr/local/share/creative-ae9/ae7/00-ae7-override.rules
     /usr/local/share/creative-ae9/ae7/ae7-override.conf
+    # the firmware extractors dkms-install.sh puts there
+    /usr/local/share/creative-ae9/extract_firmware.py
+    /usr/local/share/creative-ae9/extract_overlay.py
+    /usr/local/share/creative-ae9/extract_hpeq.py
     # the AE-7 test kits' files
     /etc/modprobe.d/ae7-kit.conf
     /etc/modules-load.d/ae7-kit.conf

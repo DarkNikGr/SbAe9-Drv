@@ -1572,12 +1572,12 @@ static void ae7_sd_off(struct creative_chip *chip, unsigned int base)
 	u32 ctl;
 
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
-	writel((ctl & ~SD_CTL_DMA_START) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	ae9_writel_flush(chip, (ctl & ~SD_CTL_DMA_START) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	spin_lock_irqsave(&chip->lock, flags);
-	writel(readl(chip->hda_regs + AZX_REG_INTCTL) & ~BIT((base - 0x80) / 0x20),
+	ae9_writel_flush(chip, readl(chip->hda_regs + AZX_REG_INTCTL) & ~BIT((base - 0x80) / 0x20),
 	       chip->hda_regs + AZX_REG_INTCTL);
 	spin_unlock_irqrestore(&chip->lock, flags);
-	writeb(SD_INT_DESC_ERR | SD_INT_FIFO_ERR | SD_INT_COMPLETE,
+	ae9_writeb_flush(chip, SD_INT_DESC_ERR | SD_INT_FIFO_ERR | SD_INT_COMPLETE,
 	       chip->hda_regs + base + AZX_REG_SD_STS);
 }
 

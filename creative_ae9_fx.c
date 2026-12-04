@@ -417,7 +417,7 @@ void creative_ae9_fx_remove(struct creative_chip *chip)
 }
 
 /* num/den as IEEE-754 single bits, without the FPU. |num/den| >= 2^-16. */
-static u32 fx_f32(s32 num, u32 den)
+u32 fx_f32(s32 num, u32 den)
 {
 	u64 q;
 	u32 sign = num < 0 ? BIT(31) : 0, mant;

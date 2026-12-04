@@ -162,7 +162,7 @@ The AE-7 has its own pair, `creative-ae7.conf` and `89-ae7-pipewire.rules`
 same way; the rule only acts on an AE-7 this driver runs, so it's safe to
 install on any PC.
 
-The packages also start the AE-9's outputs (and the AE-7's, since 0.13.0) at
+The packages also start the AE-9, AE-7 and experimental ZxR outputs at
 -36 dB when WirePlumber has no saved volume for them: `config/50-ae9-safe-volume.conf` (WirePlumber 0.5,
 into `/usr/share/wireplumber/wireplumber.conf.d/`) or
 `config/51-ae9-safe-volume.lua` (WirePlumber 0.4's `main.lua.d`).

@@ -76,7 +76,7 @@ working without it.
 - Speaker Distance, Bass Redirect/Crossover, Full-Range: a listening
   test is running (jacks: front RCA, Rear, C/Sub); keep these 🟡 until
   measured.
-- DBpro absent/late hotplug and resume.
+- DBpro absent at probe, and suspend/resume with the DBpro present.
 - AC-3/DTS: a receiver on the optical output should report Dolby Digital / DTS 5.1.
 
 

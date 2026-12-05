@@ -65,11 +65,11 @@ an owner, a test, and a commit on `zxr-v2`.
 
 | # | Work | Branch / tree | Session | State |
 |---|---|---|---|---|
-| A | 600 Ω persistence, speaker ordering, surround mute | `v2-output` / `zxr-v2-a` | ses_db7d5f00bffeGHI5a2lOQ7ADyR | running |
+| A | 600 Ω persistence, speaker ordering, surround mute | `v2-output` / `zxr-v2-a` | ses_db7d5f00bffeGHI5a2lOQ7ADyR | merged `c977c30`; test parser follow-up |
 | B | pin-config defaults, Direct 192K pin, bass/capture defaults | `v2-codec` / `zxr-v2-b` | ses_db7d5d30affeoS2J6epZ291q1S | merged `84b5c7d` |
 | C | PCM-busy gate, fresh defaults, new tests | `v2-tests` / `zxr-v2-c` | ses_db7d5bc7effegxPFisA2V9BOgv | merged `b8c902b` |
-| D | install/uninstall automation + docs | `v2-install` / `zxr-v2-d` | ses_db7d5a3a9ffePZEfZcKTcejyem | running |
-| E | SBC Full-Range, 600 Ω refresh, DBpro labels | SBC `zxr-v2` | ses_db7d58d7cffeQk1ld2KkIaLaIo | running |
+| D | install/uninstall automation + docs | `v2-install` / `zxr-v2-d` | ses_db7d5a3a9ffePZEfZcKTcejyem | merged `27cecc3` |
+| E | SBC Full-Range, 600 Ω refresh, DBpro labels | SBC `zxr-v2` | ses_db7d58d7cffeQk1ld2KkIaLaIo | done `da11513`, 529 tests |
 
 Merge order after review: B (codec init) -> A (output) -> C (tests) -> D
 (install), then E (SBC, separate repo). Run the full hardware suite after
@@ -130,3 +130,16 @@ pass. Hardware checks pending until all merges land.
 ## Closed gaps
 
 (none yet)
+
+### Hardware verification log
+
+- 2026-12-06: installed merged driver; fresh bind (udev restore rule aside)
+  gives Full-Range 0/0, Capture 93,93, Mic Gain 3, Output Headphones,
+  Speaker Config 2.0, no pin-config readback warnings.
+- Found: pin configs are overwritten after the DSP firmware load; B is
+  re-applying them post-DSP.
+- Found: the two new focused tests parsed fake amixer output and fail on
+  the real card; A/B are fixing their own scripts.
+- Found: udev `90-alsa-restore.rules` restores state on module reload;
+  C is neutralising it during the fresh-default reload.
+- SBC `zxr-v2` pushed at `da11513`; 529/529 tests.

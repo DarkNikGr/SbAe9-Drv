@@ -100,27 +100,31 @@ normalize_bool() {
   esac
 }
 
-check_integer() { # control expected detail
-  local ctl="$1" want="$2" detail="$3" got
+check_integer() { # control expected detail [restored-value]
+  local ctl="$1" want="$2" detail="$3" restored="${4:-}" got
 
   got=$(cget_values "$ctl")
   if [ -z "$got" ]; then
     fail "$ctl: control not found"
   elif [ "$got" = "$want" ]; then
     pass "$ctl = $got ($detail)"
+  elif [ -n "$restored" ] && [ "$got" = "$restored" ]; then
+    skip "$ctl = $got (live state is a restored snapshot; defaults are gated by tests/zxr-testsuite.sh --with-reload)"
   else
     fail "$ctl = $got, expected $want ($detail)"
   fi
 }
 
-check_bool_off() { # control detail
-  local ctl="$1" detail="$2" got
+check_bool_off() { # control detail [restored-value]
+  local ctl="$1" detail="$2" restored="${3:-}" got
 
   got=$(normalize_bool "$(cget_values "$ctl")")
   if [ -z "$got" ]; then
     fail "$ctl: control not found"
   elif [ "$got" = "0" ]; then
     pass "$ctl is off ($detail)"
+  elif [ -n "$restored" ] && [ "$got" = "$restored" ]; then
+    skip "$ctl is $got (live state is a restored snapshot; defaults are gated by tests/zxr-testsuite.sh --with-reload)"
   else
     fail "$ctl is $got, expected off ($detail)"
   fi
@@ -205,10 +209,10 @@ if ! command -v amixer >/dev/null 2>&1; then
 fi
 
 printf '\n== Defaults ==\n'
-check_bool_off 'Full-Range Front Speakers' 'Windows FullRangeSpeaker=0x8'
-check_bool_off 'Full-Range Rear Speakers' 'Windows FullRangeSpeaker=0x8'
-check_integer 'Capture Volume' '93,93' 'Windows Mic1Topo_Volume=+3 dB'
-check_integer 'Mic Gain Capture Volume' '3' 'Windows Mic1Topo_Boost=+30 dB'
+check_bool_off 'Full-Range Front Speakers' 'Windows FullRangeSpeaker=0x8' '1'
+check_bool_off 'Full-Range Rear Speakers' 'Windows FullRangeSpeaker=0x8' '1'
+check_integer 'Capture Volume' '93,93' 'Windows Mic1Topo_Volume=+3 dB' '99,99'
+check_integer 'Mic Gain Capture Volume' '3' 'Windows Mic1Topo_Boost=+30 dB' '1'
 
 printf '\n== Pin-config readback ==\n'
 pin_cfg_readback

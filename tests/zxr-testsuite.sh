@@ -508,7 +508,8 @@ pcm_state() {
   local dev="$1"
   local file="/proc/asound/$CARD_ID/$dev/sub0/status"
   [ -r "$file" ] || { printf 'missing\n'; return 1; }
-  sed -n 's/^state: //p' "$file" | head -n 1
+  # Some kernels print "state: RUNNING", others just "closed".
+  sed -n '1{s/^state: //;p;}' "$file"
 }
 
 pcm_hw_rate() {
@@ -2507,7 +2508,7 @@ direct_192k_debugfs_test() {
   local name='stream: Direct 192 kHz pin/clock readback (debugfs)'
   local orig_out wav st rate text psf gpio
   local out_name nid pb_fmt prep conv front acm
-  local pid play_rc ok=1 detail=""
+  local pid play_rc ok=1 detail="" orig_direct=""
 
   if [ "$AUDIO_OK" -ne 1 ]; then
     record "$name" SKIP "${AUDIO_SKIP_WHY:-PCM busy}"
@@ -2542,6 +2543,14 @@ direct_192k_debugfs_test() {
     return
   fi
 
+  # The test checks the RCA Direct path; the remembered Direct Output may be
+  # Headphones, which correctly drives ACM (0xc0) and not the front pin.
+  orig_direct=$(ctl_cget_enum 'Direct Output')
+  if [ -n "$orig_direct" ]; then
+    save_ctrl 'Direct Output' "$orig_direct"
+    set_enum 'Direct Output' 'Speakers' >/dev/null 2>&1 || true
+  fi
+
   # Pre-warm sudo so the reads fit inside the 8 s stream.
   sudo -n true >/dev/null 2>&1 || true
   LC_ALL=C timeout 25 aplay -q -D "hw:$CARD_ID,0" \
@@ -2567,6 +2576,10 @@ direct_192k_debugfs_test() {
 
   wait "$pid" 2>/dev/null
   play_rc=$?
+  # Direct Output is only writable while Direct is selected.
+  if [ -n "$orig_direct" ]; then
+    set_enum 'Direct Output' "$orig_direct" >/dev/null 2>&1 || true
+  fi
   set_enum 'Output Select' "$orig_out"
 
   if [ -z "$text" ]; then

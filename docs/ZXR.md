@@ -36,7 +36,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Feature | Status | What is done | What remains |
 | --- | --- | --- | --- |
 | Stereo playback (ACM headphones, front RCA) | ✅ | 44.1–192 kHz, S16/S32, real-time | — |
-| Direct Stereo (PCM 0, `Output Select`) | ✅ | single sink; 44.1/48/96/192 kHz; 96↔192 without a GPIO reset; follows Headphones→ACM / Speakers→RCA | — |
+| Direct Stereo (PCM 0, `Output Select`) | ✅ | single sink; 44.1/48/96/192 kHz; 96↔192 without a GPIO reset; `Direct Output` switches Headphones/RCA without leaving Direct | — |
 | 5.1 analog (front, rear, C/Sub) | ✅ | 6 ch real-time, CTHDA BDL fix; RL/RR and C/LFE measured | — |
 | Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
@@ -412,6 +412,12 @@ on the ACM; Speakers→Direct left pin `0x0b` at `0x40` and pin `0x10` at
 `0x00`, and the front RCA loop measured 1 kHz at 73.7M. A Direct stream
 is line level and the hardware Master may not apply to converter `0x06`,
 so turn the ACM knob down before the first test.
+
+While Direct is selected, `Direct Output` chooses its analog pin:
+`Headphones` (ACM relay, pin `0x10`) or `Speakers` (front RCA, pin `0x0b`).
+It changes the relay and pin without touching `Output Select` or the Direct
+DMA stream, so the SBC's Speakers/Headphones radios stay usable inside
+Direct. Leaving Direct still returns to the output selected before it.
 
 Leaving Direct while a PCM is still open above 96 kHz returns `-EBUSY`
 and keeps Direct selected. The 192→96 kHz clock change races the held

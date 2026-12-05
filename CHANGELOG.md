@@ -33,6 +33,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sink back to stereo (Direct is 2.0) and restores 5.1 when it ends.
   Speaker Config follows the stream itself: a running six-channel PCM 0
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
+- **Direct Output switches Headphones/Speakers inside Direct.** A new
+  `Direct Output` enum drives the ACM/front-RCA relay and pin while
+  `Output Select` stays Direct Stereo; the Direct DMA stream keeps
+  running. SBC's output radios use it while Direct is on, so changing
+  output no longer means leaving Direct.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving

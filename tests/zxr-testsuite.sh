@@ -91,6 +91,7 @@ readonly EXPECTED_CONTROLS=(
   'Full-Range Rear Speakers'
   'Rear RCA In Mute'
   'Output Select'
+  'Direct Output'
   'SBX'
   'EQ'
   'EQ Preset'

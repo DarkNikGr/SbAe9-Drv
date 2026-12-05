@@ -1004,6 +1004,91 @@ out:
 	return err;
 }
 
+/* Direct Stereo's own output, independent of the Output Select value. */
+static const char * const zxr_direct_output_names[] = { "Headphones", "Speakers" };
+
+static int zxr_direct_output_info(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_info *info)
+{
+	return snd_ctl_enum_info(info, 1, ARRAY_SIZE(zxr_direct_output_names),
+				 zxr_direct_output_names);
+}
+
+static int zxr_direct_output_get(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.enumerated.item[0] = chip->zxr_direct_hp ? 0 : 1;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_direct_output_put(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	unsigned int item = value->value.enumerated.item[0];
+	bool hp, was_hp;
+	int err;
+
+	if (item > 1)
+		return -EINVAL;
+	hp = item == 0;
+
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_mixer_ready(chip);
+	if (err)
+		goto out;
+	if (chip->zxr_output != ZXR_DIRECT || !chip->zxr_output_valid) {
+		err = -EBUSY;
+		goto out;
+	}
+	if (hp == chip->zxr_direct_hp)
+		goto out;
+
+	was_hp = chip->zxr_direct_hp;
+	/* Mute both analog pins; the Direct DMA stream keeps running. */
+	err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
+	err = err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+	if (err) {
+		chip->zxr_direct_hp = was_hp;
+		goto out;
+	}
+	chip->zxr_direct_hp = hp;
+	err = hp ? zxr_select_acm_hp(chip) : zxr_select_rca(chip);
+	err = err ?: (hp ? zxr_enable_acm_hp_pins(chip) :
+			   zxr_enable_rca_pins(chip));
+	if (err) {
+		int recovery = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
+
+		recovery = recovery ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+		chip->zxr_direct_hp = was_hp;
+		recovery = recovery ?: (was_hp ? zxr_select_acm_hp(chip) :
+						  zxr_select_rca(chip));
+		recovery = recovery ?: (was_hp ? zxr_enable_acm_hp_pins(chip) :
+						  zxr_enable_rca_pins(chip));
+		if (recovery)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: Direct output recovery failed (%d)\n",
+					     recovery);
+		goto out;
+	}
+	err = 1;
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_direct_output = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Direct Output",
+	.info = zxr_direct_output_info,
+	.get = zxr_direct_output_get,
+	.put = zxr_direct_output_put,
+};
+
 static const struct snd_kcontrol_new zxr_output = {
 	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
 	.name = "Output Select",
@@ -1080,6 +1165,7 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	int err = zxr_add_outfx_controls(chip);
 
 	err = err ?: snd_ctl_add(chip->card, snd_ctl_new1(&zxr_output, chip));
+	err = err ?: snd_ctl_add(chip->card, snd_ctl_new1(&zxr_direct_output, chip));
 	if (err)
 		return err;
 	/* Add last: keeps the mixer IDs of the controls above unchanged. */

@@ -55,11 +55,20 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | done |
 | 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | done |
 | 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | done |
-| 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | running |
+| 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | done |
 | 10 install | ses_db802c62dffe7EjZEmDvPBs120 | done |
 
 Wave 2 (fixes) opens when 08-gap-matrix.md has a ranked list; each row gets
 an owner, a test, and a commit on `zxr-v2`.
+
+Planned wave 2 (5 agents, one batch):
+1. 600 Ω persistence (requested load survives output switch/suspend; the
+   panel has `RetainHeadphoneLoadSettings`).
+2. Direct 96↔192 DAC reset + 192K-select pin, mute ordering, surround mute.
+3. Pin-config defaults 0x71c–0x71f for 0x0b–0x13.
+4. Bass-management and capture defaults.
+5. Test harness: PCM-busy gate, fresh-default run with alsa-state stopped,
+   stale `zxr-linegain-test.py`, doc counts.
 
 ## Wave 1 results
 
@@ -94,6 +103,11 @@ an owner, a test, and a commit on `zxr-v2`.
 - 08 parity: no confirmed P0. Priority P1: DDL/DTS (software encoder),
   6-ch What U Hear, bass default, capture defaults, Direct-exit >96 kHz,
   generic DSP image/overlay, Direct DAC reset.
+- 09 tests: 72-test coverage map + 43 new tests + 10 hardware-only.
+  PipeWire holds PCM 0, so playback tests need a busy gate/`--release-pipewire`.
+  Docs say 43/43 vs suite 72; `zxr-linegain-test.py` is stale; alsa-state
+  masks fresh defaults; output switch does `snd_pcm_stop_xrun` although
+  docs claim the stream keeps running.
 - 10 install: the repo installs only the module/tools; udev, modprobe.d,
   dracut and PipeWire files are manual. `--remove` leaves stale files.
   Firmware: do not alias `ctefx.bin` with the AE-9 image.

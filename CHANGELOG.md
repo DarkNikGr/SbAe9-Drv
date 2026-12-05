@@ -46,6 +46,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   Out` and `DBpro Rear RCA In`, so the Linux sound settings show `Sound
   Blaster ZxR DBpro ...` instead of a generic (and localized) "Line In".
   The ALSA PCMs use `Sound Blaster ZxR DBpro ...` as well.
+- **Leaving Direct above 96 kHz is refused.** A PCM still open at 192 kHz
+  makes the Direct→processed teardown race the 192→96 kHz clock change in
+  `zxr_restore_processed_route()`. The output put now returns `-EBUSY`,
+  logs it and keeps Direct selected until the stream is closed or reopened
+  at 96 kHz. The next switch then runs cleanly. A failed
+  `zxr_apply_output()` now logs the target and error too.
 - **The Direct clock switch no longer pulses GPIO.** `zxr_direct_clock()`
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0

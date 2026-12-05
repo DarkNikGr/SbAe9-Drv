@@ -909,6 +909,20 @@ retry:
 		goto out;
 
 	runtime = chip->playback_substream ? chip->playback_substream->runtime : NULL;
+	/*
+	 * Leaving Direct while a >96 kHz stream is still open makes the teardown
+	 * race the 192->96 clock change (zxr_restore_processed_route ->
+	 * zxr_direct_clock(false)). Keep Direct selected until the stream is
+	 * closed or reopened at 96 kHz, then let the next switch run cleanly.
+	 */
+	if (previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
+	    runtime->rate > 96000) {
+		dev_info_ratelimited(chip->dev,
+				     "ZxR: staying Direct; close the %u Hz stream (or use 96 kHz) before changing output\n",
+				     runtime->rate);
+		err = -EBUSY;
+		goto out;
+	}
 	/* ALSA publishes PREPARED after our prepare callback returns. Never
 	 * wait for its transaction lock while holding the driver's mutex.
 	 */
@@ -942,6 +956,13 @@ retry:
 	/* Both processed outputs use the same DAC and DMA stream. */
 	err = zxr_apply_output(chip, output);
 	if (err) {
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: output switch to %s failed (%d); trying %s\n",
+				     output == ZXR_HEADPHONES ? "Headphones" :
+				     output == ZXR_SPEAKERS ? "Speakers" : "Direct",
+				     err,
+				     previous == ZXR_HEADPHONES ? "Headphones" :
+				     previous == ZXR_SPEAKERS ? "Speakers" : "Direct");
 		chip->zxr_direct_hp = previous_direct_hp;
 		recovery = zxr_apply_output(chip, previous);
 		if (recovery) {

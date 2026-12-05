@@ -410,6 +410,11 @@ on the ACM; Speakers→Direct left pin `0x0b` at `0x40` and pin `0x10` at
 is line level and the hardware Master may not apply to converter `0x06`,
 so turn the ACM knob down before the first test.
 
+Leaving Direct while a PCM is still open above 96 kHz returns `-EBUSY`
+and keeps Direct selected. The 192→96 kHz clock change races the held
+stream; close it, or reopen it at 96 kHz, and switch then. At 96 kHz and
+below the switch is immediate.
+
 The Direct 96↔192 kHz clock switch no longer sends a GPIO reset pulse.
 An earlier `zxr_direct_clock()` drove GPIO pins 5, 2 and 3 low and pin 0
 low then high around the change. No capture backs that sequence, and pin

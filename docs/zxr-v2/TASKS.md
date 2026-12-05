@@ -47,16 +47,16 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 
 | # | Session | State |
 |---|---|---|
-| 1 package | ses_db804fa5cffemaHSf5YiXnsJSz | running |
+| 1 package | ses_db804fa5cffemaHSf5YiXnsJSz | done |
 | 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | done |
-| 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | running |
+| 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | done |
 | 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | running |
 | 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
 | 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | running |
 | 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | running |
 | 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | running |
 | 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | running |
-| 10 install | ses_db802c62dffe7EjZEmDvPBs120 | running |
+| 10 install | ses_db802c62dffe7EjZEmDvPBs120 | done |
 
 Wave 2 (fixes) opens when 08-gap-matrix.md has a ranked list; each row gets
 an owner, a test, and a commit on `zxr-v2`.
@@ -69,6 +69,17 @@ an owner, a test, and a commit on `zxr-v2`.
   1/1, capture defaults, GPIO 4 unused. DBpro is bound to MSHDAudio on
   Windows, so it is not a parity target.
 - Live check confirms Linux `Full-Range Front/Rear = 1/1`, so A2 is real.
+- 01 package: 8 top-level FLS chains, identical 2014↔2020; the 655,436-byte
+  primary is SHA `90ba1de2…` (same as the AE-9 image), while the ZxR loads
+  `ctefx.bin` `dcf71cab…`. Which chain the ZxR selector loads is still open.
+  `.hda` files are PKCS#7 signed containers, not verb tables.
+- 03 kernel: `\GPDHDA` IOCTL `0x4000a600` sub 5 is raw HDA verb injection;
+  pin-config writer `0x71c-0x71f` confirmed missing in Linux; PMR1
+  `0x18b030` and Port D 10 kΩ differ; ctHDb common init table only partly
+  mirrored.
+- 10 install: the repo installs only the module/tools; udev, modprobe.d,
+  dracut and PipeWire files are manual. `--remove` leaves stale files.
+  Firmware: do not alias `ctefx.bin` with the AE-9 image.
 
 ## Closed gaps
 

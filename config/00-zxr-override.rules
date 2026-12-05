@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 3xHelix
+# Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
+# to snd-hda-codec-creative-ae9 instead of snd_hda_intel. The driver takes a
+# ZxR only when loaded with zxr=<its PCI address> (see
+# /etc/modprobe.d/ae0-zxr-override.conf).
+# At boot the module (loaded early by modules-load.d/creative-ae9.conf) and
+# this rule race: a driver already registered isn't offered a device whose
+# driver_override is set later, so the rule then asks for a probe
+# (drivers_probe: nothing binds while the module isn't loaded; a bound card
+# is left as it is). Installed by scripts/dkms-install.sh.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0012", ATTR{subsystem_device}=="0x0033", ATTR{driver_override}="snd-hda-codec-creative-ae9", RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"

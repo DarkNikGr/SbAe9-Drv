@@ -710,12 +710,25 @@ own input descriptor, DMA buffer and converter. The ACM playback and
 microphone endpoints remain on device 0. The loopback's position in the
 playback processing chain and its signal level need hardware validation.
 
-For desktop exposure, stage `config/creative-zxr.conf` in
+For desktop exposure, run `sudo scripts/dkms-install.sh` with the ZxR
+installed. It detects the card's PCI address (`lspci -D -d 1102:0012`,
+subsystem `1102:0033`) and installs the persistent boot wiring:
+`/etc/modprobe.d/ae0-zxr-override.conf` (the `zxr=<BDF>` option and the
+`snd_hda_intel` fallback), `/etc/udev/rules.d/00-zxr-override.rules`,
+`/etc/udev/rules.d/89-zxr-pipewire.rules`, the profile set and path
+(`config/creative-zxr.conf`, `config/creative-zxr-output.conf`) and the
+dracut omit. `--dry-run` prints the exact writes, `--check` verifies them
+and the firmware (exiting non-zero if one is missing or wrong), and
+`--remove` removes only what it installed; the
+persistent recipe replaces the manual copies. The manual fallback is to
+stage `config/creative-zxr.conf` in
 `/usr/share/alsa-card-profile/mixer/profile-sets/`,
 `config/creative-zxr-output.conf` in
 `/usr/share/alsa-card-profile/mixer/paths/`, and
 `config/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
-ZxR kit. The profile uses the ZxR-specific `creative-zxr-output` path,
+ZxR kit. The script is the supported path for the override and modprobe
+files; for a hand copy, take their exact content from `--dry-run`. The
+profile uses the ZxR-specific `creative-zxr-output` path,
 which maps Master but deliberately leaves `Output Select` to the driver
 and SbAe9-SBC. The generic `analog-output` path contains an `Output
 Select` element with a Speakers option, and ACP would rewrite the ZxR's
@@ -730,8 +743,8 @@ DBpro Rear RCA In** (the profile description is prefixed with the card
 name).
 The **Analog Stereo Duplex + What U Hear** profile exposes the mic and
 the loopback as separate sources, and the mic-only duplex profile is
-available as a fallback. The boot addon and the desktop files are
-separate artifacts.
+available as a fallback. The persistent recipe above and the one-shot early
+addon (below) are separate; the addon remains the experimental fallback.
 
 If the udev rule is already installed, the profile and its mixer paths
 can also be installed in the corresponding
@@ -749,6 +762,14 @@ It starts new output routes at -36 dB. WirePlumber 0.4 uses
 `config/51-ae9-safe-volume.lua` in `/etc/wireplumber/main.lua.d/` for the
 same default on all new output routes. WirePlumber can still restore a
 previously saved volume.
+
+After the first successful start, save the mixer state with
+`sudo alsactl store` (the installer prints this step too). Both the
+persistent wiring and the early addon need `/lib/firmware/ctefx.bin`, the
+ZxR image (655436 bytes, SHA-256 `dcf71cab…`). It is not the AE-9's
+`/lib/firmware/creative-ae9/ctefx-desktop.bin` (`90ba1de2…`): the two have
+the same size but different contents. `dkms-install.sh --check` fails if
+`ctefx.bin` is missing, the wrong size, or the AE-9 image.
 
 Build the module for the kernel you intend to boot. The addon below is for
 an initramfs-tools image with uncompressed stock audio modules and

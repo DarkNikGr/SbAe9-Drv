@@ -51,7 +51,7 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | done |
 | 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | done |
 | 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | done |
-| 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
+| 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | done |
 | 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | done |
 | 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | done |
 | 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | done |
@@ -108,6 +108,11 @@ Planned wave 2 (5 agents, one batch):
   Docs say 43/43 vs suite 72; `zxr-linegain-test.py` is stale; alsa-state
   masks fresh defaults; output switch does `snd_pcm_stop_xrun` although
   docs claim the stream keeps running.
+- 05 usermode: SBZ.exe → COM CtHdaMgr → IOCTL 0x77774000; CTAudEp for
+  endpoint/master; effects are software APO + DSP. Windows defaults are
+  -3.3 dB line-out, +3 dB capture, +30 dB boost; ZxR manual feature set
+  captured. Gaps: speaker EQ/sub gain, polarity/centre, Mic EQ, monitor
+  level, Full-Range UI, stock profiles, hotkeys, retain-high-gain.
 - 10 install: the repo installs only the module/tools; udev, modprobe.d,
   dracut and PipeWire files are manual. `--remove` leaves stale files.
   Firmware: do not alias `ctefx.bin` with the AE-9 image.

@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """
-ZxR DBpro RCA line-in gain / mute / regression test.
+ZxR DBpro RCA line-in mute / regression test.
 
-Tests the ZxR driver's "Line In Capture Volume" (0..99 = -90..+9 dB, 0 dB at
-90) and "Line In Capture Switch" for the DBpro RCA line-in (PCM 6, codec 2
-ADC 0x08), plus the optical-in, mic and optical-out paths.
+Current drivers expose the DBpro RCA input as a mute-only pin (PCM 6,
+codec 2, pin 0x11) through "Rear RCA In Mute Switch" (on = unmuted).
+The old "Line In Capture Volume" was removed: ADC 0x08's input amp reads
+back but is not in the captured path.  If an older build still exposes
+that control, the gain sweep runs as a compatibility check; otherwise the
+script says so and tests the mute plus the optical/mic/optical-out paths.
 
 The card's front RCA output is expected to be looped into the DBpro RCA
-input (male-male stereo RCA).  No sudo is used.  If PipeWire / the
-sbae9-audiomon user service hold the card, pass --free-devices to stop them
-for the duration and have them restarted afterwards (user services only).
+input (male-male stereo RCA) for the signal checks.  No sudo is used.  If
+PipeWire / the sbae9-audiomon user service hold the card, pass
+--free-devices to stop them for the duration and have them restarted
+afterwards (user services only).
+
+Use --check-controls to verify the card, driver and control surface
+without opening any PCM (safe on a busy desktop).
 
 Exit codes:
   0  pass
   1  gain or mute test failed
-  2  card / driver / new controls missing ("new driver not loaded")
+  2  card / driver / required control missing
   3  audio devices busy
   4  self-loop not detected
   5  a regression test failed
@@ -44,14 +51,16 @@ OPTICAL_OUT_DEV = 4   # Sound Blaster ZxR DBpro Optical Out
 MIC_CAPTURE_DEV = 0   # ZxR ACM capture (mic)
 PLAYBACK_DEV = 0      # ZxR ACM playback (Speakers)
 
-VOL_CONTROL = "Line In Capture Volume"
-# The working control is the pin-0x11 mute. The first name is the fixed
-# driver; the second is accepted for older builds.
+VOL_CONTROL = "Line In Capture Volume"  # legacy build only; optional
+# The current control is the pin-0x11 mute.  The first name is the fixed
+# driver; the others are accepted for older builds.
 MUTE_CONTROLS = ("Rear RCA In Mute Switch", "Line In Mute Switch", "Line In Capture Switch")
 SW_CONTROL = MUTE_CONTROLS[0]
 SWEEP = [0, 30, 60, 90, 99]
 
-# Controls we change and must restore.
+# Controls we change and must restore.  The legacy volume is included only
+# so an older build that still exposes it is restored; snapshot() skips a
+# missing control and restore() skips a control that is not in the snapshot.
 SNAPSHOT_CONTROLS = [
     "Output Select",
     "Speaker Config",
@@ -328,10 +337,10 @@ def fmt_db(v):
 def main():
     global TMP
     ap = argparse.ArgumentParser(
-        description="ZxR DBpro RCA line-in gain/mute/regression test",
+        description="ZxR DBpro RCA line-in mute/gain/regression test",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Loop the ZxR front RCA output into the DBpro RCA input.\n"
-               "Exit: 0 pass, 1 gain/mute fail, 2 new driver not loaded,\n"
+               "Exit: 0 pass, 1 gain/mute fail, 2 card/driver/control missing,\n"
                "      3 busy, 4 no self-loop, 5 regression fail.")
     ap.add_argument("--seconds", type=float, default=1.0,
                     help="capture length per step (default 1.0)")
@@ -340,6 +349,9 @@ def main():
                          "restart PipeWire afterwards")
     ap.add_argument("--skip-regression", action="store_true",
                     help="skip optical/mic/optical-out checks")
+    ap.add_argument("--check-controls", action="store_true",
+                    help="verify card/driver/controls and exit without "
+                         "opening any PCM (safe on a busy desktop)")
     ap.add_argument("--json", metavar="PATH", help="write results as JSON")
     args = ap.parse_args()
 
@@ -367,8 +379,8 @@ def main():
     if not sw_present:
         print("FAIL: missing line-in mute control (%s)" %
               " / ".join(MUTE_CONTROLS))
-        print("      new driver not loaded (expected the mute-only build)")
-        report["errors"].append("new driver not loaded")
+        print("      the ZxR driver is not loaded or predates the mute-only build")
+        report["errors"].append("required mute control missing")
         return 2
     global SW_CONTROL
     SW_CONTROL = sw_present
@@ -392,12 +404,22 @@ def main():
               "expected full span %+.2f dB" %
               (vol_lo, vol_hi, step_db, zero, expected_span))
     else:
-        print("volume control: absent (expected on this hardware: the "
+        print("volume control: absent (current driver: mute-only; the "
               "ADC 0x08 amp is not in the RCA path)")
         print("                testing the pin-0x11 mute only")
         vol_lo = vol_hi = zero = 0
         step_db = expected_span = 0.0
         points = []
+
+    if args.check_controls:
+        print("\ncontrol check: PASS (no PCM was opened)")
+        report["pass"] = True
+        report["checks"]["control_check"] = True
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as f:
+                json.dump(report, f, indent=2)
+            print("wrote %s" % args.json)
+        return 0
 
     snap = snapshot()
     restart = []

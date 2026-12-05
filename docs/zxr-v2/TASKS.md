@@ -53,7 +53,7 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | done |
 | 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
 | 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | running |
-| 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | running |
+| 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | done |
 | 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | running |
 | 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | running |
 | 10 install | ses_db802c62dffe7EjZEmDvPBs120 | done |
@@ -81,6 +81,12 @@ an owner, a test, and a commit on `zxr-v2`.
   `90ba1de2…` vs installed `ctefx.bin` `dcf71cab…`: same layout, 30.4% of
   bytes differ. Linux sends no boot overlay / MASTERCONTROL handshake.
   Selector matrix located; ZxR row still unproven. No default change.
+- 07 streaming: INF endpoint formats decoded (48k/2ch/24-in-32, 5.1 48k,
+  DirectOut 192k). Direct Mode DSP params 214/215, Stereo Direct mask
+  `0x08003003`. DDL/DTS are software encoders fed by a 6-ch What U Hear;
+  Linux WUH is 2-ch. ASIO ceiling 96 kHz. Fixed 4K/12K periods are the
+  main latency gap; auto speaker-config follow is a deliberate Linux
+  divergence, not a bug.
 - 10 install: the repo installs only the module/tools; udev, modprobe.d,
   dracut and PipeWire files are manual. `--remove` leaves stale files.
   Firmware: do not alias `ctefx.bin` with the AE-9 image.

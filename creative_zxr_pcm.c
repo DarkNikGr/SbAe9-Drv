@@ -152,6 +152,31 @@ static int zxr_rule_ch_by_rate(struct snd_pcm_hw_params *params,
 	return snd_interval_refine(ch, &stereo);
 }
 
+/* A 6-channel frame is 12 (S16) or 24 (S32) bytes, so the 4 KiB period is
+ * not frame-aligned. What U Hear is S32 only: use the 12 KiB period for
+ * six channels and keep the stereo period at 4 KiB, exactly as before.
+ */
+static int zxr_rule_period_by_ch(struct snd_pcm_hw_params *params,
+				 struct snd_pcm_hw_rule *rule)
+{
+	struct snd_interval *ch = hw_param_interval(params,
+						    SNDRV_PCM_HW_PARAM_CHANNELS);
+	struct snd_interval *period = hw_param_interval(params,
+							SNDRV_PCM_HW_PARAM_PERIOD_BYTES);
+	struct snd_interval stereo = { .min = ZXR_PERIOD_BYTES,
+				       .max = ZXR_PERIOD_BYTES,
+				       .integer = 1 };
+	struct snd_interval six = { .min = ZXR_PERIOD_BYTES_6CH,
+				    .max = ZXR_PERIOD_BYTES_6CH,
+				    .integer = 1 };
+
+	if (ch->max <= 2)
+		return snd_interval_refine(period, &stereo);
+	if (ch->min <= 2)
+		return 0;
+	return snd_interval_refine(period, &six);
+}
+
 static int zxr_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
@@ -213,6 +238,30 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 		hw->rates = SNDRV_PCM_RATE_48000;
 		hw->rate_min = 48000;
 		hw->rate_max = 48000;
+		/* Windows reconfigures this capture endpoint to 48 kHz / 6 ch
+		 * while its software encoder runs. The DSP's What U Hear tap
+		 * feeds ADC 0x0a with the speaker mix, so expose 2 or 6
+		 * channels (Windows order FL FR FC LFE RL RR). Two channels
+		 * keep the existing stereo apps unchanged.
+		 */
+		hw->channels_max = 6;
+		hw->period_bytes_max = ZXR_PERIOD_BYTES_6CH;
+		err = snd_pcm_hw_constraint_list(runtime, 0,
+				SNDRV_PCM_HW_PARAM_CHANNELS,
+				&zxr_ch_constraint);
+		if (err < 0)
+			return err;
+		err = snd_pcm_hw_constraint_step(runtime, 0,
+				SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
+				ZXR_PERIOD_BYTES);
+		if (err < 0)
+			return err;
+		err = snd_pcm_hw_rule_add(runtime, 0,
+				SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
+				zxr_rule_period_by_ch, NULL,
+				SNDRV_PCM_HW_PARAM_CHANNELS, -1);
+		if (err < 0)
+			return err;
 		break;
 	default:
 		return -EINVAL;
@@ -822,10 +871,16 @@ static void zxr_wuh_pcm_init(struct creative_chip *chip)
 	pcm->private_free = zxr_wuh_pcm_free;
 	ae9_pcm_track(chip, pcm);
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &zxr_pcm_ops);
+	err = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_CAPTURE,
+				     zxr_chmaps, 6, 0, NULL);
+	if (err < 0)
+		dev_warn(chip->dev,
+			 "ZxR: What U Hear channel map unavailable (%d)\n",
+			 err);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
 					     buffer, buffer);
 	WRITE_ONCE(chip->zxr_wuh_pcm, pcm);
-	dev_info(chip->dev, "ZxR: PCM 2 is What U Hear (48 kHz stereo)\n");
+	dev_info(chip->dev, "ZxR: PCM 2 is What U Hear (48 kHz stereo or 5.1)\n");
 }
 
 static bool zxr_optical_available(struct creative_chip *chip)

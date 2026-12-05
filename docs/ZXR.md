@@ -10,7 +10,7 @@ exposes the rates reported by each converter in the ZxR Windows traces.
 | Headphones and front RCA | 44.1, 48, 88.2, 96, 192 (2 ch); 44.1, 48, 88.2, 96 (6 ch) | `S16_LE` or 24 valid bits in `S32_LE` |
 | Direct Stereo, ACM headphones or front RCA (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
-| What U Hear (device 2) | 48 | 24 valid bits in `S32_LE` |
+| What U Hear (device 2) | 48 (2 or 6 ch) | 24 valid bits in `S32_LE` |
 | DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
 | DBpro RCA line-in (device 6) | 48 | 24 valid bits in `S32_LE` |
 | DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
@@ -50,7 +50,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | ACM 600 Ohm Gain | ✅ | GPIO 1 relay for a 600-ohm load; click is normal, no volume boost | — |
 | Mic capture + InFX (NR, AEC, SVM, Voice Focus, Voice Morphing) | ✅ | SBC input effects audible | — |
 | Hardware Mic Monitor | ✅ | heard in the headphones | — |
-| What U Hear | ✅ | 48 kHz stereo | — |
+| What U Hear | ✅ | 48 kHz stereo, or 6-ch 5.1 for a software encoder | — |
 | Optical Out (PCM 4) | ✅ | loopback 1 kHz | receiver test optional |
 | Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
 | AC-3/DTS passthrough (PCM 5) | ✅ | bitstream verified over the optical loop; PCM 4 stays audio | receiver should show Dolby Digital/DTS |
@@ -534,12 +534,13 @@ IEC958 control must still set the stream type before preparing the stream.
 Sound Blaster Command's Encoder page is card-aware since the ZxR SBC
 patch: it captures What U Hear (PCM 2, stereo) and sends AC-3/DTS **2.0**
 to PCM 5, leaving PCM 4's IEC958 state alone. It is not a 5.1 encoder:
-the ZxR What U Hear is stereo, so 5.1 is supported only as a pre-encoded
-AC-3/DTS file passed through on PCM 5. True Dolby Digital Live/DTS
-Connect inside the ZxR DSP is not implemented and is not feasible from
-the public CA0132 information. The SBC Digital tab's Passthrough
-indicator reads PCM 4 and can stay Off during a real PCM 5 stream; use
-the Encoder page or the passthrough script as the status.
+SBC still uses the stereo What U Hear mapping, so 5.1 is supported there
+only as a pre-encoded AC-3/DTS file passed through on PCM 5. The driver
+also exposes the 6-channel What U Hear above for other encoders. True
+Dolby Digital Live/DTS Connect inside the ZxR DSP is not implemented and
+is not feasible from the public CA0132 information. The SBC Digital tab's
+Passthrough indicator reads PCM 4 and can stay Off during a real PCM 5
+stream; use the Encoder page or the passthrough script as the status.
 
 ### DBpro optical and RCA input
 
@@ -703,12 +704,29 @@ What U Hear into the same output creates a feedback loop.
 
 ## What U Hear
 
-What U Hear is the main codec's stereo playback mix exposed as a separate
-ALSA capture device, `hw:CARD=ZxR,DEV=2`. The first implementation uses
-48 kHz and 24 significant bits in an `S32_LE` container. The PCM has its
-own input descriptor, DMA buffer and converter. The ACM playback and
-microphone endpoints remain on device 0. The loopback's position in the
-playback processing chain and its signal level need hardware validation.
+What U Hear is the main codec's speaker mix exposed as a separate ALSA
+capture device, `hw:CARD=ZxR,DEV=2`. It records at 48 kHz with 24
+significant bits in an `S32_LE` container and accepts two channel counts:
+
+* **2 channels** (the stereo profiles): the existing stereo loopback,
+  `arecord -D hw:ZxR,2 -c 2 -r 48000 -f S32_LE`.
+* **6 channels** (5.1): the DSP's six-channel speaker mix in Windows'
+  order **FL FR FC LFE RL RR**, the format Windows reconfigures this
+  endpoint to for its software encoder. The 5.1 output profile exposes it
+  as "What U Hear 5.1"; `arecord -D hw:ZxR,2 -c 6 -r 48000 -f S32_LE`
+  works in any profile. Six channels use the 12 KiB period (a 4 KiB
+  period is not a whole 6-channel S32 frame); stereo keeps 4 KiB.
+
+The 6-channel tap is the DSP's real speaker mix, not a software upmix:
+Windows runs no capture APO on this board (the INF's `CaptureAPO.AddReg`
+is a dummy), and the same What U Hear ADC/connection (`0x0a`) records six
+level-exact channels on the shared AE-9 path. The full 5.1 content is
+present when `Speaker Config` is `5.1` (a running 6-channel PCM 0 stream
+selects it after about 1.5 s); with a 2.0/2.1 layout the rear/centre
+channels carry whatever the DSP's surround processing produces. The
+"Capture Channel Map" control carries the Windows order when PipeWire or
+`alsactl` sets it. The PCM has its own input descriptor, DMA buffer and
+converter; the ACM playback and microphone endpoints remain on device 0.
 
 For desktop exposure, run `sudo scripts/dkms-install.sh` with the ZxR
 installed. It detects the card's PCI address (`lspci -D -d 1102:0012`,

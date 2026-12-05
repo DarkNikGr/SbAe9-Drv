@@ -58,6 +58,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sink back to stereo (Direct is 2.0) and restores 5.1 when it ends.
   Speaker Config follows the stream itself: a running six-channel PCM 0
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
+- **What U Hear records six channels for a 5.1 encoder.** PCM 2 now takes
+  2 or 6 channels at 48 kHz / `S32_LE`. Six channels are FL FR FC LFE RL
+  RR in the Windows order and use the 12 KiB period; the existing stereo
+  source keeps the 4 KiB period. The 5.1 duplex profile exposes "What U
+  Hear 5.1", while the stereo profiles keep the two-channel source.
+  `tests/zxr-v3-wuh.sh` checks the contract without writing anything.
 - **Direct Output switches Headphones/Speakers inside Direct.** A new
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps

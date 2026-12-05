@@ -35,8 +35,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
-  DAC2PORT and 600 Ohm state as the processed path set them. Only a
-  cross-output Direct entry re-drives the relay. This removes the relay
+  DAC2PORT and 600 Ohm state as the processed path set them, and leaving
+  Direct back to the same output does not touch them either. Only a
+  cross-output Direct move re-drives the relay. This removes the relay
   click and keeps 600 Ohm on across Direct.
 - **Direct Stereo works on the ACM headphones too.** Direct follows the
   output selected before it: Headphones routes converter `0x06` to the

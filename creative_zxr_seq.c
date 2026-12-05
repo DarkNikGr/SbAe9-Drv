@@ -1096,14 +1096,18 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 {
 	bool was_valid = chip->zxr_hp_gain_valid;
 	bool was_high = chip->zxr_hp_high_gain;
-	int err;
+	/* Direct left the ACM relay, DAC2PORT and 600 Ohm exactly as they are. */
+	bool same_relay = chip->zxr_output == ZXR_DIRECT && chip->zxr_direct_hp;
+	int err = 0;
 
-	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x002);
-	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x103);
-	creative_ext_writew(chip, ZXR_GPIO_CTL, 0x105);
-	err = zxr_set_headphone_gain(chip, false);
-	zxr_headphone_gain_notify(chip, was_valid, was_high);
-	err = err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	if (!same_relay) {
+		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x002);
+		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x103);
+		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x105);
+		err = zxr_set_headphone_gain(chip, false);
+		zxr_headphone_gain_notify(chip, was_valid, was_high);
+		err = err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	}
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
@@ -1184,9 +1188,12 @@ static int zxr_enable_speaker_pins(struct creative_chip *chip)
 
 static int zxr_setup_speakers(struct creative_chip *chip)
 {
-	int err;
+	/* Direct from the RCA side already has the speaker relay and DAC2PORT. */
+	bool same_relay = chip->zxr_output == ZXR_DIRECT && !chip->zxr_direct_hp;
+	int err = 0;
 
-	err = zxr_select_rca(chip);
+	if (!same_relay)
+		err = zxr_select_rca(chip);
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	/* The outfx restore sends the speaker block too (levels, delays, bass

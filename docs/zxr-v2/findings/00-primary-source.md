@@ -123,3 +123,32 @@ I2S/ASI pins: `AsiBClkPin=0`, `AsiSyncPin=1`, `AsiSDO0Pin=2`,
   the selector is proven; any experiment is opt-in with a module parameter.
 - `.hda` files are PKCS#7 Certificate Trust Lists with page hashes of the
   sibling DLL, not presets or firmware.
+
+## Hardware verification 2026-12-06 (merged A+B+C)
+
+Fresh bind with `alsa-state` stopped **and** the udev restore rule moved
+aside (`/usr/lib/udev/rules.d/90-alsa-restore.rules`), module reloaded:
+
+```
+Full-Range Front Speakers   off
+Full-Range Rear Speakers    off
+Capture Volume              93,93      (+3 dB)
+Mic Gain Capture Volume     3          (+30 dB)
+Output Select               0          (Headphones)
+Speaker Config              0          (2.0)
+dmesg pin-config warnings   none
+```
+
+The udev rule matters: with it active, a reload runs `alsactl restore` and
+the old state (full-range 1/1, capture 99) masks the new defaults. The test
+harness must neutralise it for the fresh-default window.
+
+Post-bring-up GET_CONFIG_DEFAULT (debugfs `r 1 <nid> 0xf1c 0`) returned
+the codec ROM values, not the INF table, although the immediate readback
+after the write matched (no dmesg warning). The DSP firmware load resets
+the codec side. Fix: re-apply the table after the DSP has started and
+verify there (agent B).
+
+The two focused tests written in wave 2 were validated against fake amixer
+output; on the real card they mis-parsed BOOLEAN/ENUM values. Both are
+being corrected (A/B) before the acceptance run.

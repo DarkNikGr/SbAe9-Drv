@@ -7,6 +7,9 @@ its expertise.
 ## Wave 1 — Windows driver analysis
 
 Source tree: `/home/darknik/work/zxr-v2-win/` (see `manifest.sha256`).
+Primary: 2020 installer payload, driver 6.0.102.0074
+(`release/SBZxRDriverInstaller_x/.../SBZZxRDriver/`). Secondary: 2014 CD
+(driver 6.0.102.0032) for deltas only.
 Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 
 | # | Role | Mission | Output |
@@ -22,11 +25,23 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 9 | Verification designer | Automated + hardware test design per gap; suite extensions | `findings/09-test-plan.md` |
 | 10 | Install-model analyst | Driver-store/service/firmware-update flow; what Linux install must mirror | `findings/10-install-model.md` |
 
+## Concurrency
+
+- Wave 1 was launched with 10 agents before the limit was set; it runs to
+  completion and is not extended.
+- From wave 2 on: **maximum 5 agents at a time**. Split the 10 roles into
+  two batches (1-5, 6-10) or pick the 5 roles the current gaps need.
+- Primary Windows source is the 2020 package (driver 6.0.102.0074); the
+  2014 CD is only for deltas.
+
 ## Wave log
 
 - 2026-12-05: branch `zxr-v2` created in driver/SBC/AudioMon from `zxr-final`.
 - 2026-12-05: acquired the official ZxR install CD (driver 6.0.102.0032) +
   manifest; wave 1 started with 10 parallel analysis agents.
+- 2026-12-05: official 2020 installer acquired and unpacked (Inno Setup
+  5.5.7, driver 6.0.102.0074); it becomes the primary source. Wave 1 is
+  allowed to finish on its own; from wave 2 the cap is 5 concurrent agents.
 
 ### Wave 1 sessions
 

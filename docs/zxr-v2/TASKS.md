@@ -25,7 +25,26 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 ## Wave log
 
 - 2026-12-05: branch `zxr-v2` created in driver/SBC/AudioMon from `zxr-final`.
-- 2026-12-05: acquired Windows package; wave 1 started.
+- 2026-12-05: acquired the official ZxR install CD (driver 6.0.102.0032) +
+  manifest; wave 1 started with 10 parallel analysis agents.
+
+### Wave 1 sessions
+
+| # | Session | State |
+|---|---|---|
+| 1 package | ses_db804fa5cffemaHSf5YiXnsJSz | running |
+| 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | running |
+| 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | running |
+| 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | running |
+| 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
+| 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | running |
+| 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | running |
+| 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | running |
+| 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | running |
+| 10 install | ses_db802c62dffe7EjZEmDvPBs120 | running |
+
+Wave 2 (fixes) opens when 08-gap-matrix.md has a ranked list; each row gets
+an owner, a test, and a commit on `zxr-v2`.
 
 ## Closed gaps
 

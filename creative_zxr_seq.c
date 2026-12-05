@@ -127,6 +127,66 @@ static int zxr_init_verbs(struct creative_chip *chip)
 	return 0;
 }
 
+/*
+ * ZxR pin configuration defaults from ctHda.inf [PinConfig.AddReg],
+ * PinConfig\11020033 (byte-for-byte identical in the 2014 and 2020
+ * packages). Windows applies these through ctHda!0x80dc (HDA verbs
+ * 0x71c..0x71f) for every node; Linux used to leave the codec/BIOS
+ * defaults, so pins 0x0c/0x0e (which the ZxR marks "no physical
+ * connection") kept jack-detect-capable defaults.
+ */
+static const struct {
+	u8 nid;
+	u32 cfg;
+} zxr_pin_configs[] = {
+	{ 0x0b, 0x01047110 },	/* Port G: line out, RCA (front L/R) */
+	{ 0x0c, 0x414510f0 },	/* S/PDIF out 1: no physical connection */
+	{ 0x0d, 0x014510f0 },	/* digital out: optical */
+	{ 0x0e, 0x41c520f0 },	/* S/PDIF in: no physical connection */
+	{ 0x0f, 0x0122711f },	/* Port A: rear headphone */
+	{ 0x10, 0x01017111 },	/* Port D: center/LFE or front-panel HP */
+	{ 0x11, 0x01017114 },	/* Port B: line/mic in 2 or rear L/R */
+	{ 0x12, 0x01a271f0 },	/* Port C: line in 1 */
+	{ 0x13, 0x908700f0 },	/* What U Hear in */
+};
+
+static int zxr_set_pin_configs(struct creative_chip *chip)
+{
+	unsigned int i, byte;
+	u32 cfg, got;
+	int err;
+
+	for (i = 0; i < ARRAY_SIZE(zxr_pin_configs); i++) {
+		cfg = zxr_pin_configs[i].cfg;
+		for (byte = 0; byte < 4; byte++, cfg >>= 8) {
+			err = zxr_write(chip, zxr_pin_configs[i].nid,
+					AC_VERB_SET_CONFIG_DEFAULT_BYTES_0 + byte,
+					cfg & 0xff);
+			if (err)
+				return err;
+		}
+	}
+
+	/* Read back, as mainline's set_pincfg() does; a mismatch is a
+	 * diagnostic, not a reason to abort bring-up.
+	 */
+	for (i = 0; i < ARRAY_SIZE(zxr_pin_configs); i++) {
+		err = zxr_read(chip, ZXR_MAIN_CAD, zxr_pin_configs[i].nid,
+			       AC_VERB_GET_CONFIG_DEFAULT, 0, &got);
+		if (err) {
+			dev_warn(chip->dev,
+				 "ZxR: pin 0x%02x config default read failed (%d)\n",
+				 zxr_pin_configs[i].nid, err);
+		} else if (got != zxr_pin_configs[i].cfg) {
+			dev_warn(chip->dev,
+				 "ZxR: pin 0x%02x config default %#010x, expected %#010x\n",
+				 zxr_pin_configs[i].nid, got,
+				 zxr_pin_configs[i].cfg);
+		}
+	}
+	return 0;
+}
+
 static int zxr_set_clocks(struct creative_chip *chip)
 {
 	static const struct { u8 reg, value; } pll[] = {
@@ -440,11 +500,22 @@ static int zxr_wake_codec(struct creative_chip *chip)
 
 static int zxr_prepare_codec(struct creative_chip *chip)
 {
+	/*
+	 * Port D's 10 kOhm load stays off: ctHda.inf sets only the global
+	 * PortA10KOhmLoad=1 and never PortD10KOhmLoad, so the Windows ZxR
+	 * runs with port A enabled and port D disabled (ctHda!0x9e88).
+	 *
+	 * PMR1 0x18b030 is also left alone. Windows read-modify-writes bits
+	 * 3/4 from PMR1_PDSNS/PMR1_SNSP (INF: PDSNS=1, SNSP unset), but the
+	 * bit meanings come from the AE-7/AE-9 traces and no ZxR cold-start
+	 * capture exists; a blind RMW would change codec power state on an
+	 * unverified assumption. Kept as a documented parity gap.
+	 */
 	static const u8 flags[] = {
 		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
 		0x80 | CONTROL_FLAG_ADC_B_96KHZ, 0x80 | CONTROL_FLAG_ADC_C_96KHZ,
 		0x80 | CONTROL_FLAG_SRC_RATE_96KHZ, CONTROL_FLAG_IDLE_ENABLE,
-		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
+		CONTROL_FLAG_SPDIF2OUT,
 		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
 	};
 	bool mic_asleep = false;
@@ -469,6 +540,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	if (!err)
 		zxr_log_codec_power(chip, "after-reset", false);
 	err = err ?: zxr_mute_pins(chip);
+	err = err ?: zxr_set_pin_configs(chip);
 	/*
 	 * Mic nodes that were already in D3 can remain asleep after the
 	 * group reset. Wake the pin before its converter.
@@ -1357,9 +1429,11 @@ static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
 	int err;
 
 	/*
-	 * Only the clock/rate switch: the GPIO reset pulse that an earlier
-	 * revision sent here (pins 5/2/3 low, pin 0 low, then pin 0 high)
-	 * is not backed by any capture and drives GPIO pin 0 on a live card.
+	 * Clock/rate switch plus the external DAC's range select. The reset
+	 * pulse that an earlier revision sent here (pins 5/2/3 low, pin 0 low,
+	 * then pin 0 high) is not backed by any capture and drives GPIO pin 0
+	 * on a live card; the Windows INF's 192KSR_SelPin (GPIO 4) is part of
+	 * the rate switch, so drive it after the clock write.
 	 */
 	err = ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
 	if (err || active == U32_MAX)
@@ -1369,6 +1443,7 @@ static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_DIRECT_REF_STREAM);
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, ZXR_RCA_SRC_CP);
 	err = err ?: zxr_write_src_clock(chip, target);
+	err = err ?: zxr_gpio_command(chip, high_rate ? 0x104 : 0x004);
 	if (!err)
 		chip->zxr_src_clock = target;
 	return err;

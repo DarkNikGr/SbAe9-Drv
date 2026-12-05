@@ -236,10 +236,12 @@ grep alone can therefore miss the failure.
 ## 5. The `state` debugfs file
 
 The ZxR debugfs directory is named after the PCI device
-(`zxr_debugfs_init()`, `creative_zxr_core.c:809-820`), so on the test machine:
+(`zxr_debugfs_init()`, `creative_zxr_core.c:809-820`), so take the address
+from the card's slot (`lspci -D -d 1102:0012`):
 
-```
-/sys/kernel/debug/0000:2f:00.0/state
+```sh
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)
+ls "/sys/kernel/debug/$BDF/state"
 ```
 
 `state` is mode **0400** (`creative_zxr_core.c:818`); `cmd` is 0600. It is
@@ -264,7 +266,8 @@ DBpro: wakes 1, gone/failed 0, hotplug 0, optical-in -, line-in -
 Manual capture on the test machine (the script prints this itself):
 
 ```sh
-sudo cat /sys/kernel/debug/0000:2f:00.0/state > /tmp/zxr-dbpro-test/state-before.txt
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)
+sudo cat "/sys/kernel/debug/$BDF/state" > /tmp/zxr-dbpro-test/state-before.txt
 ./zxr-dbpro-test.sh --state-file /tmp/zxr-dbpro-test/state-before.txt
 ```
 
@@ -292,8 +295,10 @@ Expected masks:
 * Driver loaded and card registered: `cat /proc/asound/cards` shows `ZxR`;
   `lsmod | grep creative` shows `snd_hda_codec_creative_ae9`.
 * The `zxr=` module parameter must name the card's PCI address on reload.
-  On the test machine: `0000:2f:00.0`
-  (`cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr`).
+  Read the current slot with `lspci -D -d 1102:0012` (the address in
+  `/etc/modprobe.d/ae0-zxr-override.conf` must match; after moving the card
+  to another slot the old address makes the driver skip it). Confirm with
+  `cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr`.
 * PipeWire normally keeps PCM 3 and PCM 6 open. An `arecord` attempt then
   fails with `-EBUSY`, not `-ENODEV`. Stop the user audio stack for the test
   (the script's `--release-pipewire` does this and restarts it) or use the
@@ -379,7 +384,7 @@ card unclaimed (and possibly let `snd_hda_intel` bind it). Always pass
 Stop the holders first (PipeWire keeps the card open), then:
 
 ```sh
-BDF=0000:2f:00.0        # cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # also cat .../parameters/zxr
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 sudo modprobe -r snd-hda-codec-creative-ae9
 sudo modprobe snd-hda-codec-creative-ae9 zxr="$BDF"
@@ -541,9 +546,10 @@ The debugfs limitation is deliberate: the script must not use `sudo`, and
 `state` is 0400. To get the counters as a normal user:
 
 ```sh
-sudo cat /sys/kernel/debug/0000:2f:00.0/state > /tmp/zxr-dbpro-test/state-before.txt
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)
+sudo cat "/sys/kernel/debug/$BDF/state" > /tmp/zxr-dbpro-test/state-before.txt
 # suspend/resume or reload
-sudo cat /sys/kernel/debug/0000:2f:00.0/state > /tmp/zxr-dbpro-test/state-after.txt
+sudo cat "/sys/kernel/debug/$BDF/state" > /tmp/zxr-dbpro-test/state-after.txt
 ./zxr-dbpro-test.sh --state-file /tmp/zxr-dbpro-test/state-before.txt \
                      --state-file-after /tmp/zxr-dbpro-test/state-after.txt
 ```
@@ -607,7 +613,7 @@ $ bash -n /home/darknik/work/zxr-dbpro-test.sh
 bash -n: OK
 
 $ /home/darknik/work/zxr-dbpro-test.sh --dry-run
-... card ZxR (card 4), PCI 0000:2f:00.0
+... card ZxR (card 3), PCI 0000:2c:00.0
 ... PCM 3 'Sound Blaster ZxR DBpro Optical In', PCM 6 'Sound Blaster ZxR DBpro Rear RCA In'
 ... debugfs state not readable as uid 1000 (mode 0400)
 ... PCM 6 dry-run only; no device opened

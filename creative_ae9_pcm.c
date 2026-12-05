@@ -2659,7 +2659,10 @@ static void creative_ae9_opt_new(struct creative_chip *chip)
 /* Windows' 96 kHz recording is the stream format 0x831 and the same	  */
 /* format on node 0x07, nothing else (VM capture 2026-11-05).		  */
 /* ------------------------------------------------------------------ */
-#define CREATIVE_CAP_BDL_MAX		8
+/* Capture BDL entries. The ZxR WUH 5.1 capture needs more than 8 page
+ * entries for arbitrary period layouts (e.g. 8064-byte periods split at
+ * 4 KiB boundaries); 16 also keeps the AE-9 capture path working. */
+#define CREATIVE_CAP_BDL_MAX		16
 
 /*
  * cap_bits: the recording's sample bits, 24 (default) or 32, as Windows'

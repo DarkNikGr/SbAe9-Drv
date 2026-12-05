@@ -128,7 +128,8 @@ pcm_busy() {
 }
 
 hw_field() {	# field, file
-	sed -n "s/^$1: //p" "$2" 2>/dev/null | head -n 1
+	# Strip the rate suffix "48000 (48000/1)" and any trailing detail.
+	sed -n "s/^$1: //p" "$2" 2>/dev/null | head -n 1 | cut -d' ' -f1
 }
 
 capture_probe() {	# channels period_frames buffer_frames outfile
@@ -149,8 +150,8 @@ capture_probe() {	# channels period_frames buffer_frames outfile
 	i=0
 	while [ "$i" -lt 40 ]; do
 		if [ -r "$(pcm_hwparams)" ]; then
-			st=$(sed -n 's/^state: //p' "$(pcm_hwparams)" 2>/dev/null |
-				head -n 1)
+			# Some kernels print "state: RUNNING", others bare.
+			st=$(sed -n '1{s/^state: //;p;}' "$(pcm_status)" 2>/dev/null)
 			case "$st" in
 			RUNNING|PREPARED)
 				cp "$(pcm_hwparams)" "$hw" 2>/dev/null || true
@@ -341,13 +342,13 @@ else
 		hch=$(hw_field channels "$CAP_HW")
 		hfmt=$(hw_field format "$CAP_HW")
 		hrate=$(hw_field rate "$CAP_HW")
-		hper=$(hw_field period_bytes "$CAP_HW")
-		hbuf=$(hw_field buffer_bytes "$CAP_HW")
+		hper=$(hw_field period_size "$CAP_HW")
+		hbuf=$(hw_field buffer_size "$CAP_HW")
 		if [ "$hch" = "6" ] && [ "$hfmt" = "S32_LE" ] && [ "$hrate" = "48000" ]; then
 			record PASS "6-channel capture" \
-				"channels 6, S32_LE, 48000 Hz, period ${hper:-?} B, buffer ${hbuf:-?} B"
-			if [ "${hper:-0}" != "12288" ]; then
-				note "expected a 12288-byte (12 KiB) period for 6 channels; got ${hper:-?}"
+				"channels 6, S32_LE, 48000 Hz, period ${hper:-?} frames, buffer ${hbuf:-?} frames"
+			if [ "${hper:-0}" != "512" ]; then
+				note "probe asked for a 512-frame period; got ${hper:-?}"
 			fi
 		else
 			record FAIL "6-channel capture format" \
@@ -379,8 +380,11 @@ sec "Channel map"
 
 map=$(
 	if have amixer; then
-		amixer -c "$CARD_ID" cget name='Capture Channel Map' 2>/dev/null |
-			sed -n 's/^[[:space:]]*: values=//p' | head -n 1
+		# The chmap is a PCM-interface control; find the What U Hear
+		# device (PCM 2) block in the full control list.
+		amixer -c "$CARD_ID" contents 2>/dev/null |
+			awk '/iface=PCM,name=.*Capture Channel Map.*device=2/ {b=1; next}
+			     b && /^[[:space:]]*: values=/ {sub(/.*values=/, ""); print; exit}'
 	fi
 )
 if [ -z "$map" ]; then

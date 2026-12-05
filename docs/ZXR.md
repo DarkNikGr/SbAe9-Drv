@@ -160,11 +160,14 @@ confirms the mute, select the desired output again with the ALSA
 `ACM 600 Ohm Gain` closes GPIO pin 1's relay, which switches the ACM
 headphone amplifier to handle a 600-ohm load. Upstream describes pin 1 as
 a relay, not a gain stage: a click is normal and the level may barely
-change. It is available only while Headphones is selected; the driver
-briefly mutes the headphone pin while the relay changes and returns it to
-the low-load position after resume or an output change. There is no
-volume interlock: set the level you want first. SBC selects Headphones
-automatically when you pick `600 Ohm (ACM)`.
+change. The control records the requested load and the driver applies it
+while the ACM headphones are selected (processed Headphones or a Direct
+stream on the ACM pin); the request survives Speakers↔Headphones switches
+and suspend/resume. The relay is parked low at shutdown and re-applied on
+bring-up, and reading the control outside Headphones still returns the
+saved request. The driver briefly mutes the headphone pin while the relay
+changes. There is no volume interlock: set the level you want first. SBC
+selects Headphones automatically when you pick `600 Ohm (ACM)`.
 
 ### Playback SBX and equalizer
 

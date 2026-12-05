@@ -26,6 +26,19 @@ is on `main`; it is not a tagged release yet. The fork reports version
   headphone amplifier for a 600-ohm load. A click is normal and the level
   may barely change. The earlier -36 dB Master interlock is removed: the
   switch only needs Headphones selected, and SBC now selects it.
+- **600 Ohm is a persistent request.** `ACM 600 Ohm Gain` records the
+  user's requested load and no longer forces the relay low on every
+  Speakers/Headphones switch; the request also survives suspend/resume
+  (the relay is still parked low at shutdown and re-applied on bring-up).
+  The control keeps reading the request outside Headphones instead of
+  turning into 0. The relay is driven only while the ACM headphones are
+  in the path (processed Headphones or a Direct stream on the ACM pin).
+- **Speakers mute the HP amp first and unmute the front RCA last.** The
+  speaker branch now follows the Windows order: GPIO `0x005` (HP amp off),
+  DAC2PORT `0x24`, then `0x102` (front amp on) last; a failed step mutes
+  the amp lines again. Surround stays `0x103`: the report's `0x003` speaker
+  value is ambiguous because `HeadphoneAlwaysDual=1` may skip the Windows
+  mode-3 GPIO branch, so it is left unchanged pending a live trace.
 - **5.1 is six channels on PCM 0.** With the profile set loaded (a full
   PipeWire restart is needed after installing it), `analog-surround-51`
   opens `hw:ZxR,0` at six channels; AudioMon reports 6 ch and SBC's

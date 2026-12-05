@@ -96,6 +96,20 @@ static int zxr_mute_pins(struct creative_chip *chip)
 	return zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE, 0);
 }
 
+/*
+ * Best-effort safety stop after a failed output switch: mute all three GPIO
+ * amp lines and the two analog output pins. The caller returns the original
+ * error, so the upper layer repeats its own mute.
+ */
+static void zxr_force_amps_off(struct creative_chip *chip)
+{
+	zxr_gpio_command(chip, 0x002); /* front amp off */
+	zxr_gpio_command(chip, 0x003); /* surround amp off */
+	zxr_gpio_command(chip, 0x005); /* HP amp off */
+	zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+	zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
+}
+
 /* ca0132_init_verbs0/1 as used by QUIRK_ZXR, before the firmware. */
 static int zxr_init_verbs(struct creative_chip *chip)
 {
@@ -1101,12 +1115,21 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	int err = 0;
 
 	if (!same_relay) {
-		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x002);
-		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x103);
-		creative_ext_writew(chip, ZXR_GPIO_CTL, 0x105);
-		err = zxr_set_headphone_gain(chip, false);
-		zxr_headphone_gain_notify(chip, was_valid, was_high);
+		/*
+		 * Windows HP relay: front off, surround on, HP amp on. The
+		 * 600 ohm load is a user property (06-gpio-relay.md 4.3), so
+		 * re-apply the request instead of forcing it low. Do it while
+		 * the ACM amp is still muted; on any failure mute the amp and
+		 * the pin rather than leaving an unknown load live.
+		 */
+		err = zxr_gpio_command(chip, 0x002);
+		err = err ?: zxr_gpio_command(chip, 0x103);
+		err = err ?: zxr_apply_headphone_load(chip);
+		err = err ?: zxr_gpio_command(chip, 0x105);
 		err = err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+		if (err)
+			zxr_force_amps_off(chip);
+		zxr_headphone_gain_notify(chip, was_valid, was_high);
 	}
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
@@ -1118,17 +1141,27 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 
 static int zxr_select_rca(struct creative_chip *chip)
 {
-	bool was_valid = chip->zxr_hp_gain_valid;
-	bool was_high = chip->zxr_hp_high_gain;
 	int err;
 
-	/* Windows RCA stereo selection, with the other analog pins muted. */
-	err = zxr_gpio_command(chip, 0x102);
-	err = err ?: zxr_gpio_command(chip, 0x103);
-	err = err ?: zxr_gpio_command(chip, 0x005);
-	err = err ?: zxr_set_headphone_gain(chip, false);
-	zxr_headphone_gain_notify(chip, was_valid, was_high);
-	return err ?: zxr_param(chip, 0x0d, 0x24); /* DAC2PORT: speakers */
+	/*
+	 * Windows speaker order: mute the ACM HP amp first, set DAC2PORT,
+	 * then unmute the front RCA amp last (06-gpio-relay.md 4.2).
+	 *
+	 * Surround stays 0x103: the report's 0x003 speaker value is ambiguous
+	 * on a default ZxR because ctHda.inf sets HeadphoneAlwaysDual=1, which
+	 * may skip the mode-3 GPIO branch entirely (06-gpio-relay.md 4.1 and
+	 * 9.1). Do not change it without a Windows trace.
+	 *
+	 * Do not touch the 600 ohm relay: it is an independent user property
+	 * (06-gpio-relay.md 4.3) and must survive a Speakers selection.
+	 */
+	err = zxr_gpio_command(chip, 0x005);        /* HP amp off first */
+	err = err ?: zxr_param(chip, 0x0d, 0x24);   /* DAC2PORT: speakers */
+	err = err ?: zxr_gpio_command(chip, 0x103); /* surround on */
+	err = err ?: zxr_gpio_command(chip, 0x102); /* front on last */
+	if (err)
+		zxr_force_amps_off(chip);
+	return err;
 }
 
 static int zxr_enable_rca_pins(struct creative_chip *chip)
@@ -1153,13 +1186,20 @@ static int zxr_select_acm_hp(struct creative_chip *chip)
 	bool was_high = chip->zxr_hp_high_gain;
 	int err;
 
-	/* Windows ZxR headphone relay: GPIO 2 low, 3 high, 5 high. */
+	/*
+	 * Windows ZxR headphone relay: GPIO 2 low, 3 high, 5 high. Keep the
+	 * user's 600 ohm request (06-gpio-relay.md 4.3) and apply it while the
+	 * ACM amp is still muted; on failure mute the amp and the pin.
+	 */
 	err = zxr_gpio_command(chip, 0x002);
 	err = err ?: zxr_gpio_command(chip, 0x103);
+	err = err ?: zxr_apply_headphone_load(chip);
 	err = err ?: zxr_gpio_command(chip, 0x105);
-	err = err ?: zxr_set_headphone_gain(chip, false);
+	err = err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	if (err)
+		zxr_force_amps_off(chip);
 	zxr_headphone_gain_notify(chip, was_valid, was_high);
-	return err ?: zxr_param(chip, 0x0d, 0x21); /* DAC2PORT: headphones */
+	return err;
 }
 
 static int zxr_enable_acm_hp_pins(struct creative_chip *chip)

@@ -851,6 +851,15 @@ static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 			err = zxr_stop_playback_route(chip);
 		}
 		err = err ?: zxr_set_dsp_playback_ref(chip, false);
+		/*
+		 * Entering Direct from the same output leaves the relay, DAC2PORT
+		 * and headphone gain exactly as the processed path set them. Do
+		 * not re-drive that GPIO (or reset 600 Ohm); only a Direct entry
+		 * from the other output needs the relay switch.
+		 */
+		if ((chip->zxr_direct_hp && chip->zxr_output == ZXR_HEADPHONES) ||
+		    (!chip->zxr_direct_hp && chip->zxr_output == ZXR_SPEAKERS))
+			return err;
 		/* Unmute during prepare, once the new converter is ready. */
 		return err ?: (chip->zxr_direct_hp ?
 			       zxr_select_acm_hp(chip) : zxr_select_rca(chip));

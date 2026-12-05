@@ -33,6 +33,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sink back to stereo (Direct is 2.0) and restores 5.1 when it ends.
   Speaker Config follows the stream itself: a running six-channel PCM 0
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
+- **Direct on the same output does not touch the relay.** Entering Direct
+  from Headphones (or Speakers) leaves the headphone/speaker relay,
+  DAC2PORT and 600 Ohm state as the processed path set them. Only a
+  cross-output Direct entry re-drives the relay. This removes the relay
+  click and keeps 600 Ohm on across Direct.
 - **Direct Stereo works on the ACM headphones too.** Direct follows the
   output selected before it: Headphones routes converter `0x06` to the
   ACM relay (GPIO 2/3/5, DAC2PORT `0x21`, pin `0x10` `0xc0`), Speakers

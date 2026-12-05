@@ -403,7 +403,9 @@ ACM headphone relay (GPIO 2/3/5 low/high/high, DAC2PORT `0x21`, pin
 `0x10` with `OUT_EN|HP_EN`); selecting it from Speakers keeps the front
 RCA (DAC2PORT `0x24`, pin `0x0b`). The choice is made at the transition
 and kept until the next one, so leaving Direct returns to the same
-Headphones or Speakers route. Measured on the card: Headphones→Direct
+Headphones or Speakers route. Entering Direct from the same output does
+not re-drive the relay, DAC2PORT or 600 Ohm state; only a cross-output
+Direct entry touches them. Measured on the card: Headphones→Direct
 left pin `0x10` at `0xc0` and pin `0x0b` at `0x00`, with the tone heard
 on the ACM; Speakers→Direct left pin `0x0b` at `0x40` and pin `0x10` at
 `0x00`, and the front RCA loop measured 1 kHz at 73.7M. A Direct stream

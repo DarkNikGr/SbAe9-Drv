@@ -88,10 +88,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   the generic path's `Output Select` element. A 5.1↔stereo profile switch
   used to set Output Select to Speakers, moving Direct/Headphones to the
   front RCA. The SBC/driver now own that control across profile changes.
-- **One ZxR PipeWire profile.** The profile uses the standard
-  `analog-output` path. The unused `creative-zxr-output.conf` and
-  `creative-zxr-direct.conf` path files are no longer part of the install
-  instructions; Direct Stereo stays a mode switch on PCM 0.
+- **One ZxR PipeWire profile.** The profile uses the ZxR-specific
+  `creative-zxr-output` path (the generic `analog-output` path rewrote
+  `Output Select` on profile switches). The obsolete
+  `creative-zxr-direct.conf` path is removed; Direct Stereo stays a mode
+  switch on PCM 0.
 - **Playback opens again.** `zxr_pcm_open()` returned the positive result
   of `snd_pcm_hw_constraint_integer()` or the 24-bit `msbits` helper
   before `chip->playback_substream` was set. Those helpers return a

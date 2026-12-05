@@ -59,7 +59,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | ZxR debugfs `cmd`/`state` | ✅ | verb/params/r0/r2 readback verified | — |
 | DBpro wake/retry | 🟡 | probe-gated PCM 3/6; prepare wakes a sleeping DBpro; `-ENODEV` when gone | suspend/resume test |
 | AE-9 RCA unmute race | 🟡 | our read-back reverted; upstream fixing it write-only | upstream patch |
-| Single output sink + AE-9 profile parity | ✅ | 7 profiles, 2 sinks/4 sources, analog-output port | — |
+| Single output sink + AE-9 profile parity | ✅ | 7 profiles, 2 sinks/4 sources, creative-zxr-output port | — |
 | SbAe9-SBC ZxR support | ✅ | installed, 515 tests, Direct is a mode switch | — |
 | SbAe9-AudioMon ZxR support | ✅ | installed, Card selector, 131 tests | — |
 | Native DSD | ❌ | PCM1794A/PCM1798 are PCM-only; DBpro optical ≤ 96 kHz | none possible |
@@ -717,8 +717,7 @@ which maps Master but deliberately leaves `Output Select` to the driver
 and SbAe9-SBC. The generic `analog-output` path contains an `Output
 Select` element with a Speakers option, and ACP would rewrite the ZxR's
 control to Speakers on every profile switch (moving a Direct/Headphones
-stream to the front RCA). The old `creative-zxr-direct.conf` path is not
-part of the profile and should not be installed. The rule matches the
+stream to the front RCA). The old `creative-zxr-direct.conf` path is gone. The rule matches the
 standalone driver only. PipeWire exposes one **Analog Output** port;
 choose Headphones or Speakers with `Output Select` (the SBC output
 selector), not with the port.

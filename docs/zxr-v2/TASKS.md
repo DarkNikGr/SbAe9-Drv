@@ -61,14 +61,19 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 Wave 2 (fixes) opens when 08-gap-matrix.md has a ranked list; each row gets
 an owner, a test, and a commit on `zxr-v2`.
 
-Planned wave 2 (5 agents, one batch):
-1. 600 Ω persistence (requested load survives output switch/suspend; the
-   panel has `RetainHeadphoneLoadSettings`).
-2. Direct 96↔192 DAC reset + 192K-select pin, mute ordering, surround mute.
-3. Pin-config defaults 0x71c–0x71f for 0x0b–0x13.
-4. Bass-management and capture defaults.
-5. Test harness: PCM-busy gate, fresh-default run with alsa-state stopped,
-   stale `zxr-linegain-test.py`, doc counts.
+## Wave 2 — fixes (5 agents, isolated worktrees)
+
+| # | Work | Branch / tree | Session | State |
+|---|---|---|---|---|
+| A | 600 Ω persistence, speaker ordering, surround mute | `v2-output` / `zxr-v2-a` | ses_db7d5f00bffeGHI5a2lOQ7ADyR | running |
+| B | pin-config defaults, Direct 192K pin, bass/capture defaults | `v2-codec` / `zxr-v2-b` | ses_db7d5d30affeoS2J6epZ291q1S | running |
+| C | PCM-busy gate, fresh defaults, new tests | `v2-tests` / `zxr-v2-c` | ses_db7d5bc7effegxPFisA2V9BOgv | running |
+| D | install/uninstall automation + docs | `v2-install` / `zxr-v2-d` | ses_db7d5a3a9ffePZEfZcKTcejyem | running |
+| E | SBC Full-Range, 600 Ω refresh, DBpro labels | SBC `zxr-v2` | ses_db7d58d7cffeQk1ld2KkIaLaIo | running |
+
+Merge order after review: B (codec init) -> A (output) -> C (tests) -> D
+(install), then E (SBC, separate repo). Run the full hardware suite after
+the driver merge; no agent runs hardware tests in parallel.
 
 ## Wave 1 results
 

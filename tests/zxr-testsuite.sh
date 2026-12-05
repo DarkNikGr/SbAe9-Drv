@@ -38,11 +38,31 @@
 #      ./zxr-testsuite.sh --dry-run    preflight + WAV generation only
 #      ./zxr-testsuite.sh --keep       keep the generated WAVs
 #      ./zxr-testsuite.sh --verbose    echo the audio tools' output
+#      ./zxr-testsuite.sh --control-only
+#                                      skip every PCM test, run the read-only
+#                                      control/debugfs contract only
+#      ./zxr-testsuite.sh --release-pipewire
+#                                      stop the user audio stack (PipeWire/
+#                                      WirePlumber/PulseAudio) for the audio
+#                                      tests, restart it afterwards
+#      ./zxr-testsuite.sh --with-reload
+#                                      reload the module to test fresh defaults
+#                                      (needs --release-pipewire and sudo -n)
+#      ./zxr-testsuite.sh --strict-parity
+#                                      turn a missing wave-2/Windows-parity
+#                                      expectation into FAIL instead of SKIP
 #
 #  Exit status: 0 if no test FAILed (SKIPs are not failures), 1 otherwise.
 #
-#  No sudo is required.  The user must be able to open the ZxR control/PCM
-#  devices (normally membership in the "audio" group).
+#  Only the audio tests need the PCM devices.  When another process
+#  (normally PipeWire) holds a PCM, the audio tests SKIP with the owner PID
+#  and a hint instead of failing.  --release-pipewire turns those SKIPs into
+#  real runs.  Control tests run either way.
+#
+#  The read-only debugfs assertions and the fresh-default reload need
+#  passwordless sudo; they SKIP without it.  No sudo is required otherwise.
+#  The user must be able to open the ZxR control/PCM devices (normally
+#  membership in the "audio" group).
 # =============================================================================
 
 set -uo pipefail
@@ -124,17 +144,32 @@ readonly EQ_BANDS=(
 DRY_RUN=0
 KEEP_TEMP=0
 VERBOSE=0
+RELEASE_PW=0
+CONTROL_ONLY=0
+WITH_RELOAD=0
+STRICT_PARITY=0
 
 CARD_NUM=""
 CARD_SHORT=""
 CARD_DESC=""
 CARD_OK=0
 HAVE_WAVS=0
+HAVE_EXTRA_WAVS=0
 TEMP_DIR=""
 
 PLAY_RC=0
 PLAY_MS=0
 PLAY_LOG=""
+
+# PCM gate state.  AUDIO_OK is only meaningful after audio_gate(); the
+# control tests do not depend on it.
+AUDIO_OK=0
+AUDIO_BUSY_REASON=""
+AUDIO_SKIP_WHY=""
+SUDO_OK=-1
+DBG_DIR=""
+PW_STOPPED=0
+declare -a PW_STOPPED_UNITS=()
 
 declare -a R_NAME=() R_STATUS=() R_DETAIL=()
 declare -a SAVED_ORDER=()
@@ -200,6 +235,19 @@ Options:
               (preflight and WAV generation)
   --keep      keep the generated WAVs and logs (prints the temp directory)
   --verbose   also print the audio tools' captured output
+  --control-only
+              skip every PCM test and run only the control/debugfs contract
+  --release-pipewire
+              stop the user audio stack (PipeWire, WirePlumber, PulseAudio)
+              for the duration of the audio tests and restart it afterwards.
+              Audio from other applications stops while the suite runs.
+  --with-reload
+              reload the driver module to check the fresh defaults.  Needs
+              passwordless sudo and --release-pipewire; it also unbinds the
+              AE-9 (same module) for a few seconds.
+  --strict-parity
+              a missing wave-2/Windows-parity expectation FAILs instead of
+              SKIPping (default is a SKIP so a pre-fix tree stays green)
   -h, --help  show this help
 
 The suite addresses the card only as "$CARD_ID" and never as a card number,
@@ -207,6 +255,10 @@ so the Sound Blaster AE-9 ("AE9") is never touched.
 
 Master is never set above 30%.  If it started above 30%, the final restore
 is capped at 30% rather than putting it back above the safety limit.
+
+If another process holds a PCM (PipeWire is the usual one), every audio
+test records SKIP with the owner PID and a "--release-pipewire" hint
+instead of FAILing.  Control tests still run.
 EOF
 }
 
@@ -216,6 +268,10 @@ parse_args() {
       --dry-run) DRY_RUN=1 ;;
       --keep)    KEEP_TEMP=1 ;;
       --verbose) VERBOSE=1 ;;
+      --control-only)     CONTROL_ONLY=1 ;;
+      --release-pipewire) RELEASE_PW=1 ;;
+      --with-reload)      WITH_RELOAD=1 ;;
+      --strict-parity)    STRICT_PARITY=1 ;;
       -h|--help) usage; exit 0 ;;
       *) printf 'Unknown option: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
@@ -329,6 +385,16 @@ restore_all() {
   local ctrl i
   [ ${#SAVED_ORDER[@]} -eq 0 ] && return 0
 
+  # Routing first: "ACM 600 Ohm Gain" is only writable in Headphones and
+  # "Direct Output" only inside Direct, so the dependent controls must be
+  # restored after the output that makes them valid.
+  if [ -n "${SAVED_VALS['Output Select']+x}" ]; then
+    amixer_set 'Output Select' "${SAVED_VALS['Output Select']}" || true
+  fi
+  if [ -n "${SAVED_VALS['Direct Output']+x}" ]; then
+    amixer_set 'Direct Output' "${SAVED_VALS['Direct Output']}" || true
+  fi
+
   if [ -n "${SAVED_VALS['EQ Preset']+x}" ]; then
     amixer_set 'EQ Preset' "${SAVED_VALS['EQ Preset']}" || true
   fi
@@ -349,9 +415,257 @@ restore_all() {
     case "$ctrl" in
       'EQ Preset'|'EQ '*) continue ;;
       'EQ')               continue ;;
+      'Output Select'|'Direct Output') continue ;;
     esac
     amixer_set "$ctrl" "${SAVED_VALS[$ctrl]}" || true
   done
+}
+
+# ---------------------------------------------------------------------------
+# PCM gate, user audio stack and diagnostics helpers
+# ---------------------------------------------------------------------------
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+pace() { sleep "${ZXR_TEST_PACE:-0.05}"; }
+
+# passwordless sudo, queried once
+sudo_ok() {
+  if [ "$SUDO_OK" -lt 0 ]; then
+    if have_cmd sudo && sudo -n true >/dev/null 2>&1; then
+      SUDO_OK=1
+    else
+      SUDO_OK=0
+    fi
+  fi
+  [ "$SUDO_OK" -eq 1 ]
+}
+
+# "pcm0p" -> the state line of its first substream, or "missing"
+pcm_state() {
+  local dev="$1"
+  local file="/proc/asound/$CARD_ID/$dev/sub0/status"
+  [ -r "$file" ] || { printf 'missing\n'; return 1; }
+  sed -n 's/^state: //p' "$file" | head -n 1
+}
+
+pcm_hw_rate() {
+  local dev="$1"
+  local file="/proc/asound/$CARD_ID/$dev/sub0/hw_params"
+  [ -r "$file" ] || return 1
+  sed -n 's/^rate: \([0-9][0-9]*\).*/\1/p' "$file" | head -n 1
+}
+
+# PIDs holding a ZxR PCM, with the process name, for SKIP details.
+pcm_owners() {
+  local pids names
+  have_cmd fuser || { printf 'unknown (fuser not found)'; return; }
+  pids=$(fuser /dev/snd/pcmC"${CARD_NUM}"D*p /dev/snd/pcmC"${CARD_NUM}"D*c \
+          2>/dev/null | tr -s '[:space:]' '\n' | sed '/^$/d' | sort -u \
+          | tr '\n' ' ' | sed 's/ $//')
+  [ -n "$pids" ] || { printf 'none'; return; }
+  names=$(ps -o comm= -p "$(printf '%s' "$pids" | tr ' ' ',')" 2>/dev/null \
+            | sort -u | tr '\n' ',' | sed 's/,$//')
+  printf 'pid(s) %s%s' "$pids" "${names:+ ($names)}"
+}
+
+# True when every ZxR PCM that exists is closed and no process holds one.
+audio_available() {
+  local dev st owners
+  AUDIO_BUSY_REASON=""
+  for dev in pcm0p pcm0c pcm1p pcm2c pcm3c pcm4p pcm5p pcm6c; do
+    [ -d "/proc/asound/$CARD_ID/$dev" ] || continue
+    st=$(pcm_state "$dev")
+    if [ "$st" != 'closed' ]; then
+      AUDIO_BUSY_REASON="$dev state=$st"
+      return 1
+    fi
+  done
+  owners=$(pcm_owners)
+  if [ "$owners" != 'none' ]; then
+    AUDIO_BUSY_REASON="owner: $owners"
+    return 1
+  fi
+  return 0
+}
+
+# Stop the user audio stack.  Only units that are actually active are
+# recorded, and restore_pipewire() starts exactly those again.
+release_pipewire() {
+  local u
+  PW_STOPPED_UNITS=()
+  have_cmd systemctl || return 1
+  for u in pulseaudio.socket pulseaudio.service \
+           pipewire-pulse.socket pipewire-pulse.service \
+           wireplumber.service pipewire.socket pipewire.service; do
+    if systemctl --user is-active --quiet "$u" >/dev/null 2>&1; then
+      systemctl --user stop "$u" >/dev/null 2>&1 || true
+      if ! systemctl --user is-active --quiet "$u" >/dev/null 2>&1; then
+        PW_STOPPED_UNITS+=("$u")
+      fi
+    fi
+  done
+  if [ ${#PW_STOPPED_UNITS[@]} -eq 0 ]; then
+    return 1
+  fi
+  PW_STOPPED=1
+  sleep 1
+  return 0
+}
+
+restore_pipewire() {
+  local i u
+  [ ${#PW_STOPPED_UNITS[@]} -eq 0 ] && { PW_STOPPED=0; return 0; }
+  for (( i=${#PW_STOPPED_UNITS[@]}-1; i>=0; i-- )); do
+    u="${PW_STOPPED_UNITS[$i]}"
+    systemctl --user start "$u" >/dev/null 2>&1 || true
+  done
+  PW_STOPPED_UNITS=()
+  PW_STOPPED=0
+  sleep 1
+}
+
+# Record one SKIP per name for an audio group that cannot run.
+audio_skip_group() {
+  local name
+  for name in "$@"; do
+    record "$name" SKIP "${AUDIO_SKIP_WHY:-PCM busy (see the PCM gate)}"
+  done
+}
+
+# The PCM gate.  Run after preflight and before the first audio test.
+audio_gate() {
+  section 'PCM gate'
+  AUDIO_OK=0
+  AUDIO_SKIP_WHY=""
+
+  if [ "$CONTROL_ONLY" -eq 1 ]; then
+    AUDIO_SKIP_WHY='control-only mode (--control-only)'
+    record 'PCMs free for audio tests' SKIP "$AUDIO_SKIP_WHY"
+    return
+  fi
+
+  if audio_available; then
+    AUDIO_OK=1
+    record 'PCMs free for audio tests' PASS
+    return 0
+  fi
+
+  local why="$AUDIO_BUSY_REASON"
+  if [ "$RELEASE_PW" -eq 1 ]; then
+    printf '  %snote%s: stopping the user audio stack for the audio tests\n' \
+      "$C_YELLOW" "$C_RESET"
+    if release_pipewire; then
+      if audio_available; then
+        AUDIO_OK=1
+        record 'PCMs free for audio tests' PASS \
+          "released ${PW_STOPPED_UNITS[*]}"
+        return
+      fi
+      why="$AUDIO_BUSY_REASON"
+    else
+      why="no active user audio unit could be stopped; $why"
+    fi
+  fi
+
+  AUDIO_SKIP_WHY="PCM busy ($why); rerun with --release-pipewire"
+  record 'PCMs free for audio tests' SKIP "$AUDIO_SKIP_WHY"
+}
+
+# A wave-2/Windows expectation.  PASS when met; SKIP (pre-fix) by default;
+# FAIL under --strict-parity.  This keeps a pre-merge tree green while
+# --strict-parity is the acceptance gate after the driver merge.
+record_wave2() {
+  local name="$1" ok="$2" detail="$3"
+  if [ "$ok" -eq 1 ]; then
+    record "$name" PASS "$detail"
+  elif [ "$STRICT_PARITY" -eq 1 ]; then
+    record "$name" FAIL "wave-2 contract not met: $detail"
+  else
+    record "$name" SKIP "pre-wave-2/parity: $detail (use --strict-parity to gate)"
+  fi
+}
+
+# Resolve the per-card debugfs directory: /sys/kernel/debug/<PCI BDF>.
+dbg_dir_resolve() {
+  local dev
+  DBG_DIR=""
+  [ -d /sys/kernel/debug ] || return 1
+  dev=$(readlink -f "/sys/class/sound/card$CARD_NUM/device" 2>/dev/null) \
+    || return 1
+  [ -n "$dev" ] || return 1
+  DBG_DIR="/sys/kernel/debug/${dev##*/}"
+  if [ -d "$DBG_DIR" ] 2>/dev/null; then
+    return 0
+  fi
+  # debugfs itself is 0700 root; with passwordless sudo the per-card
+  # directory is still usable through the dbg_* helpers.
+  if sudo_ok && sudo -n test -d "$DBG_DIR" >/dev/null 2>&1; then
+    return 0
+  fi
+  DBG_DIR=""
+  return 1
+}
+
+# Read a debugfs file, directly when the mode allows it, else with sudo -n.
+dbg_cat() {
+  local file="$1"
+  [ -n "$DBG_DIR" ] || return 1
+  if [ -r "$DBG_DIR/$file" ]; then
+    cat "$DBG_DIR/$file" 2>/dev/null && return 0
+  fi
+  sudo_ok || return 1
+  sudo -n cat "$DBG_DIR/$file" 2>/dev/null
+}
+
+# Send a read-only HDA verb through debugfs "cmd" and print its response.
+# usage: dbg_verb <cad> <nid> <verb> [payload]
+dbg_verb() {
+  local cad="$1" nid="$2" verb="$3" payload="${4:-0}"
+  [ -n "$DBG_DIR" ] || return 1
+  sudo_ok || return 1
+  printf 'r %s 0x%02x 0x%03x %s\n' "$cad" "$nid" "$verb" "$payload" \
+    | sudo -n tee "$DBG_DIR/cmd" >/dev/null 2>&1 || return 1
+  sudo -n cat "$DBG_DIR/cmd" 2>/dev/null
+}
+
+# Read one BAR register through debugfs "cmd" (bar is 0 or 2).
+dbg_bar() {
+  local bar="$1" off="$2"
+  [ -n "$DBG_DIR" ] || return 1
+  sudo_ok || return 1
+  printf 'r%s 0x%x\n' "$bar" "$off" \
+    | sudo -n tee "$DBG_DIR/cmd" >/dev/null 2>&1 || return 1
+  sudo -n cat "$DBG_DIR/cmd" 2>/dev/null
+}
+
+# Parse "response=0x...." from dbg_verb output.
+dbg_response_hex() {
+  sed -n 's/.*response=0x\([0-9a-fA-F]*\).*/0x\1/p' | head -n 1
+}
+
+# --- parsers for debugfs "state" (T-G3 style) ------------------------------
+state_line() {
+  printf '%s\n' "$1" | grep -m 1 '^state:'
+}
+state_output_name() {
+  state_line "$1" | sed -n 's/.*output \(Headphones\|Speakers\|Direct Stereo\).*/\1/p'
+}
+state_pb_format() {
+  state_line "$1" | sed -n 's/.*pb fmt \(0x[0-9a-fA-F]*\).*/\1/p'
+}
+state_pb_nid() {
+  state_line "$1" | sed -n 's/.*nid \(0x[0-9a-fA-F]*\).*/\1/p'
+}
+# Pin widget control for one codec-1 nid, e.g. "0x0b".
+state_pin_ctl() {
+  local text="$1" nid="$2"
+  printf '%s\n' "$text" | grep -E "cad1 nid $nid " \
+    | sed -n 's/.* ctl \([^ ]*\).*/\1/p' | head -n 1
+}
+# Numeric compare of two 0x... strings; false on empty input.
+hex_eq() {
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  [ $(( $1 )) -eq $(( $2 )) ]
 }
 
 # ---------------------------------------------------------------------------
@@ -609,6 +923,88 @@ PY
   return 1
 }
 
+# Long files for the tests that read debugfs while a stream is running.
+# Kept separate from generate_wavs so the "10 files" contract above stays.
+generate_extra_wavs() {
+  section 'Extra WAV generation'
+  local log="$TEMP_DIR/wavextra.log"
+  local wav ok=1
+
+  if [ "$HAVE_WAVS" -ne 1 ]; then
+    record 'generate long/readback WAVs' SKIP 'base WAVs unavailable'
+    HAVE_EXTRA_WAVS=0
+    return 1
+  fi
+
+  if python3 - "$TEMP_DIR" >"$log" 2>&1 <<'PY'
+import array
+import math
+import os
+import sys
+import wave
+
+outdir = sys.argv[1]
+freq = 440.0
+
+def write(path, rate, width, seconds):
+    frames = rate * seconds
+    maxv = 32767 if width == 2 else 2147483647
+    samples = array.array('h' if width == 2 else 'i')
+    amp = int(maxv * 0.05)
+    fade = min(200, frames // 10)
+    step = 2.0 * math.pi * freq / rate
+    for i in range(frames):
+        if i < fade:
+            env = i / fade
+        elif i >= frames - fade:
+            env = (frames - 1 - i) / fade
+        else:
+            env = 1.0
+        v = int(amp * env * math.sin(step * i))
+        samples.append(v)
+        samples.append(v)
+    if sys.byteorder == 'big':
+        samples.byteswap()
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(2)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(samples.tobytes())
+    with wave.open(path, 'rb') as r:
+        assert r.getnchannels() == 2
+        assert r.getsampwidth() == width
+        assert r.getframerate() == rate
+        assert r.getnframes() == frames
+
+write(os.path.join(outdir, "zxr_long_48000_S16_LE.wav"), 48000, 2, 8)
+write(os.path.join(outdir, "zxr_long_192000_S32_LE.wav"), 192000, 4, 8)
+print("generated long 48k/192k files")
+PY
+  then
+    :
+  else
+    record 'generate long/readback WAVs' FAIL "python3 failed: $(log_tail "$log")"
+    HAVE_EXTRA_WAVS=0
+    return 1
+  fi
+
+  for wav in "$TEMP_DIR/zxr_long_48000_S16_LE.wav" \
+             "$TEMP_DIR/zxr_long_192000_S32_LE.wav"; do
+    [ -s "$wav" ] || ok=0
+  done
+
+  if [ "$ok" -eq 1 ]; then
+    HAVE_EXTRA_WAVS=1
+    record 'generate long/readback WAVs' PASS \
+      '2 files (8 s, 48 kHz S16 and 192 kHz S32) in the temp directory'
+    return 0
+  fi
+
+  HAVE_EXTRA_WAVS=0
+  record 'generate long/readback WAVs' FAIL 'long WAV file missing or empty'
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # Playback
 # ---------------------------------------------------------------------------
@@ -678,6 +1074,15 @@ play_one() {
 playback_dev0_tests() {
   section 'Playback - dev0 (ZxR ACM, playback+capture)'
   local rate fmt
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    for rate in "${PLAY_RATES[@]}"; do
+      for fmt in "${PLAY_FORMATS[@]}"; do
+        record "playback ZxR ACM dev0 ${rate} Hz $fmt" SKIP \
+          "${AUDIO_SKIP_WHY:-PCM busy}"
+      done
+    done
+    return
+  fi
   for rate in "${PLAY_RATES[@]}"; do
     for fmt in "${PLAY_FORMATS[@]}"; do
       play_one 0 "$rate" "$fmt" 'ZxR ACM'
@@ -688,6 +1093,16 @@ playback_dev0_tests() {
 playback_dev1_tests() {
   section 'Playback - dev1 (ZxR Direct Stereo)'
   local orig cur rate fmt
+
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    for rate in "${DIRECT_RATES[@]}"; do
+      for fmt in "${PLAY_FORMATS[@]}"; do
+        record "playback ZxR Direct Stereo dev1 ${rate} Hz $fmt" SKIP \
+          "${AUDIO_SKIP_WHY:-PCM busy}"
+      done
+    done
+    return
+  fi
 
   if [ "$HAVE_WAVS" -ne 1 ]; then
     for rate in "${DIRECT_RATES[@]}"; do
@@ -796,6 +1211,14 @@ direct_clock_step() {
 direct_clock_switch_test() {
   section 'Clock switch - Direct Stereo 96<->192 kHz (dev0)'
   local orig cur rate label i=0
+
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    for rate in "${DIRECT_CLOCK_RATES[@]}"; do
+      record "clock switch Direct Stereo ${rate} Hz (dev0)" SKIP \
+        "${AUDIO_SKIP_WHY:-PCM busy}"
+    done
+    return
+  fi
 
   orig=$(get_enum 'Output Select')
   if [ -z "$orig" ]; then
@@ -1310,6 +1733,12 @@ capture_one() {
 
 capture_tests() {
   section 'Capture'
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    audio_skip_group \
+      'capture ZxR ACM mic dev0 48000 Hz S16_LE' \
+      'capture ZxR What U Hear dev2 48000 Hz S32_LE'
+    return
+  fi
   # dev0 accepts S16_LE and S32_LE at 48 kHz; dev2 (What U Hear) is S32_LE only.
   capture_one 0 'S16_LE' 'ZxR ACM mic'
   capture_one 2 'S32_LE' 'ZxR What U Hear'
@@ -1420,6 +1849,10 @@ line_in_loop_test() {
 
   section 'Line-in self-loop (DBpro RCA in, dev6)'
 
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    record "$name" SKIP "${AUDIO_SKIP_WHY:-PCM busy}"
+    return
+  fi
   if [ ! -d "/proc/asound/$CARD_ID/pcm${LINE_IN_PCM}c" ]; then
     record "$name" SKIP "pcm${LINE_IN_PCM}c not present"
     return
@@ -1577,6 +2010,10 @@ optical_test() {
   local name='optical dev4 48000 Hz S16_LE'
   local wav
 
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    record "$name" SKIP "${AUDIO_SKIP_WHY:-PCM busy}"
+    return
+  fi
   if [ ! -d "/proc/asound/$CARD_ID/pcm4p" ]; then
     record "$name" SKIP 'pcm4p not present'
     return
@@ -1612,6 +2049,575 @@ optical_test() {
   fi
 
   record "$name" PASS "${PLAY_MS} ms"
+}
+
+# ---------------------------------------------------------------------------
+# Wave-2 tests: 600 ohm retention, pin invariants, Direct 192k, pin config
+# ---------------------------------------------------------------------------
+# Control-level invariant test: the guards that the wave-2 mute-ordering
+# work must not break.  The ordering itself is not visible from the mixer
+# (only the last value is), so this asserts the state-machine preconditions:
+# 600 ohm only on Headphones, Direct Output only inside Direct, same-value
+# Direct writes accepted, and Output Select unchanged by a Direct Output
+# change.
+output_control_ordering_test() {
+  local name='output: control-level ordering invariants (guards/no-op)'
+  local orig_out orig_gain orig_master restore_master
+  local cur before after dout ok=1 detail=""
+
+  orig_out=$(get_enum 'Output Select')
+  orig_gain=$(get_switch 'ACM 600 Ohm Gain')
+  orig_master=$(get_master_index)
+  if [ -z "$orig_out" ] || [ -z "$orig_gain" ] || [ -z "$orig_master" ]; then
+    record "$name" FAIL 'cannot read Output Select / ACM 600 Ohm Gain / Master'
+    return
+  fi
+  restore_master="$orig_master"
+  [ "$restore_master" -gt "$MASTER_MAX_INDEX" ] && \
+    restore_master="$MASTER_MAX_INDEX"
+  save_ctrl 'Output Select' "$orig_out"
+  save_ctrl 'ACM 600 Ohm Gain' "$orig_gain"
+  save_ctrl 'Master' "$restore_master"
+  set_master_percent 20 || true
+
+  set_enum 'Output Select' 'Speakers'
+  if [ "$(get_enum 'Output Select')" != 'Speakers' ]; then
+    ok=0; detail+='cannot select Speakers; '
+  else
+    cur=$(get_switch 'ACM 600 Ohm Gain')
+    if amixer -c "$CARD_ID" cset name='ACM 600 Ohm Gain' on >/dev/null 2>&1
+    then
+      # A wave-2 "retain the requested load" implementation may accept and
+      # store the request while Speakers is selected.  That is allowed; only
+      # a rejected write that changes the value is a bug.
+      after=$(get_switch 'ACM 600 Ohm Gain')
+      detail+="Speakers accepts the 600 ohm request (reads '$after'); "
+    else
+      after=$(get_switch 'ACM 600 Ohm Gain')
+      [ "$after" = "$cur" ] || {
+        ok=0; detail+="rejected 600 ohm write changed '$cur'->'$after'; "
+      }
+    fi
+
+    before=$(get_enum 'Direct Output')
+    if amixer -c "$CARD_ID" cset name='Direct Output' Headphones \
+         >/dev/null 2>&1; then
+      ok=0
+      detail+="Direct Output accepted outside Direct; "
+    else
+      after=$(get_enum 'Direct Output')
+      [ "$after" = "$before" ] || {
+        ok=0
+        detail+="rejected Direct Output write changed '$before'->'$after'; "
+      }
+    fi
+  fi
+
+  set_enum 'Output Select' 'Direct Stereo'
+  if [ "$(get_enum 'Output Select')" != 'Direct Stereo' ]; then
+    ok=0; detail+='cannot enter Direct Stereo; '
+  else
+    dout=$(get_enum 'Direct Output')
+    [ "$dout" = 'Speakers' ] || {
+      ok=0; detail+="Direct from Speakers remembers '$dout'; "
+    }
+    if ! amixer -c "$CARD_ID" cset name='Direct Output' Speakers \
+         >/dev/null 2>&1; then
+      ok=0; detail+='Direct Output Speakers rejected inside Direct; '
+    fi
+    if ! amixer -c "$CARD_ID" cset name='Direct Output' Speakers \
+         >/dev/null 2>&1; then
+      ok=0; detail+='same-value Direct Output rejected; '
+    fi
+    [ "$(get_enum 'Direct Output')" = 'Speakers' ] || {
+      ok=0; detail+='same-value Direct Output changed; '
+    }
+    if ! amixer -c "$CARD_ID" cset name='Direct Output' Headphones \
+         >/dev/null 2>&1; then
+      ok=0; detail+='Direct Output Headphones rejected inside Direct; '
+    fi
+    [ "$(get_enum 'Direct Output')" = 'Headphones' ] || {
+      ok=0; detail+='Direct Output Headphones not read back; '
+    }
+    [ "$(get_enum 'Output Select')" = 'Direct Stereo' ] || {
+      ok=0; detail+='Direct Output changed Output Select; '
+    }
+  fi
+
+  set_enum 'Output Select' "$orig_out"
+  set_switch 'ACM 600 Ohm Gain' "$orig_gain"
+  set_master_index "$restore_master"
+
+  [ -z "$detail" ] && detail='guards hold; same-value Direct writes are no-ops'
+  record "$name" "$([ "$ok" -eq 1 ] && printf PASS || printf FAIL)" "$detail"
+}
+
+six_hundred_ohm_persistence_test() {
+  local name='output: 600 ohm requested load survives a Speakers round-trip'
+  local orig_out orig_gain orig_master restore_master
+  local on_speakers back_on back_off ok=1 detail=""
+
+  orig_out=$(get_enum 'Output Select')
+  orig_gain=$(get_switch 'ACM 600 Ohm Gain')
+  orig_master=$(get_master_index)
+  if [ -z "$orig_out" ] || [ -z "$orig_gain" ] || [ -z "$orig_master" ]; then
+    record "$name" FAIL \
+      'cannot read Output Select / ACM 600 Ohm Gain / Master'
+    return
+  fi
+  restore_master="$orig_master"
+  [ "$restore_master" -gt "$MASTER_MAX_INDEX" ] && \
+    restore_master="$MASTER_MAX_INDEX"
+  save_ctrl 'Output Select' "$orig_out"
+  save_ctrl 'ACM 600 Ohm Gain' "$orig_gain"
+  save_ctrl 'Master' "$restore_master"
+
+  if ! set_master_percent 20; then
+    record "$name" FAIL 'cannot set Master to 20%'
+    return
+  fi
+
+  # The relay is only writable on Headphones.  Start there and force the
+  # requested load low, then high, so the round-trip is unambiguous.
+  if ! set_enum 'Output Select' 'Headphones' || \
+     [ "$(get_enum 'Output Select')" != 'Headphones' ]; then
+    record "$name" FAIL 'cannot select Headphones'
+    set_master_index "$restore_master"
+    return
+  fi
+  set_switch 'ACM 600 Ohm Gain' off
+  set_switch 'ACM 600 Ohm Gain' on
+  if [ "$(get_switch 'ACM 600 Ohm Gain')" != 'on' ]; then
+    record "$name" FAIL 'ACM 600 Ohm Gain did not turn on in Headphones'
+    set_master_index "$restore_master"
+    return
+  fi
+
+  if ! set_enum 'Output Select' 'Speakers' || \
+     [ "$(get_enum 'Output Select')" != 'Speakers' ]; then
+    ok=0
+    detail+='Speakers switch failed; '
+  else
+    pace
+    on_speakers=$(get_switch 'ACM 600 Ohm Gain')
+    if ! set_enum 'Output Select' 'Headphones' || \
+       [ "$(get_enum 'Output Select')" != 'Headphones' ]; then
+      ok=0
+      detail+='Headphones return failed; '
+    else
+      pace
+      back_on=$(get_switch 'ACM 600 Ohm Gain')
+      [ "$back_on" = 'on' ] || {
+        ok=0
+        detail+="load lost after round-trip (Headphones reads '$back_on'); "
+      }
+    fi
+  fi
+
+  # The requested-off state must also survive the round-trip (no stale on).
+  if [ "$ok" -eq 1 ]; then
+    set_switch 'ACM 600 Ohm Gain' off
+    set_enum 'Output Select' 'Speakers'
+    pace
+    set_enum 'Output Select' 'Headphones'
+    pace
+    back_off=$(get_switch 'ACM 600 Ohm Gain')
+    [ "$back_off" = 'off' ] || {
+      ok=0
+      detail+="off request revived to '$back_off'; "
+    }
+  fi
+
+  set_enum 'Output Select' "$orig_out"
+  set_switch 'ACM 600 Ohm Gain' "$orig_gain"
+  set_master_index "$restore_master"
+
+  if [ -z "$detail" ]; then
+    detail="on Speakers='${on_speakers:-?}', back on Headphones='${back_on:-?}', off stays '${back_off:-?}'"
+  fi
+  record_wave2 "$name" "$ok" "$detail"
+}
+
+# Read the debugfs state for Headphones / Speakers 2.0 / Speakers 5.1 and
+# assert the final pin controls.  Ordering itself is not observable from
+# "state" (it shows only the last value); this guards the invariants that
+# the wave-2 mute-ordering and surround-mute work must preserve.
+output_pin_invariants_test() {
+  local name='output: Headphones/Speakers pin invariants (debugfs)'
+  local orig_out orig_cfg text ok=1 detail=""
+
+  if ! dbg_dir_resolve; then
+    record "$name" SKIP 'debugfs card directory not found'
+    return
+  fi
+  if ! sudo_ok; then
+    record "$name" SKIP 'debugfs state is root-only (needs passwordless sudo)'
+    return
+  fi
+
+  orig_out=$(get_enum 'Output Select')
+  orig_cfg=$(get_enum 'Speaker Config')
+  if [ -z "$orig_out" ] || [ -z "$orig_cfg" ]; then
+    record "$name" FAIL 'cannot read Output Select / Speaker Config'
+    return
+  fi
+  save_ctrl 'Output Select' "$orig_out"
+  save_ctrl 'Speaker Config' "$orig_cfg"
+
+  check_state() {
+    local label="$1" txt="$2" want_out="$3" want_nid="$4"
+    local want_front="$5" want_acm="$6" want_rear="$7"
+    local got
+    got=$(state_output_name "$txt")
+    [ "$got" = "$want_out" ] || {
+      ok=0; detail+="$label output='$got' (want $want_out); "
+    }
+    if [ "$want_nid" != '-' ]; then
+      hex_eq "$(state_pb_nid "$txt")" "$want_nid" || {
+        ok=0
+        detail+="$label nid=$(state_pb_nid "$txt") (want $want_nid); "
+      }
+    fi
+    hex_eq "$(state_pin_ctl "$txt" 0x0b)" "$want_front" || {
+      ok=0
+      detail+="$label front ctl=$(state_pin_ctl "$txt" 0x0b) (want $want_front); "
+    }
+    hex_eq "$(state_pin_ctl "$txt" 0x10)" "$want_acm" || {
+      ok=0
+      detail+="$label ACM ctl=$(state_pin_ctl "$txt" 0x10) (want $want_acm); "
+    }
+    hex_eq "$(state_pin_ctl "$txt" 0x11)" "$want_rear" || {
+      ok=0
+      detail+="$label rear ctl=$(state_pin_ctl "$txt" 0x11) (want $want_rear); "
+    }
+  }
+
+  set_enum 'Output Select' 'Headphones'
+  pace
+  text=$(dbg_cat state)
+  if [ -z "$text" ]; then
+    ok=0; detail+='state unreadable; '
+  else
+    check_state 'Headphones' "$text" 'Headphones' '-' 0x0 0xc0 0x0
+  fi
+
+  set_enum 'Output Select' 'Speakers'
+  set_enum 'Speaker Config' '2.0'
+  pace
+  text=$(dbg_cat state)
+  [ -n "$text" ] && check_state 'Speakers 2.0' "$text" \
+    'Speakers' '-' 0x40 0x0 0x0 || { ok=0; detail+='state unreadable (2.0); '; }
+
+  set_enum 'Speaker Config' '5.1'
+  pace
+  text=$(dbg_cat state)
+  [ -n "$text" ] && check_state 'Speakers 5.1' "$text" \
+    'Speakers' '-' 0x40 0x40 0x40 || { ok=0; detail+='state unreadable (5.1); '; }
+
+  set_enum 'Speaker Config' "$orig_cfg"
+  set_enum 'Output Select' "$orig_out"
+
+  [ -z "$detail" ] && detail='front/ACM/rear pin controls match each output'
+  record "$name" "$([ "$ok" -eq 1 ] && printf PASS || printf FAIL)" "$detail"
+}
+
+# Pin-config defaults 0x0b..0x13: the wave-2 driver writes the INF
+# [PinConfig.AddReg] values, so GET_CONFIG_DEFAULT must report them.
+pin_config_defaults_test() {
+  local name='priv: pin-config defaults 0x0b..0x13 match the INF'
+  local nid resp out ok=1 detail=""
+  local -A want=(
+    [0x0b]=0x01047110 [0x0c]=0x414510f0 [0x0d]=0x014510f0
+    [0x0e]=0x41c520f0 [0x0f]=0x0122711f [0x10]=0x01017111
+    [0x11]=0x01017114 [0x12]=0x01a271f0 [0x13]=0x908700f0
+  )
+
+  if ! dbg_dir_resolve; then
+    record "$name" SKIP 'debugfs card directory not found'
+    return
+  fi
+  if ! sudo_ok; then
+    record "$name" SKIP 'debugfs cmd is root-only (needs passwordless sudo)'
+    return
+  fi
+
+  for nid in 0x0b 0x0c 0x0d 0x0e 0x0f 0x10 0x11 0x12 0x13; do
+    out=$(dbg_verb 1 "$nid" 0xf1c 0)
+    resp=$(printf '%s\n' "$out" | dbg_response_hex)
+    if [ -z "$resp" ]; then
+      ok=0
+      detail+="$nid no-response; "
+    elif ! hex_eq "$resp" "${want[$nid]}"; then
+      ok=0
+      detail+="$nid=$resp (want ${want[$nid]}); "
+    fi
+  done
+
+  [ -z "$detail" ] && detail='all 9 pins report the INF values'
+  record_wave2 "$name" "$ok" "$detail"
+}
+
+# Direct 192 kHz: the converter must be 0x06 and both the prepared and the
+# converter stream format must be 0x1831 (48k*4, 24 valid bits in S32, 2ch).
+# The GPIO read-back is recorded as evidence for the wave-2 pin-4/192K work.
+direct_192k_debugfs_test() {
+  local name='stream: Direct 192 kHz pin/clock readback (debugfs)'
+  local orig_out wav st rate text psf gpio
+  local out_name nid pb_fmt prep conv front acm
+  local pid play_rc ok=1 detail=""
+
+  if [ "$AUDIO_OK" -ne 1 ]; then
+    record "$name" SKIP "${AUDIO_SKIP_WHY:-PCM busy}"
+    return
+  fi
+  if [ "$HAVE_EXTRA_WAVS" -ne 1 ]; then
+    record "$name" SKIP 'long 192 kHz WAV unavailable'
+    return
+  fi
+  if ! dbg_dir_resolve; then
+    record "$name" SKIP 'debugfs card directory not found'
+    return
+  fi
+  if ! sudo_ok; then
+    record "$name" SKIP 'debugfs reads are root-only (needs passwordless sudo)'
+    return
+  fi
+
+  wav="$TEMP_DIR/zxr_long_192000_S32_LE.wav"
+  [ -s "$wav" ] || { record "$name" SKIP "missing $wav"; return; }
+
+  orig_out=$(get_enum 'Output Select')
+  if [ -z "$orig_out" ]; then
+    record "$name" FAIL 'cannot read Output Select'
+    return
+  fi
+  save_ctrl 'Output Select' "$orig_out"
+  set_enum 'Output Select' 'Direct Stereo'
+  if [ "$(get_enum 'Output Select')" != 'Direct Stereo' ]; then
+    record "$name" FAIL 'cannot select Direct Stereo'
+    set_enum 'Output Select' "$orig_out"
+    return
+  fi
+
+  # Pre-warm sudo so the reads fit inside the 8 s stream.
+  sudo -n true >/dev/null 2>&1 || true
+  LC_ALL=C timeout 25 aplay -q -D "hw:$CARD_ID,0" \
+    --period-size=1024 --buffer-size=16384 "$wav" \
+    >"$TEMP_DIR/aplay-192k.log" 2>&1 &
+  pid=$!
+
+  for _ in $(seq 1 30); do
+    st=$(pcm_state pcm0p)
+    rate=$(pcm_hw_rate pcm0p)
+    [ "$st" = 'RUNNING' ] && [ "$rate" = '192000' ] && break
+    sleep 0.1
+  done
+
+  text=""
+  psf=""
+  gpio=""
+  if [ "$st" = 'RUNNING' ] && [ "$rate" = '192000' ]; then
+    text=$(dbg_cat state)
+    psf=$(dbg_cat playback_stream_format)
+    gpio=$(dbg_bar 2 0x320)
+  fi
+
+  wait "$pid" 2>/dev/null
+  play_rc=$?
+  set_enum 'Output Select' "$orig_out"
+
+  if [ -z "$text" ]; then
+    if [ "$st" = 'RUNNING' ] && [ "$rate" = '192000' ]; then
+      record "$name" SKIP 'debugfs state unreadable while the stream ran'
+    else
+      record "$name" FAIL \
+        "stream did not reach RUNNING 192k (state=${st:-?}, rate=${rate:-?})"
+    fi
+    return
+  fi
+
+  out_name=$(state_output_name "$text")
+  nid=$(state_pb_nid "$text")
+  pb_fmt=$(state_pb_format "$text")
+  prep=$(printf '%s\n' "$psf" | sed -n 's/^prepared_format=//p' | head -n 1)
+  conv=$(printf '%s\n' "$psf" | sed -n 's/^converter_format=//p' | head -n 1)
+  front=$(state_pin_ctl "$text" 0x0b)
+  acm=$(state_pin_ctl "$text" 0x10)
+
+  [ "$out_name" = 'Direct Stereo' ] || { ok=0; detail+="output='$out_name'; "; }
+  hex_eq "$nid" 0x06 || { ok=0; detail+="state nid='$nid'; "; }
+  hex_eq "$pb_fmt" 0x1831 || { ok=0; detail+="state pb fmt='$pb_fmt'; "; }
+  hex_eq "$prep" 0x1831 || { ok=0; detail+="prepared_format='$prep'; "; }
+  hex_eq "$conv" 0x1831 || { ok=0; detail+="converter_format='$conv'; "; }
+  hex_eq "$front" 0x40 || { ok=0; detail+="front ctl='$front'; "; }
+  hex_eq "$acm" 0x0 || { ok=0; detail+="ACM ctl='$acm'; "; }
+
+  gpio_detail="${gpio:-gpio-read-unavailable}"
+  if [ "$ok" -eq 1 ]; then
+    record "$name" PASS \
+      "nid 0x06, prepared=converter=0x1831, front/ACM pins muted correctly, $gpio_detail, aplay rc=$play_rc"
+  else
+    record "$name" FAIL \
+      "nid=$nid fmt=$pb_fmt prepared=$prep converter=$conv front=$front ACM=$acm ($detail); $gpio_detail"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Fresh defaults (module reload with alsa-state stopped)
+# ---------------------------------------------------------------------------
+fresh_defaults_test() {
+  local n_bass='default: bass management (Full-Range off/off)'
+  local n_cap='default: capture (+3 dB, mic +30 dB, capture on)'
+  local n_lay='default: output/layout (Headphones, 2.0)'
+  local state_file="$TEMP_DIR/zxr-pre-reload.state"
+  local as_active=0 released_here=0 card_back=0 i
+  local full_front full_rear cap_vol mic_gain cap_sw out_sel spk_cfg master
+  local bass_ok cap_ok lay_ok detail
+
+  section 'Fresh defaults (module reload)'
+
+  if [ "$WITH_RELOAD" -ne 1 ]; then
+    detail='needs --with-reload'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    return
+  fi
+  if [ "$RELEASE_PW" -ne 1 ]; then
+    detail='needs --release-pipewire (module unload needs the PCMs free)'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    return
+  fi
+  if ! sudo_ok; then
+    detail='needs passwordless sudo'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    return
+  fi
+  if ! have_cmd alsactl; then
+    detail='alsactl not found; cannot save/restore the mixer'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    return
+  fi
+
+  # Snapshot only the ZxR card (never touch the AE-9).
+  alsactl -f "$state_file" store "$CARD_ID" >/dev/null 2>&1 || \
+    alsactl -f "$state_file" store >/dev/null 2>&1 || true
+
+  restore_fresh() {
+    if [ -s "$state_file" ]; then
+      alsactl -f "$state_file" restore "$CARD_ID" >/dev/null 2>&1 || true
+    fi
+    if [ "$as_active" -eq 1 ]; then
+      sudo -n systemctl start alsa-state >/dev/null 2>&1 || true
+    fi
+    if [ "$released_here" -eq 1 ]; then
+      restore_pipewire
+    fi
+  }
+
+  if systemctl is-active --quiet alsa-state >/dev/null 2>&1; then
+    as_active=1
+    sudo -n systemctl stop alsa-state >/dev/null 2>&1 || as_active=0
+  fi
+  if [ "$PW_STOPPED" -eq 0 ]; then
+    release_pipewire && released_here=1
+  fi
+  sleep 0.5
+  if ! audio_available; then
+    detail="PCMs still busy: $AUDIO_BUSY_REASON"
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    restore_fresh
+    return
+  fi
+
+  if ! sudo -n modprobe -r "$EXPECTED_MODULE" >/dev/null 2>&1; then
+    detail='modprobe -r failed (module busy)'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    restore_fresh
+    return
+  fi
+  if ! sudo -n modprobe "$EXPECTED_MODULE" >/dev/null 2>&1; then
+    detail='modprobe failed after unload'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    restore_fresh
+    return
+  fi
+
+  for i in $(seq 1 90); do
+    if [ -d "/proc/asound/$CARD_ID/pcm0p" ]; then
+      card_back=1
+      break
+    fi
+    sleep 1
+  done
+  if [ "$card_back" -ne 1 ]; then
+    detail='card did not return within 90 s'
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    restore_fresh
+    return
+  fi
+  sleep 1
+
+  full_front=$(get_switch 'Full-Range Front Speakers')
+  full_rear=$(get_switch 'Full-Range Rear Speakers')
+  cap_vol=$(amixer -c "$CARD_ID" cget name='Capture Volume' 2>/dev/null \
+    | sed -n 's/^  : values=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+  mic_gain=$(amixer -c "$CARD_ID" cget name='Mic Gain Capture Volume' 2>/dev/null \
+    | sed -n 's/^  : values=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+  cap_sw=$(get_switch 'Capture')
+  out_sel=$(get_enum 'Output Select')
+  spk_cfg=$(get_enum 'Speaker Config')
+  master=$(get_master_index)
+
+  bass_ok=0
+  [ "$full_front" = 'off' ] && [ "$full_rear" = 'off' ] && bass_ok=1
+  record_wave2 "$n_bass" "$bass_ok" \
+    "Full-Range front='${full_front:-?}' rear='${full_rear:-?}' (Windows declares only the LFE full-range)"
+
+  cap_ok=0
+  [ "$cap_vol" = '93' ] && [ "$mic_gain" = '3' ] && \
+    [ "$cap_sw" = 'on' ] && cap_ok=1
+  record_wave2 "$n_cap" "$cap_ok" \
+    "Capture='${cap_vol:-?}' Mic Gain='${mic_gain:-?}' switch='${cap_sw:-?}' (Windows +3 dB and +30 dB)"
+
+  lay_ok=0
+  [ "$out_sel" = 'Headphones' ] && [ "$spk_cfg" = '2.0' ] && \
+    [ "$master" = '54' ] && lay_ok=1
+  if [ "$lay_ok" -eq 1 ]; then
+    record "$n_lay" PASS "Headphones, 2.0, Master index 54"
+  else
+    record "$n_lay" FAIL \
+      "Output Select='${out_sel:-?}' Speaker Config='${spk_cfg:-?}' Master=${master:-?}"
+  fi
+
+  restore_fresh
+}
+
+wave2_control_tests() {
+  section 'Output control (wave 2)'
+  output_control_ordering_test
+  six_hundred_ohm_persistence_test
+}
+
+wave2_debugfs_tests() {
+  section 'Debugfs contracts (wave 2)'
+  output_pin_invariants_test
+  pin_config_defaults_test
+  direct_192k_debugfs_test
 }
 
 # ---------------------------------------------------------------------------
@@ -1683,6 +2689,12 @@ cleanup() {
   local rc=$?
   trap - EXIT INT TERM
 
+  # Bring the user audio stack back before touching the mixer, so the final
+  # restore is the last writer.  Idempotent.
+  if [ "$PW_STOPPED" -eq 1 ]; then
+    restore_pipewire
+  fi
+
   # Restore any mixer value that may still be changed.  Idempotent.
   if [ "$CARD_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ -n "$CARD_NUM" ]; then
     restore_all
@@ -1711,6 +2723,8 @@ main() {
   printf ' date: %s\n' "$(date -Is 2>/dev/null || date)"
   if [ "$DRY_RUN" -eq 1 ]; then
     printf ' mode: dry run (no audio device needed)\n'
+  elif [ "$CONTROL_ONLY" -eq 1 ]; then
+    printf ' mode: control-only (every PCM test is skipped)\n'
   fi
   printf '%s\n' '============================================================'
 
@@ -1728,12 +2742,15 @@ main() {
   CARD_OK=1
 
   generate_wavs || true
+  generate_extra_wavs || true
 
   if [ "$DRY_RUN" -eq 1 ]; then
     section 'Dry run'
     printf '  Skipping playback, direct clock switch, mixer, capture, line-in and optical tests (--dry-run).\n'
   else
     ensure_master_safe
+    audio_gate
+    wave2_control_tests
     playback_dev0_tests
     playback_dev1_tests
     direct_clock_switch_test
@@ -1741,6 +2758,8 @@ main() {
     capture_tests
     line_in_loop_test
     optical_test
+    wave2_debugfs_tests
+    fresh_defaults_test
     restore_all
   fi
 

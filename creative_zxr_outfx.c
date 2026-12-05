@@ -195,11 +195,14 @@ static int zxr_outfx_init(struct creative_chip *chip)
 		return -ENOMEM;
 	for (i = 0; i < ARRAY_SIZE(fx->settings.value); i++)
 		fx->settings.value[i] = zxr_outfx_params[i].initial;
-	/* Upstream ZxR defaults: full-range front/rear on, bass redirect off,
-	 * 90 Hz crossover, 0 dB levels, 0 cm above the firmware delay base. */
+	/* Windows declares only the LFE full-range (PKEY_AudioEngine_
+	 * FullRangeSpeaker=0x8), so front and rear start small and their bass
+	 * is redirected. Keep both controls as user overrides. Bass redirect
+	 * off, 90 Hz crossover, 0 dB levels, 0 cm above the firmware delay.
+	 */
 	fx->settings.spk.xover = ZXR_SPK_XOVER_DEF;
-	fx->settings.spk.full_range[0] = 1;
-	fx->settings.spk.full_range[1] = 1;
+	fx->settings.spk.full_range[0] = 0;
+	fx->settings.spk.full_range[1] = 0;
 	chip->zxr_speaker_cfg = ZXR_SPK_2_0;
 	chip->zxr_outfx = fx;
 	return 0;

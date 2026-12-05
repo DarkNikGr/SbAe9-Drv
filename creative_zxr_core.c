@@ -1610,9 +1610,16 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (!chip->card) {
 		chip->zxr_volume[0] = ZXR_VOLUME_DEFAULT;
 		chip->zxr_volume[1] = ZXR_VOLUME_DEFAULT;
-		chip->zxr_capture_volume[0] = ZXR_CAPTURE_MAX;
-		chip->zxr_capture_volume[1] = ZXR_CAPTURE_MAX;
-		chip->zxr_mic_boost = 1;
+		/*
+		 * Windows VolumeSettings: Mic1Topo_Volume=+3 dB and
+		 * Mic1Topo_Boost=+30 dB. Capture Volume is 1 dB/step with
+		 * 0 dB at ZXR_CAPTURE_ZERO_DB (0x5a); the boost control is
+		 * 0..ZXR_MIC_BOOST_MAX in 10 dB steps. The 0.75 dB/step
+		 * register is the inert DBpro RCA line-in amp, not this path.
+		 */
+		chip->zxr_capture_volume[0] = ZXR_CAPTURE_ZERO_DB + 3;
+		chip->zxr_capture_volume[1] = ZXR_CAPTURE_ZERO_DB + 3;
+		chip->zxr_mic_boost = ZXR_MIC_BOOST_MAX;
 		chip->zxr_capture_enabled = true;
 		chip->zxr_line_in_enabled = true;
 		chip->zxr_infx_requested = zxr_infx_defaults;

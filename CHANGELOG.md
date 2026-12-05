@@ -78,6 +78,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   them, and the card lookup no longer falls back to `/proc/asound/AE7`.
   `dkms-install.sh` copies `creative_zxr*.c` only when that glob matches,
   so a tree without ZxR sources still installs under `set -euo pipefail`.
+- **The ZxR profile no longer rewrites Output Select.** It uses the
+  ZxR-specific `creative-zxr-output` path, which maps Master and omits
+  the generic path's `Output Select` element. A 5.1↔stereo profile switch
+  used to set Output Select to Speakers, moving Direct/Headphones to the
+  front RCA. The SBC/driver now own that control across profile changes.
 - **One ZxR PipeWire profile.** The profile uses the standard
   `analog-output` path. The unused `creative-zxr-output.conf` and
   `creative-zxr-direct.conf` path files are no longer part of the install

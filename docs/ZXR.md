@@ -702,14 +702,20 @@ microphone endpoints remain on device 0. The loopback's position in the
 playback processing chain and its signal level need hardware validation.
 
 For desktop exposure, stage `config/creative-zxr.conf` in
-`/usr/share/alsa-card-profile/mixer/profile-sets/` and
+`/usr/share/alsa-card-profile/mixer/profile-sets/`,
+`config/creative-zxr-output.conf` in
+`/usr/share/alsa-card-profile/mixer/paths/`, and
 `config/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
-ZxR kit. The profile uses the standard `analog-output` path; the old
-`creative-zxr-output.conf` and `creative-zxr-direct.conf` path files are
-not part of the profile and should not be installed. The rule matches
-the standalone driver only. PipeWire exposes
-Headphones and Speakers as two ports on the stereo playback device.
-In pavucontrol, select either one under **Output Devices → Port**.
+ZxR kit. The profile uses the ZxR-specific `creative-zxr-output` path,
+which maps Master but deliberately leaves `Output Select` to the driver
+and SbAe9-SBC. The generic `analog-output` path contains an `Output
+Select` element with a Speakers option, and ACP would rewrite the ZxR's
+control to Speakers on every profile switch (moving a Direct/Headphones
+stream to the front RCA). The old `creative-zxr-direct.conf` path is not
+part of the profile and should not be installed. The rule matches the
+standalone driver only. PipeWire exposes one **Analog Output** port;
+choose Headphones or Speakers with `Output Select` (the SBC output
+selector), not with the port.
 On the desktop the DBpro endpoints are **Sound Blaster ZxR DBpro Optical
 In**, **Sound Blaster ZxR DBpro Optical Out** and **Sound Blaster ZxR
 DBpro Rear RCA In** (the profile description is prefixed with the card

@@ -103,3 +103,23 @@ I2S/ASI pins: `AsiBClkPin=0`, `AsiSyncPin=1`, `AsiSDO0Pin=2`,
    in 2020 and are they ZxR-relevant?
 6. Confirm the 2020 service/APO behavior differences (master-volume lag fix,
    DDL/x570 fix) that may explain Linux-side workarounds.
+
+## Firmware facts (verified after 01/04)
+
+- The driver embeds **11 top-level FLS chains; 8 are ≥1 KB**. Agent 01
+  counted the ≥1 KB set, agent 04 counted all 11 including the 432/392/352-byte
+  overlays. Both are right; this note is the reconciliation.
+- Main image: 655,436 bytes, SHA `90ba1de2…7287e86` (same image as the AE-9
+  `ctefx-desktop.bin`), 5 segments at chip addresses `0xffffff01`, `0x80020`,
+  `0x0`, `0x40000`, terminator.
+- The installed ZxR firmware `/lib/firmware/ctefx.bin` is `dcf71cab…`: same
+  655,436-byte size and segment layout, but **199,569 bytes differ (30.4%)**.
+- Linux ZxR sends no boot overlay and no MASTERCONTROL handshake; the AE-9
+  path already has that machinery (`creative_ae9_dsp.c`). The 432-byte overlay
+  is `ecc0740b…` (the same overlay the AE-9 uses).
+- Selector: an 8×9 pointer matrix at VA `0x109150` (2014) / `0x10a440` (2020),
+  row chosen by codec type. ZxR is row 5 or row 3; not proven yet.
+- **Decision:** do not change the default firmware or replay overlays until
+  the selector is proven; any experiment is opt-in with a module parameter.
+- `.hda` files are PKCS#7 Certificate Trust Lists with page hashes of the
+  sibling DLL, not presets or firmware.

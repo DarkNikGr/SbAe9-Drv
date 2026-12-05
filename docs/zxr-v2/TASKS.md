@@ -50,7 +50,7 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 1 package | ses_db804fa5cffemaHSf5YiXnsJSz | done |
 | 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | done |
 | 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | done |
-| 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | running |
+| 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | done |
 | 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
 | 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | running |
 | 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | running |
@@ -77,6 +77,10 @@ an owner, a test, and a commit on `zxr-v2`.
   pin-config writer `0x71c-0x71f` confirmed missing in Linux; PMR1
   `0x18b030` and Port D 10 kΩ differ; ctHDb common init table only partly
   mirrored.
+- 04 firmware: 11 top-level FLS chains (8 ≥1KB). Windows main image
+  `90ba1de2…` vs installed `ctefx.bin` `dcf71cab…`: same layout, 30.4% of
+  bytes differ. Linux sends no boot overlay / MASTERCONTROL handshake.
+  Selector matrix located; ZxR row still unproven. No default change.
 - 10 install: the repo installs only the module/tools; udev, modprobe.d,
   dracut and PipeWire files are manual. `--remove` leaves stale files.
   Firmware: do not alias `ctefx.bin` with the AE-9 image.

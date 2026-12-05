@@ -170,3 +170,17 @@ tests/zxr-testsuite.sh --release-pipewire --with-reload --strict-parity --keep
 
 Final machine state: Headphones, Speaker Config 5.1, full-range off,
 capture +3/+30, 6-channel sink, SBC + AudioMon running.
+
+## Wave 3 — remaining P1 gaps (5 agents, isolated)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| W | 6-channel What U Hear feasibility + implementation if real | `v3-wuh` / `zxr-v3-wuh` | ses_db7ab1ab0ffeE3J5eZyo2Uid0l |
+| L | flexible PCM periods (low latency / large buffers) | `v3-latency` / `zxr-v3-latency` | ses_db7ab06cdffee37r9L44lsmZi9 |
+| S | SBC speaker EQ/sub gain/mic monitor/Mic EQ/polarity | SBC `zxr-v2` | ses_db7aaf577ffepdJcUXsqY5TXp4 |
+| M | AudioMon AE-9 leakage and ZxR naming/rates | AudioMon `zxr-v2` | ses_db7aae473ffeYXj6f0fHvWoMhO |
+| F | prove the Windows firmware/overlay selector (read-only) | `v3-fw` / `zxr-v3-fw` | ses_db7aacfc6ffeTXGPPtCW31HJiq |
+
+Wave 3 is capped at 5 concurrent. Merge one at a time after review; run the
+hardware suite again after the driver merges (W/L) and the SBC/AudioMon
+suites after S/M.

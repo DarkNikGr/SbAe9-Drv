@@ -60,16 +60,41 @@ version). It also:
   `/usr/local/share/creative-ae9/` (since 0.13.1);
 - installs `/etc/modules-load.d/creative-ae9.conf` (since 0.12.10), so the
   driver loads early at boot as with the packages (an existing file is left
-  alone).
+  alone);
+- when a Sound Blaster ZxR (PCI `1102:0012`, subsystem `1102:0033`) is
+  present, detects its PCI address with `lspci -D -d 1102:0012` and installs
+  the ZxR boot wiring: `/etc/modprobe.d/ae0-zxr-override.conf` (the
+  `zxr=<BDF>` option and the `snd_hda_intel` fallback),
+  `/etc/udev/rules.d/00-zxr-override.rules`,
+  `/etc/udev/rules.d/89-zxr-pipewire.rules`, the
+  `creative-zxr.conf`/`creative-zxr-output.conf` PipeWire set and path,
+  `/etc/dracut.conf.d/ae9-omit.conf`, and the early-load file. An existing
+  copy that is this project's is updated; a file the user wrote is left
+  alone. If a write fails, the files written in that run are rolled back;
+- `--dry-run` prints every write and command without touching the system,
+  `--check` verifies the module, the boot wiring and the ZxR firmware (and
+  exits non-zero if a required piece is missing or wrong), and `--remove`
+  removes exactly what the script installed.
 
-`sudo scripts/dkms-install.sh --remove` takes it all out of DKMS. With the
-AE-7 support on, it first turns it off as the packages' removal does: an
-AE-7 with an ASMedia bridge, or one the script doesn't recognise, is parked
-([AE7.md](AE7.md#going-back)).
+The ZxR uses `/lib/firmware/ctefx.bin` (the in-tree CA0132 image from
+linux-firmware), not the AE-9's
+`/lib/firmware/creative-ae9/ctefx-desktop.bin`. Both are 655436 bytes but
+they are different images. `--check` fails if `ctefx.bin` is missing, has
+the wrong size, or is the AE-9 image (`90ba1de2…`); the known-good ZxR
+image is `dcf71cab…`.
+
+`sudo scripts/dkms-install.sh --remove` takes it all out of DKMS and
+removes the boot wiring this script installed (the ZxR modprobe option and
+rules, the PipeWire profile set/path, the shared modules-load and dracut
+omit). It leaves the AE-9's own `00-ae9-override.rules`/`ae9-override.conf`
+and profile alone, and does not delete `/lib/firmware` (including
+`ctefx.bin`) or the saved mixer state. With the AE-7 support on, it first
+turns it off as the packages' removal does: an AE-7 with an ASMedia bridge,
+or one the script doesn't recognise, is parked ([AE7.md](AE7.md#going-back)).
 `dkms status` shows what's built for which kernel, and
 `scripts/dkms-install.sh --check` (no root needed) shows what's installed for
-the running kernel, every copy of the module, which one loads and whether it
-loads early.
+the running kernel, every copy of the module, which one loads, whether it
+loads early, the boot wiring and the ZxR firmware.
 
 **By hand:**
 
@@ -106,7 +131,12 @@ loads, and updating one can leave the other's old copy in charge. To switch:
 
 `snd_hda_intel` would grab the card first, and it can't be blacklisted on
 most systems because it also drives GPU HDMI audio. The files in `config/`
-hand this one card to our driver instead, and load it early:
+hand this one card to our driver instead, and load it early.
+
+For a ZxR, `dkms-install.sh` already writes the per-machine address and the
+ZxR rule/profile files. For an AE-9 (or to manage `/etc` yourself), copy the
+files below; the script does the modules-load and dracut-omit steps for both
+cards:
 
 ```sh
 sudo cp config/00-ae9-override.rules /etc/udev/rules.d/   # driver_override at device add
@@ -116,6 +146,15 @@ sudo cp config/ae9-options.conf /etc/modprobe.d/          # optional: debug/tuni
 sudo cp config/ae9-modules-load.conf /etc/modules-load.d/creative-ae9.conf  # load early at boot (dkms-install.sh does this one)
 sudo dracut -f
 ```
+
+For the ZxR the script writes
+`/etc/modprobe.d/ae0-zxr-override.conf` with the detected `zxr=<BDF>` and
+the shared `snd_hda_intel` fallback, plus
+`/etc/udev/rules.d/00-zxr-override.rules`,
+`/etc/udev/rules.d/89-zxr-pipewire.rules`,
+`/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf` and
+`.../paths/creative-zxr-output.conf`. `--dry-run` prints the exact writes.
+The udev rule matches by IDs, so moving the card only needs a re-run.
 
 - The early load matters: loaded by udev alone, the DSP's first start failed
   on 11 of 26 cold boots (0 of 150 loaded early).
@@ -150,11 +189,24 @@ Everything about the AE-7 (what works, checking it, going back):
 
 Without this PipeWire only gives the card its stereo fallback profiles. The
 profile set adds "Analog Stereo Duplex" (the default) and "Analog Surround
-5.1 Output":
+5.1 Output".
+
+`dkms-install.sh` installs the ZxR pair
+(`creative-zxr.conf` and `creative-zxr-output.conf`) and its
+`89-zxr-pipewire.rules` when a ZxR is present. The manual copies below are
+for an AE-9/AE-7 or when you skipped the script.
 
 ```sh
 sudo cp config/creative-ae9.conf /usr/share/alsa-card-profile/mixer/profile-sets/
 sudo cp config/89-ae9-pipewire.rules /etc/udev/rules.d/
+```
+
+For a ZxR by hand:
+
+```sh
+sudo cp config/creative-zxr.conf /usr/share/alsa-card-profile/mixer/profile-sets/
+sudo cp config/creative-zxr-output.conf /usr/share/alsa-card-profile/mixer/paths/
+sudo cp config/89-zxr-pipewire.rules /etc/udev/rules.d/
 ```
 
 The AE-7 has its own pair, `creative-ae7.conf` and `89-ae7-pipewire.rules`

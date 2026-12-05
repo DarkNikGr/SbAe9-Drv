@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (c) 2026 3xHelix
-# Install the AE-9 driver as a DKMS module, so every new kernel gets it
+# Install the AE-9/ZxR driver as a DKMS module, so every new kernel gets it
 # rebuilt automatically (Fedora's kernel-install hook runs dkms autoinstall;
 # the matching kernel-devel package must be installed, as dnf does).
 #
@@ -9,9 +9,28 @@
 #                                            for every installed kernel with
 #                                            headers (always incl. the running
 #                                            one), or only the kernels given
-#   sudo scripts/dkms-install.sh --remove   take the driver out of DKMS
-#   scripts/dkms-install.sh --check         show how the driver is installed
-#                                            and every copy of it (no changes)
+#   sudo scripts/dkms-install.sh --remove   take the driver out of DKMS and
+#                                            remove the boot wiring this
+#                                            script installed
+#   scripts/dkms-install.sh --check         show and verify the install
+#                                            (no changes, no root)
+#   scripts/dkms-install.sh --dry-run       print every write and command
+#                                            without touching the system
+#
+# When a Sound Blaster ZxR (PCI 1102:0012, subsystem 1102:0033) is present,
+# the install also writes the boot wiring that used to be a manual step:
+#   /etc/modprobe.d/ae0-zxr-override.conf  (options ... zxr=<BDF> plus the
+#                                           snd_hda_intel fallback)
+#   /etc/udev/rules.d/00-zxr-override.rules
+#   /etc/udev/rules.d/89-zxr-pipewire.rules
+#   /usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
+#   /usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
+#   /etc/dracut.conf.d/ae9-omit.conf
+#   /etc/modules-load.d/creative-ae9.conf
+# The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
+# matches by IDs, so moving the card only needs a re-run. --remove deletes
+# only files this script installed (or adopted) and leaves the AE-9's own
+# files, /lib/firmware and the mixer state alone.
 #
 # One install method per machine (by hand, DKMS, or a packaged akmod/kmod):
 # each puts its own copy under /lib/modules and with two it's unclear which
@@ -22,6 +41,55 @@ set -euo pipefail
 
 NAME=snd-hda-codec-creative-ae9
 SRC=$(cd "$(dirname "$0")/.." && pwd)
+
+DRY=0
+DO_CHECK=0
+DO_REMOVE=0
+ZXR_BDF_OPT=
+KERNELS=()
+ORIG_ARGS=("$@")
+
+usage() {
+	cat <<'EOF'
+Usage: scripts/dkms-install.sh [--dry-run] [--check | --remove] [KERNEL...]
+
+Install this tree's snd-hda-codec-creative-ae9 as a DKMS module for the
+running kernel and every kernel with headers, and when a ZxR is present its
+boot wiring (modprobe option, udev rules, PipeWire profile/path, dracut
+omit, early-load file).
+
+  (no option)    install; KERNEL... limits it to those kernels
+  --check        show and verify DKMS, boot wiring and the ZxR firmware
+  --remove       remove the DKMS module, tools and boot wiring this script
+                 installed; firmware and mixer state are left alone
+  --dry-run      print the exact writes and commands; touch nothing
+  --zxr-bdf BDF  use BDF instead of auto-detecting the ZxR PCI address
+  -h, --help     this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--check) DO_CHECK=1; shift ;;
+	--remove) DO_REMOVE=1; shift ;;
+	--dry-run|-n) DRY=1; shift ;;
+	--zxr-bdf)
+		[ $# -ge 2 ] || { echo "ERROR: --zxr-bdf needs a PCI address" >&2; exit 2; }
+		ZXR_BDF_OPT=$2
+		shift 2
+		;;
+	--zxr-bdf=*)
+		ZXR_BDF_OPT=${1#*=}
+		shift
+		;;
+	--help|-h) usage; exit 0 ;;
+	--) shift; KERNELS+=("$@"); break ;;
+	-*) echo "ERROR: unknown option: $1" >&2; usage >&2; exit 2 ;;
+	*) KERNELS+=("$1"); shift ;;
+	esac
+done
+
+is_dry() { [ "$DRY" = 1 ]; }
 
 # every copy of the module for a kernel, wherever it came from
 copies() { find "/lib/modules/$1" -name "$NAME.ko*" 2>/dev/null | sort; }
@@ -40,7 +108,180 @@ packaged() {
 	} 2>/dev/null | grep . || true
 }
 
-if [ "${1:-}" = "--check" ]; then
+# The ZxR is 1102:0012 with subsystem 1102:0033. Enumerate with lspci as the
+# docs say, then read the subsystem from sysfs (lspci's text can be localized
+# and older versions do not print numeric subsystem IDs). Fall back to sysfs
+# alone when lspci is missing.
+detect_zxr_bdf() {
+	local bdf d
+	if command -v lspci >/dev/null 2>&1; then
+		for bdf in $(lspci -D -d 1102:0012 2>/dev/null | awk '{print $1}' || true); do
+			[ "$(cat "/sys/bus/pci/devices/$bdf/subsystem_vendor" 2>/dev/null || true)" = 0x1102 ] || continue
+			[ "$(cat "/sys/bus/pci/devices/$bdf/subsystem_device" 2>/dev/null || true)" = 0x0033 ] || continue
+			printf '%s\n' "$bdf"
+			return 0
+		done
+	fi
+	for d in /sys/bus/pci/devices/*; do
+		[ "$(cat "$d/vendor" 2>/dev/null || true)" = 0x1102 ] || continue
+		[ "$(cat "$d/device" 2>/dev/null || true)" = 0x0012 ] || continue
+		[ "$(cat "$d/subsystem_device" 2>/dev/null || true)" = 0x0033 ] || continue
+		printf '%s\n' "${d##*/}"
+		return 0
+	done
+	return 0
+}
+
+valid_bdf() {
+	printf '%s\n' "$1" | grep -Eq '^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$'
+}
+
+if [ -n "$ZXR_BDF_OPT" ]; then
+	if ! valid_bdf "$ZXR_BDF_OPT"; then
+		echo "ERROR: invalid PCI address: $ZXR_BDF_OPT (want 0000:bb:dd.f)" >&2
+		exit 2
+	fi
+	ZXR_BDF_OPT=$(printf '%s' "$ZXR_BDF_OPT" | tr 'A-F' 'a-f')
+fi
+
+# The ZxR uses the in-tree CA0132 image /lib/firmware/ctefx.bin. The AE-9
+# image creative-ae9/ctefx-desktop.bin is the same 655436-byte size but a
+# different image; never alias it.
+FW=/lib/firmware/ctefx.bin
+FW_SIZE=655436
+fw_state() {
+	local size hash
+	[ -f "$FW" ] || { echo "missing"; return 1; }
+	size=$(wc -c < "$FW" 2>/dev/null | tr -d '[:space:]' || true)
+	[ -n "$size" ] || size=0
+	[ "$size" = "$FW_SIZE" ] || { echo "wrong size ($size, expected $FW_SIZE)"; return 1; }
+	if command -v sha256sum >/dev/null 2>&1; then
+		hash=$(sha256sum "$FW" 2>/dev/null | awk '{print $1}' || true)
+		[ -n "$hash" ] || { echo "ok ($size bytes; sha256sum failed)"; return 0; }
+		case $hash in
+		90ba1de2*) echo "AE-9 image ($hash), not the ZxR image"; return 1 ;;
+		dcf71cab*) echo "ok ($hash)"; return 0 ;;
+		*) echo "ok (unrecognized image $hash; known-good ZxR is dcf71cab...)"; return 0 ;;
+		esac
+	fi
+	echo "ok ($size bytes; sha256sum unavailable)"
+	return 0
+}
+
+# Installed paths. CONFIG_FILES are the glue; ML is the early load.
+MODPROBE=/etc/modprobe.d/ae0-zxr-override.conf
+ZXR_UDEV=/etc/udev/rules.d/00-zxr-override.rules
+ZXR_PW_RULE=/etc/udev/rules.d/89-zxr-pipewire.rules
+PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
+PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
+DRACUT=/etc/dracut.conf.d/ae9-omit.conf
+ML=/etc/modules-load.d/creative-ae9.conf
+MLSRC=$SRC/config/ae9-modules-load.conf
+MANIFEST=/var/lib/creative-ae9/installed-files
+CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$DRACUT")
+MANAGED=("${CONFIG_FILES[@]}" "$ML")
+
+TOUCHED=()
+INSTALL_DONE=0
+CHANGED_INITRAMFS=0
+
+manifest_has() {
+	[ -f "$MANIFEST" ] || return 1
+	grep -Fqx -- "$1" "$MANIFEST"
+}
+# our files all start with the SPDX line; a hand-installed copy of ours is
+# safe to update, a file without it is the user's and is left alone
+looks_like_ours() {
+	[ -f "$1" ] || return 1
+	grep -q 'SPDX-License-Identifier: GPL-2.0-or-later' "$1"
+}
+
+install_copy() {
+	local src=$1 dst=$2 mode=${3:-644}
+	if is_dry; then
+		if [ -e "$dst" ] && cmp -s "$src" "$dst"; then
+			printf '  = %s (already up to date)\n' "$dst"
+		else
+			printf '  install -Dm%s %s %s\n' "$mode" "$src" "$dst"
+			case $dst in
+			"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+			esac
+		fi
+		return 0
+	fi
+	if [ -e "$dst" ] && cmp -s "$src" "$dst"; then
+		printf '  = %s (already up to date)\n' "$dst"
+		return 0
+	fi
+	if [ -e "$dst" ]; then
+		if ! manifest_has "$dst" && ! looks_like_ours "$dst"; then
+			printf '  ! %s exists and is not this script'"'"'s; left as it is\n' "$dst" >&2
+			return 0
+		fi
+		cp -p "$dst" "$dst.zxr-install.bak"
+	fi
+	TOUCHED+=("$dst")
+	install -Dm"$mode" "$src" "$dst"
+	case $dst in
+	"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+	esac
+	printf '  + %s\n' "$dst"
+}
+
+install_content() {
+	local dst=$1 mode=$2 tmp
+	tmp=$(mktemp)
+	cat > "$tmp"
+	if is_dry; then
+		printf '  write %s (mode %s):\n' "$dst" "$mode"
+		sed 's/^/    /' "$tmp"
+		rm -f "$tmp"
+		return 0
+	fi
+	install_copy "$tmp" "$dst" "$mode"
+	rm -f "$tmp"
+}
+
+remove_file() {
+	local dst=$1
+	if is_dry; then
+		if [ -e "$dst" ]; then printf '  rm -f %s\n' "$dst"; fi
+		case $dst in
+		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		esac
+		return 0
+	fi
+	if [ -e "$dst" ]; then
+		rm -f "$dst" && printf '  - %s\n' "$dst"
+		case $dst in
+		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		esac
+	fi
+}
+
+rollback() {
+	local rc=$? f
+	if is_dry || [ "$INSTALL_DONE" = 1 ]; then
+		return "$rc"
+	fi
+	if [ "${#TOUCHED[@]}" -gt 0 ]; then
+		echo "ERROR: install failed; rolling back files written in this run" >&2
+		for f in "${TOUCHED[@]}"; do
+			if [ -e "$f.zxr-install.bak" ]; then
+				mv -f "$f.zxr-install.bak" "$f"
+				echo "  restored $f" >&2
+			else
+				rm -f "$f"
+				echo "  removed $f" >&2
+			fi
+		done
+	fi
+	return "$rc"
+}
+
+# --- --check -------------------------------------------------------------
+if [ "$DO_CHECK" = 1 ]; then
+	rc=0
 	k=$(uname -r)
 	echo "kernel $k:"
 	echo "  DKMS:     $( (command -v dkms >/dev/null && dkms status -m "$NAME" 2>/dev/null) | grep . || echo none)"
@@ -48,16 +289,132 @@ if [ "${1:-}" = "--check" ]; then
 	echo "  copies:"
 	copies "$k" | sed 's/^/    /' | grep . || echo "    none (the driver isn't installed for this kernel)"
 	echo "  modprobe loads: $(modinfo -k "$k" -n "$NAME" 2>/dev/null || echo nothing)"
-	ml=$(ls /etc/modules-load.d/creative-ae9.conf /usr/lib/modules-load.d/creative-ae9.conf 2>/dev/null | tr '\n' ' ' || true)
-	[ -n "$ml" ] || ml="none (udev only: the DSP's first start can fail on cold boots)"
-	echo "  early load at boot: $ml"
+	mlfile=$(ls /etc/modules-load.d/creative-ae9.conf /usr/lib/modules-load.d/creative-ae9.conf 2>/dev/null | head -n1 || true)
+	[ -n "$mlfile" ] || mlfile="none (udev only: the DSP's first start can fail on cold boots)"
+	echo "  early load at boot: $mlfile"
 	[ "$(copies "$k" | wc -l)" -le 1 ] || echo "  WARNING: more than one copy; keep one install method and remove the others" >&2
-	exit 0
+
+	echo
+	echo "boot wiring:"
+	if [ -f "$DRACUT" ] && grep -Fq 'omit_drivers' "$DRACUT" && grep -Fq "$NAME" "$DRACUT"; then
+		echo "  OK   $DRACUT"
+	else
+		echo "  FAIL $DRACUT: missing omit_drivers for $NAME"
+		rc=1
+	fi
+	if [ -n "$mlfile" ] && [ -f "$mlfile" ] && grep -qxF "$NAME" "$mlfile"; then
+		echo "  OK   $mlfile"
+	elif [ "$mlfile" = "none (udev only: the DSP's first start can fail on cold boots)" ]; then
+		echo "  FAIL $ML: missing early-load file"
+		rc=1
+	elif [ -f "$mlfile" ] && ! grep -qxF "$NAME" "$mlfile"; then
+		echo "  FAIL $mlfile: does not load $NAME"
+		rc=1
+	fi
+
+	if [ -n "$ZXR_BDF_OPT" ]; then
+		bdf=$ZXR_BDF_OPT
+	elif bdf=$(detect_zxr_bdf) && [ -n "$bdf" ]; then
+		:
+	else
+		bdf=
+	fi
+	if [ -z "$bdf" ]; then
+		echo
+		echo "ZxR: no 1102:0012 device with subsystem 1102:0033 found; ZxR wiring and firmware not checked"
+		[ "$rc" = 0 ] && echo "OK" || echo "incomplete"
+		exit "$rc"
+	fi
+	echo
+	echo "ZxR: $bdf (1102:0012/1102:0033)"
+	if state=$(fw_state); then
+		echo "  OK   firmware: $FW ($state)"
+	else
+		echo "  FAIL firmware: $FW: $state"
+		rc=1
+	fi
+
+	if [ -f "$MODPROBE" ]; then
+		if awk -v n="$NAME" -v want="zxr=$bdf" '
+			$1 == "options" && $2 == n {
+				for (i = 3; i <= NF; i++) if ($i == want) found = 1
+			}
+			END { exit found ? 0 : 1 }' "$MODPROBE"; then
+			echo "  OK   $MODPROBE (zxr=$bdf)"
+		else
+			echo "  FAIL $MODPROBE: no 'options $NAME zxr=$bdf'"
+			rc=1
+		fi
+		if awk '$1 == "install" && $2 == "snd_hda_intel" { found = 1 } END { exit found ? 0 : 1 }' "$MODPROBE" &&
+			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE"; then
+			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR)"
+		else
+			echo "  FAIL $MODPROBE: no snd_hda_intel install fallback for 1102:0012/0033"
+			rc=1
+		fi
+	else
+		echo "  FAIL $MODPROBE: missing"
+		rc=1
+	fi
+
+	if [ -f "$ZXR_UDEV" ] && grep -Fq 'ATTR{device}=="0x0012"' "$ZXR_UDEV" &&
+		grep -Fq 'ATTR{subsystem_device}=="0x0033"' "$ZXR_UDEV" &&
+		grep -Fq "ATTR{driver_override}=\"$NAME\"" "$ZXR_UDEV" &&
+		grep -Fq 'drivers_probe' "$ZXR_UDEV"; then
+		echo "  OK   $ZXR_UDEV"
+	else
+		echo "  FAIL $ZXR_UDEV: missing the 1102:0012/0033 match, driver_override or drivers_probe"
+		rc=1
+	fi
+
+	if [ -f "$ZXR_PW_RULE" ] && grep -Fq 'ACP_PROFILE_SET}="creative-zxr.conf"' "$ZXR_PW_RULE"; then
+		echo "  OK   $ZXR_PW_RULE"
+	else
+		echo "  FAIL $ZXR_PW_RULE: missing ACP_PROFILE_SET}=\"creative-zxr.conf\""
+		rc=1
+	fi
+
+	for f in "$PROFILE_SET" "$PROFILE_PATH"; do
+		if [ -f "$f" ]; then
+			echo "  OK   $f"
+			case $f in
+			"$PROFILE_SET") src=$SRC/config/creative-zxr.conf ;;
+			"$PROFILE_PATH") src=$SRC/config/creative-zxr-output.conf ;;
+			esac
+			if [ -n "${src:-}" ] && ! cmp -s "$src" "$f"; then
+				echo "  WARN $f differs from this tree (re-run without --check to update)"
+			fi
+		else
+			echo "  FAIL $f: missing"
+			rc=1
+		fi
+	done
+
+	if command -v lspci >/dev/null 2>&1 &&
+		lspci -D -nnk -s "$bdf" 2>/dev/null | grep -Fq "Kernel driver in use: $NAME"; then
+		echo "  OK   $bdf is bound to $NAME"
+	else
+		echo "  WARN $bdf is not bound to $NAME right now"
+	fi
+
+	echo
+	[ "$rc" = 0 ] && echo "ZxR install: OK" || echo "ZxR install: incomplete"
+	exit "$rc"
 fi
 
-[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
-command -v dkms >/dev/null || { echo "dkms isn't installed (sudo dnf install dkms)" >&2; exit 1; }
-if [ "${1:-}" != "--remove" ] && [ -n "$(packaged)" ]; then
+# --- root and prerequisites ---------------------------------------------
+if ! is_dry && [ "$(id -u)" != 0 ]; then
+	exec sudo "$0" "${ORIG_ARGS[@]}"
+fi
+if ! command -v dkms >/dev/null; then
+	if is_dry; then
+		echo "note: dkms isn't installed; a real install would stop here (sudo dnf install dkms)" >&2
+	else
+		echo "dkms isn't installed (sudo dnf install dkms)" >&2
+		exit 1
+	fi
+fi
+if [ "$DO_REMOVE" != 1 ] && [ -n "$(packaged)" ]; then
 	echo "ERROR: a packaged build of the driver is installed:" >&2
 	packaged | sed 's/^/  /' >&2
 	echo "Use one install method: remove the package first (sudo dnf remove ...), or keep it and skip DKMS." >&2
@@ -77,6 +434,13 @@ EXTRACTORS=(extract_firmware.py extract_overlay.py extract_hpeq.py)
 SHARE=/usr/local/share/creative-ae9
 tools_install() {
 	local t
+	if is_dry; then
+		for t in "${TOOLS[@]}"; do echo "  install -Dm755 $SRC/scripts/$t $BIN/${t%.sh}"; done
+		for t in "${EXTRACTORS[@]}"; do echo "  install -Dm644 $SRC/$t $SHARE/$t"; done
+		echo "  install -Dm644 $SRC/config/ae7/00-ae7-override.rules $AE7SHARE/00-ae7-override.rules"
+		echo "  install -Dm644 $SRC/config/ae7/ae7-override.conf $AE7SHARE/ae7-override.conf"
+		return 0
+	fi
 	for t in "${TOOLS[@]}"; do install -Dm755 "$SRC/scripts/$t" "$BIN/${t%.sh}"; done
 	for t in "${EXTRACTORS[@]}"; do install -Dm644 "$SRC/$t" "$SHARE/$t"; done
 	install -Dm644 "$SRC/config/ae7/00-ae7-override.rules" "$AE7SHARE/00-ae7-override.rules"
@@ -84,10 +448,17 @@ tools_install() {
 }
 tools_remove() {
 	local t
+	if is_dry; then
+		for t in "${TOOLS[@]}"; do echo "  rm -f $BIN/${t%.sh}"; done
+		for t in "${EXTRACTORS[@]}"; do echo "  rm -f $SHARE/$t"; done
+		echo "  rm -f $AE7SHARE/00-ae7-override.rules $AE7SHARE/ae7-override.conf"
+		echo "  rmdir $AE7SHARE $SHARE (if empty)"
+		return 0
+	fi
 	for t in "${TOOLS[@]}"; do rm -f "$BIN/${t%.sh}"; done
 	for t in "${EXTRACTORS[@]}"; do rm -f "$SHARE/$t"; done
-	rm -f /usr/local/share/creative-ae9/ae7/00-ae7-override.rules /usr/local/share/creative-ae9/ae7/ae7-override.conf
-	rmdir /usr/local/share/creative-ae9/ae7 /usr/local/share/creative-ae9 2>/dev/null || true
+	rm -f "$AE7SHARE/00-ae7-override.rules" "$AE7SHARE/ae7-override.conf"
+	rmdir "$AE7SHARE" "$SHARE" 2>/dev/null || true
 }
 
 # Early load at boot (systemd-modules-load), as every package does from
@@ -95,36 +466,183 @@ tools_remove() {
 # failed on 11 of 26 cold boots (0.10.1). A source install missed it until
 # 0.12.10 (arkhodakov, PR #3). An existing file is left alone, also one
 # toggle-ae9-mode.sh parked (.off-vfio) or masked (-> /dev/null); --remove
-# deletes it only while it is still our copy.
-ML=/etc/modules-load.d/creative-ae9.conf
-MLSRC=$SRC/config/ae9-modules-load.conf
+# deletes it only while it is still ours.
 early_install() {
 	if [ -e "$ML" ] || [ -L "$ML" ] || [ -e "$ML.off-vfio" ]; then
 		echo "early load: $ML already there (left as it is)"
 		return 0
 	fi
-	install -Dm644 "$MLSRC" "$ML" && echo "early load: $ML"
+	install_copy "$MLSRC" "$ML" 644
+	CHANGED_INITRAMFS=1
 }
 early_remove() {
-	if [ -f "$ML" ] && [ ! -L "$ML" ] && cmp -s "$MLSRC" "$ML"; then
-		rm -f "$ML" && echo "early load: $ML removed"
+	if [ -f "$ML" ] && [ ! -L "$ML" ] &&
+		{ manifest_has "$ML" || cmp -s "$MLSRC" "$ML"; }; then
+		remove_file "$ML"
 	fi
 	return 0
 }
 
-registered() { dkms status -m "$NAME" 2>/dev/null | sed -n "s#^$NAME/\([^,: ]*\).*#\1#p" | sort -u; }
+# The ZxR-specific boot wiring. The modprobe file carries this machine's
+# address; the udev rule matches by IDs and needs no address.
+write_zxr_modprobe() {
+	{
+		cat <<'EOF'
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 3xHelix
+# Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
+# to snd-hda-codec-creative-ae9 instead of the in-tree snd_hda_intel + ca0132.
+# The PCI address below is this machine's ZxR slot, written by
+# scripts/dkms-install.sh from `lspci -D -d 1102:0012` (subsystem 0033).
+# Re-run it if the card moves. `dkms-install.sh --remove` deletes this file.
+options snd-hda-codec-creative-ae9 zxr=@ZXR_BDF@
+
+# Fallback for 00-zxr-override.rules: snd_hda_intel must not grab the ZxR
+# before udev has handed it over. modprobe uses the first "install" line it
+# reads for a module, and this file is read before ae9-override.conf, so it
+# marks the AE-9 (subsystem 0x0071) too, exactly as that file does.
+install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && [ "$sub" = 0x0071 ]; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
+EOF
+	} | sed "s/@ZXR_BDF@/$ZXR_BDF/" | install_content "$MODPROBE" 644
+}
+
+zxr_config_install() {
+	echo "ZxR boot wiring for $ZXR_BDF:"
+	write_zxr_modprobe
+	install_copy "$SRC/config/00-zxr-override.rules" "$ZXR_UDEV" 644
+	install_copy "$SRC/config/89-zxr-pipewire.rules" "$ZXR_PW_RULE" 644
+	install_copy "$SRC/config/creative-zxr.conf" "$PROFILE_SET" 644
+	install_copy "$SRC/config/creative-zxr-output.conf" "$PROFILE_PATH" 644
+}
+
+shared_config_install() {
+	echo "initramfs/early-load wiring:"
+	install_copy "$SRC/config/ae9-omit.conf" "$DRACUT" 644
+}
+
+config_remove() {
+	local f
+	echo "boot wiring:"
+	for f in "${CONFIG_FILES[@]}"; do
+		[ -e "$f" ] || continue
+		if manifest_has "$f" || looks_like_ours "$f"; then
+			remove_file "$f"
+		else
+			echo "  ! $f is not this script's; left as it is"
+		fi
+	done
+}
+
+manifest_write() {
+	local f tmp
+	if is_dry; then
+		printf '  write %s:\n' "$MANIFEST"
+		for f in "${MANAGED[@]}"; do
+			[ -e "$f" ] || continue
+			if manifest_has "$f" || looks_like_ours "$f"; then
+				printf '    %s\n' "$f"
+			fi
+		done
+		return 0
+	fi
+	install -d "${MANIFEST%/*}"
+	tmp=$(mktemp "${MANIFEST}.XXXXXX")
+	{
+		echo "# installed by scripts/dkms-install.sh; --remove deletes these"
+		for f in "${MANAGED[@]}"; do
+			[ -e "$f" ] || continue
+			if manifest_has "$f" || looks_like_ours "$f"; then
+				echo "$f"
+			fi
+		done
+	} | sort -u > "$tmp"
+	mv -f "$tmp" "$MANIFEST"
+	printf '  = %s\n' "$MANIFEST"
+}
+
+manifest_remove() {
+	if [ -f "$MANIFEST" ]; then
+		if is_dry; then
+			printf '  rm -f %s\n' "$MANIFEST"
+		else
+			rm -f "$MANIFEST"
+			rmdir "${MANIFEST%/*}" 2>/dev/null || true
+		fi
+	fi
+}
+
+# The initramfs omit only takes effect after a rebuild. Pick the
+# distribution's tool, as restore-stock-audio.sh does.
+initramfs_cmd() {
+	local k=$1
+	if command -v update-initramfs >/dev/null 2>&1; then
+		echo "update-initramfs -u -k $k"
+	elif command -v mkinitcpio >/dev/null 2>&1; then
+		echo "mkinitcpio -P"
+	elif command -v dracut >/dev/null 2>&1; then
+		if [ -e "/boot/initramfs-$k.img" ]; then
+			echo "dracut --force /boot/initramfs-$k.img $k"
+		else
+			echo "dracut --force --kver $k"
+		fi
+	fi
+}
+
+rebuild_initramfs() {
+	local cmd
+	[ "$CHANGED_INITRAMFS" = 1 ] || return 0
+	cmd=$(initramfs_cmd "$(uname -r)")
+	if [ -z "$cmd" ]; then
+		echo "warning: no dracut/update-initramfs/mkinitcpio found; rebuild the initramfs before rebooting" >&2
+		return 1
+	fi
+	if is_dry; then
+		echo "  $cmd"
+		return 0
+	fi
+	echo "initramfs: $cmd"
+	# shellcheck disable=SC2086
+	$cmd || { echo "warning: $cmd failed; rebuild the initramfs before rebooting" >&2; return 1; }
+}
+
+# Clear the runtime driver_override left on a ZxR, so --remove does not leave
+# the PCI function marked for a driver that is gone. Reboot also clears it.
+clear_override() {
+	local d
+	for d in /sys/bus/pci/devices/*; do
+		[ "$(cat "$d/vendor" 2>/dev/null || true)" = 0x1102 ] || continue
+		[ "$(cat "$d/device" 2>/dev/null || true)" = 0x0012 ] || continue
+		[ "$(cat "$d/subsystem_device" 2>/dev/null || true)" = 0x0033 ] || continue
+		[ "$(cat "$d/driver_override" 2>/dev/null || true)" = "$NAME" ] || continue
+		if is_dry; then
+			echo "  would clear driver_override on ${d##*/}"
+		elif echo > "$d/driver_override"; then
+			echo "  ${d##*/}: driver_override cleared"
+		fi
+	done
+}
+
+registered() {
+	dkms status -m "$NAME" 2>/dev/null |
+		sed -n "s#^$NAME/\([^,: ]*\).*#\1#p" | sort -u || true
+}
 
 # Take a version out of DKMS and /usr/src. dkms remove can return non-zero
 # even after removing it (2026-11-04: the module was gone but the script
 # stopped there, leaving no driver), so don't let that stop the install.
 drop() {
+	if is_dry; then
+		echo "  would: dkms remove -m $NAME -v $1 --all"
+		echo "  would: rm -rf /var/lib/dkms/$NAME/$1"
+		return 0
+	fi
 	dkms remove -m "$NAME" -v "$1" --all || echo "note: dkms remove $1 returned $?, carrying on" >&2
 	rm -rf "/usr/src/$NAME-$1" "/var/lib/dkms/$NAME/$1"
 }
 
-if [ "${1:-}" = "--remove" ]; then
-	for v in $(registered); do drop "$v"; done
-	for d in /usr/src/"$NAME"-*; do if [ -d "$d" ]; then rm -rf "$d"; fi; done
+# --- --remove ------------------------------------------------------------
+if [ "$DO_REMOVE" = 1 ]; then
+	config_remove
 	# the AE-7 opt-in on: turn it off, as the packages' removal does (an
 	# AE-7 not behind a Tsi381 bridge, or not visible right now, is parked;
 	# a Tsi381 one goes back to the in-tree driver). This tree's copy of
@@ -132,43 +650,115 @@ if [ "${1:-}" = "--remove" ]; then
 	# that's gone, so the AE-7 is left with no driver rather than handed to
 	# snd_hda_intel.
 	if [ -e /etc/modprobe.d/ae7-override.conf ] || [ -e /etc/udev/rules.d/00-ae7-override.rules ]; then
-		bash "$SRC/scripts/ae9-ae7-enable" --disable ||
-			echo "warning: ae9-ae7-enable --disable failed: the AE-7's files in /etc are left as they are (the card stays without a driver); see docs/AE7.md" >&2
+		if is_dry; then
+			echo "  would: ae9-ae7-enable --disable"
+		else
+			bash "$SRC/scripts/ae9-ae7-enable" --disable ||
+				echo "warning: ae9-ae7-enable --disable failed: the AE-7's files in /etc are left as they are (the card stays without a driver); see docs/AE7.md" >&2
+		fi
 	fi
 	tools_remove
 	early_remove
-	echo "removed from DKMS (and its tools from $BIN); build and copy the module by hand again if you still want it"
-	left=$(copies "$(uname -r)")
-	[ -z "$left" ] || { echo "still installed for $(uname -r) (not by DKMS):"; echo "$left" | sed 's/^/  /'; }
+	manifest_remove
+	clear_override
+	for v in $(registered); do drop "$v"; done
+	for d in /usr/src/"$NAME"-*; do
+		if [ -d "$d" ]; then
+			if is_dry; then
+				echo "  would: rm -rf $d"
+			else
+				rm -rf "$d"
+			fi
+		fi
+	done
+	if is_dry; then
+		echo "  depmod -a $(uname -r)"
+	else
+		depmod -a "$(uname -r)" || echo "warning: depmod -a failed" >&2
+	fi
+	rebuild_initramfs || true
+	if is_dry; then
+		echo "dry-run: would remove $NAME from DKMS, the tools in $BIN, and the"
+		echo "boot wiring this script installed; nothing was changed"
+	else
+		echo "removed from DKMS, $BIN, and the boot wiring this script installed;"
+		echo "/lib/firmware/ctefx.bin and the saved mixer state are left alone"
+		left=$(copies "$(uname -r)")
+		[ -z "$left" ] || { echo "still installed for $(uname -r) (not by DKMS):"; echo "$left" | sed 's/^/  /'; }
+	fi
 	exit 0
 fi
 
+# --- install -------------------------------------------------------------
 VER=$(sed -n 's/^#define CREATIVE_AE9_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/creative_ae9.h")
 [ -n "$VER" ] || { echo "no CREATIVE_AE9_DRV_VERSION in creative_ae9.h" >&2; exit 1; }
+
+if [ -n "$ZXR_BDF_OPT" ]; then
+	ZXR_BDF=$ZXR_BDF_OPT
+else
+	ZXR_BDF=$(detect_zxr_bdf)
+fi
+
+# Preflight before any write: a ZxR without the right firmware would install
+# a driver that cannot start its DSP.
+if [ -n "$ZXR_BDF" ]; then
+	if state=$(fw_state); then
+		echo "ZxR: $ZXR_BDF, firmware $FW: $state"
+		case $state in
+		*unrecognized*) echo "warning: $FW is not the known-good ZxR image (dcf71cab...)" >&2 ;;
+		esac
+	else
+		echo "ERROR: $FW: $state" >&2
+		echo "The ZxR needs the 655436-byte in-tree CA0132 image, not the AE-9 ctefx-desktop.bin." >&2
+		echo "Install it from linux-firmware (or see docs/ZXR.md) and run this again; nothing was changed." >&2
+		exit 1
+	fi
+else
+	echo "ZxR: no 1102:0012/1102:0033 card found; skipping the ZxR boot wiring"
+	echo "     (plug the card in and re-run, or pass --zxr-bdf)"
+fi
+
+if ! is_dry; then
+	trap rollback EXIT
+fi
 
 # Drop every registered version (including this one, so a re-run picks up
 # changed source), then copy the source to /usr/src.
 for v in $(registered); do drop "$v"; done
-for d in /usr/src/"$NAME"-*; do if [ -d "$d" ]; then rm -rf "$d"; fi; done	# leftovers
+for d in /usr/src/"$NAME"-*; do
+	if [ -d "$d" ]; then
+		if is_dry; then
+			echo "  would: rm -rf $d"
+		else
+			rm -rf "$d"
+		fi
+	fi
+done	# leftovers
+
 DEST=/usr/src/$NAME-$VER
-mkdir -p "$DEST"
 # Include the experimental board sources pulled in by the common objects.
-cp "$SRC"/Makefile "$SRC"/creative_ae[79]*.c "$SRC"/creative_ae[79]*.h \
-	"$SRC"/ca0132_regs.h "$DEST"/
-# the experimental board sources are optional: a tree without them must
-# still install (set -euo pipefail would make an unmatched glob abort cp)
+sources=("$SRC"/Makefile "$SRC"/creative_ae[79]*.c "$SRC"/creative_ae[79]*.h "$SRC"/ca0132_regs.h)
 if compgen -G "$SRC/creative_zxr*.c" >/dev/null; then
-	cp "$SRC"/creative_zxr*.c "$DEST"/
+	sources+=("$SRC"/creative_zxr*.c)
 fi
-sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$DEST/dkms.conf"
-dkms add -m "$NAME" -v "$VER"
+if is_dry; then
+	echo "  mkdir -p $DEST"
+	printf '  cp %s %s/\n' "${sources[*]}" "$DEST"
+	printf '  sed PACKAGE_VERSION=%s %s/dkms.conf > %s/dkms.conf\n' "$VER" "$SRC" "$DEST"
+	echo "  dkms add -m $NAME -v $VER"
+else
+	mkdir -p "$DEST"
+	cp "${sources[@]}" "$DEST"/
+	sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$DEST/dkms.conf"
+	dkms add -m "$NAME" -v "$VER"
+fi
 
 # Every installed kernel with headers, not just the running one: the old
 # version was just removed from all of them, and after a kernel update
 # without a reboot (running kernel's headers gone) building only for
 # `uname -r` left no driver for the next boot (Kaiba, 2026-11-08).
-if [ $# -gt 0 ]; then
-	kernels=("$@")
+if [ ${#KERNELS[@]} -gt 0 ]; then
+	kernels=("${KERNELS[@]}")
 else
 	kernels=("$(uname -r)")
 	for d in /lib/modules/*/; do
@@ -182,6 +772,13 @@ for k in "${kernels[@]}"; do
 		echo "skipping $k: no kernel headers (install that kernel's headers / kernel-devel)" >&2
 		continue
 	fi
+	if is_dry; then
+		echo "  rm -f /lib/modules/$k/extra/$NAME.ko"
+		echo "  dkms build -m $NAME -v $VER -k $k"
+		echo "  dkms install -m $NAME -v $VER -k $k --force"
+		built=$((built + 1))
+		continue
+	fi
 	rm -f "/lib/modules/$k/extra/$NAME.ko"	# the hand-copied one
 	# one failed kernel doesn't stop the others
 	if dkms build -m "$NAME" -v "$VER" -k "$k" && dkms install -m "$NAME" -v "$VER" -k "$k" --force; then
@@ -190,18 +787,50 @@ for k in "${kernels[@]}"; do
 		echo "WARNING: the build for $k failed; the other kernels go on" >&2
 	fi
 done
-dkms status -m "$NAME"
+if is_dry; then
+	echo "  dkms status -m $NAME"
+else
+	dkms status -m "$NAME"
+fi
 [ "$built" -gt 0 ] || { echo "ERROR: built for no kernel; don't reboot until this is fixed" >&2; exit 1; }
 # the running kernel may have lost its headers to an update: then the
 # kernel you boot next is what matters
-if ! modinfo -k "$(uname -r)" -n "$NAME" >/dev/null 2>&1; then
+if ! is_dry && ! modinfo -k "$(uname -r)" -n "$NAME" >/dev/null 2>&1; then
 	echo "note: not installed for the running kernel $(uname -r) (no headers?); built for: ${kernels[*]}" >&2
 fi
 tools_install
 echo "tools: $(printf '%s ' "${TOOLS[@]%.sh}")in $BIN (AE-7 opt-in files: $AE7SHARE)"
 early_install
-echo "done: $NAME $VER is in DKMS, built for $built kernel(s);"
-echo "new kernels get it built automatically. Reboot to load it."
+if [ -n "$ZXR_BDF" ]; then
+	zxr_config_install
+fi
+shared_config_install
+manifest_write
+rebuild_initramfs || true
+
+if ! is_dry; then
+	INSTALL_DONE=1
+	for f in "${TOUCHED[@]}"; do rm -f "$f.zxr-install.bak"; done
+fi
+
+if is_dry; then
+	echo "dry-run: would install $NAME $VER in DKMS, built for $built kernel(s); nothing was changed"
+	if [ -n "$ZXR_BDF" ]; then
+		echo "dry-run: would install the ZxR boot wiring for $ZXR_BDF"
+	fi
+	echo
+	echo "next (after a real install):"
+else
+	echo "done: $NAME $VER is in DKMS, built for $built kernel(s);"
+	echo "new kernels get it built automatically."
+	if [ -n "$ZXR_BDF" ]; then
+		echo "ZxR: $ZXR_BDF boot wiring installed"
+	fi
+	echo
+	echo "next:"
+fi
+echo "  sudo ae9-reload        # or reboot; new kernels load it automatically"
+echo "  sudo alsactl store     # after the card is up: save the mixer state"
 for k in "${kernels[@]}"; do
 	if [ "$(copies "$k" | wc -l)" -gt 1 ]; then
 		echo "WARNING: more than one copy of the module for $k:" >&2

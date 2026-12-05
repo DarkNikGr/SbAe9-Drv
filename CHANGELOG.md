@@ -21,6 +21,18 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **The source install now installs the ZxR boot wiring.** When a ZxR is
+  present, `scripts/dkms-install.sh` detects its PCI address with
+  `lspci -D -d 1102:0012` (subsystem `1102:0033`) and writes
+  `/etc/modprobe.d/ae0-zxr-override.conf` (the `zxr=<BDF>` option and the
+  shared `snd_hda_intel` fallback), both udev rules, the
+  `creative-zxr.conf`/`creative-zxr-output.conf` PipeWire set/path, the
+  dracut omit and the early-load file. Existing files are updated only when
+  they are this project's. `--check` verifies the wiring and the
+  655436-byte `ctefx.bin` (refusing the AE-9 image), `--remove` removes only
+  what the script installed (the AE-9's own files, firmware and mixer state
+  stay), and `--dry-run` prints the exact writes. A failed install rolls
+  back the files written in that run.
 - **600 Ohm is a load relay, not a gain boost.** Upstream's
   `zxr_headphone_gain_set()` drives GPIO pin 1, a relay that sets the
   headphone amplifier for a 600-ohm load. A click is normal and the level

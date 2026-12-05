@@ -698,6 +698,9 @@ struct creative_chip {
 	u8			zxr_speaker_cfg; /* enum zxr_speaker_cfg, under zxr_mutex */
 	bool			zxr_hp_high_gain; /* under zxr_mutex */
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */
+	/* User's 600 ohm request; survives output switches and suspend. The
+	 * applied/valid pair above only says what the relay was last told. */
+	bool			zxr_hp_load_requested; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	u8			zxr_capture_volume[2];
 	u8			zxr_mic_boost;

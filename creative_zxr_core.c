@@ -362,6 +362,28 @@ static int zxr_set_headphone_gain(struct creative_chip *chip, bool high)
 	return 0;
 }
 
+/* The ACM (front-panel) headphones carry either the processed Headphones
+ * output or a Direct Stereo stream routed to the ACM pin. */
+static bool zxr_acm_headphones_active(const struct creative_chip *chip)
+{
+	return chip->zxr_output == ZXR_HEADPHONES ||
+	       (chip->zxr_output == ZXR_DIRECT && chip->zxr_direct_hp);
+}
+
+/*
+ * Re-apply the user's 600 ohm request. HPLoad_Sel is an independent line in
+ * Windows: SetOutputMode does not reset it (06-gpio-relay.md 4.3), so an
+ * output switch must never force it low. Skip the write when the confirmed
+ * relay state already matches to avoid an unnecessary relay click.
+ */
+static int zxr_apply_headphone_load(struct creative_chip *chip)
+{
+	if (chip->zxr_hp_gain_valid &&
+	    chip->zxr_hp_high_gain == chip->zxr_hp_load_requested)
+		return 0;
+	return zxr_set_headphone_gain(chip, chip->zxr_hp_load_requested);
+}
+
 static void zxr_headphone_gain_notify(struct creative_chip *chip,
 				      bool was_valid, bool was_high)
 {
@@ -1181,15 +1203,14 @@ static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
 				  struct snd_ctl_elem_value *value)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	int err = 0;
 
 	mutex_lock(&chip->zxr_mutex);
-	if (chip->zxr_hp_gain_valid)
-		value->value.integer.value[0] = chip->zxr_hp_high_gain;
-	else
-		err = -EIO;
+	/* This is the user's requested 600 ohm state, not the last relay
+	 * write. Reading it must not turn it into 0 after an output switch,
+	 * resume or a protection-forced low. */
+	value->value.integer.value[0] = chip->zxr_hp_load_requested;
 	mutex_unlock(&chip->zxr_mutex);
-	return err;
+	return 0;
 }
 
 static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
@@ -1197,7 +1218,7 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	long high = value->value.integer.value[0];
-	bool was_valid, was_high;
+	bool was_valid = false, was_high = false, changed = false;
 	int err, recovery;
 
 	if (high != 0 && high != 1)
@@ -1207,20 +1228,32 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
-	if (chip->zxr_output != ZXR_HEADPHONES || !chip->zxr_output_valid) {
-		if (high)
-			err = -EBUSY;
-		else if (!chip->zxr_hp_gain_valid || chip->zxr_hp_high_gain)
-			err = -EIO;
+	changed = chip->zxr_hp_load_requested != high;
+	if (!zxr_acm_headphones_active(chip)) {
+		/* Not on the ACM headphones: keep the request for the next
+		 * selection, but do not drive a relay that is out of path. */
+		chip->zxr_hp_load_requested = high;
+		err = changed;
 		goto out;
 	}
+	if (!chip->zxr_output_valid) {
+		err = -EBUSY;
+		goto out;
+	}
+	/* Record the choice before touching the relay: it is the property
+	 * that survives an output switch, suspend or a failed write. */
+	chip->zxr_hp_load_requested = high;
 	was_valid = chip->zxr_hp_gain_valid;
 	was_high = chip->zxr_hp_high_gain;
 	if (was_valid && high == was_high) {
 		/* Off can reopen the pin after a failed change. */
-		if (!high)
+		if (!high) {
 			err = zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
 						 ZXR_HEADPHONE_PIN_ON);
+			if (err)
+				goto notify;
+		}
+		err = changed;
 		goto out;
 	}
 	/* Mute only the analog headphone pin while the relay changes. */
@@ -1240,7 +1273,7 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 					ZXR_HEADPHONE_PIN_ON);
 	if (err)
 		goto recover_low;
-	err = 1;
+	err = changed;
 	goto out;
 
 recover_low:
@@ -1766,6 +1799,8 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		err = zxr_mute_pins(chip);
 		/* A different pin may have failed after the ACM pin was muted. */
 		gain_err = err ? zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0) : 0;
+		/* Protection sequence: park the relay low, but keep the user's
+		 * 600 ohm request so bring-up can re-apply it. */
 		gain_err = gain_err ?: zxr_set_headphone_gain(chip, false);
 		if (gain_err) {
 			chip->zxr_hp_gain_valid = false;

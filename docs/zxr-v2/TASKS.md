@@ -143,3 +143,30 @@ pass. Hardware checks pending until all merges land.
 - Found: udev `90-alsa-restore.rules` restores state on module reload;
   C is neutralising it during the fresh-default reload.
 - SBC `zxr-v2` pushed at `da11513`; 529/529 tests.
+
+## Wave 2 results (2026-12-06)
+
+Merged into `zxr-v2`:
+`84b5c7d` (codec defaults/pin config), `c977c30` (600 Ω/ordering),
+`b8c902b` (tests), `27cecc3` (install), plus follow-ups `b4bf3a4`
+(post-DSP pin config), `99cadbf` (real amixer parsers), `e86e373`
+(udev restore isolation) and `02bf11d` (PCM state/Direct test fixes).
+SBC `da11513` pushed.
+
+Hardware acceptance:
+```
+tests/zxr-testsuite.sh --release-pipewire --keep
+  77 PASS, 0 FAIL, 5 SKIP
+tests/zxr-testsuite.sh --release-pipewire --with-reload --strict-parity --keep
+  80 PASS, 0 FAIL, 2 SKIP
+```
+- Pin configs 0x0b–0x13: all 9 match the INF after the post-DSP re-apply.
+- Direct 192 kHz: nid 0x06, prepared=converter=0x1831, `r2 0x320 = 0x104`
+  (GPIO4 high), aplay rc=0.
+- 600 Ω: request survives Speakers→Headphones; off stays off.
+- Fresh bind: Full-Range off/off, Capture 93,93, Mic Gain 3, Headphones 2.0.
+- udev restore rule restored, no `.saved` leftover.
+- Remaining SKIPs: Mic Monitor used (AE-9-only), line-in self-loop (cable).
+
+Final machine state: Headphones, Speaker Config 5.1, full-range off,
+capture +3/+30, 6-channel sink, SBC + AudioMon running.

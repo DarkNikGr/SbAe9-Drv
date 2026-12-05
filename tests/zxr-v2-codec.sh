@@ -157,7 +157,8 @@ pin_cfg_readback() {
       continue
     fi
     val=$((0x$resp))
-    if [ "$val" -eq "$want" ]; then
+    want=$((want))
+    if (( val == want )); then
       pass "pin 0x$nid config default $(printf '0x%08x' "$val")"
     else
       fail "pin 0x$nid config default $(printf '0x%08x' "$val"), expected $(printf '0x%08x' "$want")"

@@ -1713,6 +1713,15 @@ static int zxr_bringup(struct creative_chip *chip)
 	err = creative_ae9_dead(chip) ? -ENODEV : 0;
 	if (err)
 		goto out;
+	/*
+	 * The firmware/DSP bring-up resets the codec side and wipes the pin
+	 * configuration defaults written by zxr_prepare_codec(). Apply the
+	 * table again now that DSP setup is complete; the readback here is the
+	 * one that reports a real mismatch.
+	 */
+	err = zxr_set_pin_configs(chip);
+	if (err)
+		goto out;
 	WRITE_ONCE(chip->dsp_done, 1);
 	WRITE_ONCE(chip->suspended, false);
 	/* The bring-up reset the DSP: put a requested hardware monitor back. */

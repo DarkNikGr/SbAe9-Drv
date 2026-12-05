@@ -13,15 +13,26 @@
 #define ZXR_OPTICAL_PIN		0x0c
 
 /* A CTHDA BDL entry must not cross a 4 KiB boundary (snd_hda_intel's
- * AZX_DCAPS_4K_BDLE_BOUNDARY). A 6-channel frame is 12 or 24 bytes, so a
- * 4 KiB period is not frame-aligned: 12 KiB is the smallest larger period
- * that is both 4 KiB-aligned and a whole number of 6-channel frames (1024
- * S16 frames, 512 S32 frames). Such a period is described by one 4 KiB BDL
- * entry per page; only the last entry of a period carries the completion
- * interrupt, so ALSA still gets one period per period.
+ * AZX_DCAPS_4K_BDLE_BOUNDARY), so every entry is at most one page. A period
+ * is split into one entry per page segment; only the entry that ends a
+ * period carries the completion interrupt, so ALSA still sees one period
+ * per period. This makes any frame-aligned period work, not only 4 KiB
+ * multiples: the 6-channel 12/24-byte frames no longer force 12 KiB.
+ *
+ * The range follows the BDL, not a fixed value: playback has
+ * CREATIVE_PCM_BDL_MAX (32) one-page entries, capture CREATIVE_CAP_BDL_MAX
+ * (8), so the largest two-period ring is 64 KiB playback and 16 KiB
+ * capture. The 256-byte floor is 64 frames of S16 stereo (512 bytes for
+ * S32, 768/1536 bytes for 6 channels), which covers the 64/128/256-frame
+ * ASIO-sized buffers. Periods step by 128 bytes because a BDL entry
+ * address must be 128-byte aligned; with the frame size this also keeps
+ * every split entry aligned for the DSP slots.
  */
-#define ZXR_PERIOD_BYTES	SZ_4K
-#define ZXR_PERIOD_BYTES_6CH	(SZ_4K * 3)
+#define ZXR_BDL_ENTRY_BYTES	SZ_4K
+#define ZXR_PERIOD_BYTES_MIN	256
+#define ZXR_PERIOD_BYTES_STEP	128
+#define ZXR_PERIOD_BYTES_MAX	(CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES / 2)
+#define ZXR_CAP_PERIOD_BYTES_MAX (CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES / 2)
 #define ZXR_RATE_MAX_6CH	96000
 
 /* Windows' 5.1 order: FL FR FC LFE RL RR. Pin 0x10 carries C/LFE and
@@ -53,9 +64,9 @@ static const struct snd_pcm_hardware zxr_pcm_hardware = {
 	.rate_max = 96000,
 	.channels_min = 2,
 	.channels_max = 2,
-	.buffer_bytes_max = CREATIVE_PCM_BDL_MAX * ZXR_PERIOD_BYTES,
-	.period_bytes_min = ZXR_PERIOD_BYTES,
-	.period_bytes_max = ZXR_PERIOD_BYTES,
+	.buffer_bytes_max = CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES,
+	.period_bytes_min = ZXR_PERIOD_BYTES_MIN,
+	.period_bytes_max = ZXR_PERIOD_BYTES_MAX,
 	.periods_min = 2,
 	.periods_max = CREATIVE_PCM_BDL_MAX,
 };
@@ -166,7 +177,8 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 	*hw = zxr_pcm_hardware;
 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
 		hw->periods_max = CREATIVE_CAP_BDL_MAX;
-		hw->buffer_bytes_max = CREATIVE_CAP_BDL_MAX * ZXR_PERIOD_BYTES;
+		hw->buffer_bytes_max = CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES;
+		hw->period_bytes_max = ZXR_CAP_PERIOD_BYTES_MAX;
 	}
 	switch (path) {
 	case ZXR_PCM_OPTICAL:
@@ -179,7 +191,6 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 		if (substream->pcm->device == 0) {
 			/* Processed PCM 0: stereo or 5.1 through the DSP. */
 			hw->channels_max = 6;
-			hw->period_bytes_max = ZXR_PERIOD_BYTES_6CH;
 			err = snd_pcm_hw_constraint_list(runtime, 0,
 					SNDRV_PCM_HW_PARAM_CHANNELS,
 					&zxr_ch_constraint);
@@ -195,11 +206,6 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 					SNDRV_PCM_HW_PARAM_CHANNELS,
 					zxr_rule_ch_by_rate, NULL,
 					SNDRV_PCM_HW_PARAM_RATE, -1);
-			if (err < 0)
-				return err;
-			err = snd_pcm_hw_constraint_step(runtime, 0,
-					SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
-					ZXR_PERIOD_BYTES);
 			if (err < 0)
 				return err;
 		}
@@ -229,6 +235,18 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 	if (err < 0)
 		return err;
 	err = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
+	if (err < 0)
+		return err;
+	/* BDL entry addresses are 128-byte aligned; a period and the ring
+	 * built from it must keep that alignment at every entry start. */
+	err = snd_pcm_hw_constraint_step(runtime, 0,
+					SNDRV_PCM_HW_PARAM_PERIOD_BYTES,
+					ZXR_PERIOD_BYTES_STEP);
+	if (err < 0)
+		return err;
+	err = snd_pcm_hw_constraint_step(runtime, 0,
+					SNDRV_PCM_HW_PARAM_BUFFER_BYTES,
+					ZXR_PERIOD_BYTES_STEP);
 	if (err < 0)
 		return err;
 	err = 0;
@@ -482,6 +500,58 @@ static __le32 *zxr_pcm_bdl(struct creative_chip *chip, enum zxr_pcm_path path,
 	return chip->playback_bdl;
 }
 
+/*
+ * Fill a period layout into a BDL. A CTHDA entry stops at a 4 KiB page
+ * boundary, so a period that starts or ends inside a page uses more than
+ * one entry; the entry that ends the period gets the completion interrupt.
+ * Returns the entry count, or -EINVAL if it would exceed max_entries.
+ * bdl == NULL only counts the entries.
+ */
+int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
+			  unsigned int periods, dma_addr_t addr,
+			  unsigned int max_entries)
+{
+	unsigned int entries = 0, i;
+
+	for (i = 0; i < periods; i++) {
+		unsigned int left = period;
+
+		while (left) {
+			unsigned int chunk = min_t(unsigned int, left,
+					ZXR_BDL_ENTRY_BYTES -
+					(addr & (ZXR_BDL_ENTRY_BYTES - 1)));
+
+			if (entries >= max_entries)
+				return -EINVAL;
+			if (bdl) {
+				*bdl++ = cpu_to_le32(lower_32_bits(addr));
+				*bdl++ = cpu_to_le32(upper_32_bits(addr));
+				*bdl++ = cpu_to_le32(chunk);
+				*bdl++ = cpu_to_le32(chunk == left);
+			}
+			addr += chunk;
+			left -= chunk;
+			entries++;
+		}
+	}
+	return entries;
+}
+
+static unsigned int zxr_bdl_entries(unsigned int period, unsigned int periods,
+				    dma_addr_t addr, unsigned int max_entries)
+{
+	int entries = creative_zxr_bdl_fill(NULL, period, periods, addr,
+					    max_entries);
+
+	return entries < 0 ? max_entries + 1 : entries;
+}
+
+static unsigned int zxr_bdl_max(struct snd_pcm_substream *substream)
+{
+	return substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
+	       CREATIVE_PCM_BDL_MAX : CREATIVE_CAP_BDL_MAX;
+}
+
 static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
@@ -489,11 +559,23 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	enum zxr_pcm_path path = zxr_pcm_path(substream);
 	unsigned int base = zxr_pcm_base(chip, path);
+	unsigned int period = params_period_bytes(params);
+	unsigned int periods = params_periods(params);
+	unsigned int bytes = params_buffer_bytes(params);
+	unsigned int bdl_max = zxr_bdl_max(substream);
 	int err;
 
 	mutex_lock(&chip->zxr_mutex);
 	zxr_pcm_format(chip, path, 0);
 	err = zxr_card_ready(chip);
+	if (!err && (!period || !periods || period < ZXR_PERIOD_BYTES_MIN))
+		err = -EINVAL;
+	if (!err && bytes != period * periods)
+		err = -EINVAL;
+	/* The ring is page-aligned (checked below), so counting from offset
+	 * zero matches the address prepare() will use. */
+	if (!err && zxr_bdl_entries(period, periods, 0, bdl_max) > bdl_max)
+		err = -EINVAL;
 	if (!err && path == ZXR_PCM_OPTICAL && !zxr_optical_available(chip))
 		err = -ENODEV;
 	if (!err && chip->zxr_retained[path].bdl)
@@ -529,7 +611,7 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	} else {
 		err = creative_ae9_pcm_hw_params(substream, params);
 	}
-	if (!err && (!IS_ALIGNED(runtime->dma_addr, ZXR_PERIOD_BYTES) ||
+	if (!err && (!IS_ALIGNED(runtime->dma_addr, ZXR_BDL_ENTRY_BYTES) ||
 		     runtime->dma_buffer_p->bytes <
 		     ae9_dma_size(chip, params_buffer_bytes(params)))) {
 		zxr_pcm_free_bdl(chip, path);
@@ -587,8 +669,8 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int base = zxr_pcm_base(chip, path);
 	unsigned int tag = path == ZXR_PCM_MIC ? ZXR_CAPTURE_TAG :
 			   chip->playback_stream_tag;
-	unsigned int max_periods = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
-				   CREATIVE_PCM_BDL_MAX : CREATIVE_CAP_BDL_MAX;
+	unsigned int max_periods = zxr_bdl_max(substream);
+	unsigned int bdl_max = max_periods;
 	unsigned int bytes = snd_pcm_lib_buffer_bytes(substream);
 	unsigned int period = snd_pcm_lib_period_bytes(substream);
 	unsigned int frame = snd_pcm_format_physical_width(runtime->format) / 8 *
@@ -598,7 +680,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 			runtime->rate);
 	dma_addr_t bdl_dma;
 	__le32 *bdl;
-	unsigned int entries = 0, i;
+	unsigned int entries = 0;
 	int err;
 
 	mutex_lock(&chip->zxr_mutex);
@@ -638,10 +720,11 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	bdl = zxr_pcm_bdl(chip, path, &bdl_dma);
 	if (!bdl || !frame || runtime->periods < 2 ||
 	    runtime->periods > max_periods ||
-	    period < ZXR_PERIOD_BYTES || period % frame ||
-	    period % ZXR_PERIOD_BYTES || bytes != period * runtime->periods ||
-	    runtime->periods * (period / ZXR_PERIOD_BYTES) >
-	    CREATIVE_PCM_BDL_MAX) {
+	    period < ZXR_PERIOD_BYTES_MIN ||
+	    period % frame || period % ZXR_PERIOD_BYTES_STEP ||
+	    bytes != period * runtime->periods ||
+	    zxr_bdl_entries(period, runtime->periods, runtime->dma_addr,
+			    bdl_max) > bdl_max) {
 		err = -EINVAL;
 		goto out;
 	}
@@ -656,32 +739,13 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 			goto out;
 	}
 	creative_ae9_stream_reset(chip, base);
-	for (i = 0; i < runtime->periods; i++) {
-		dma_addr_t addr = runtime->dma_addr + i * period;
-		unsigned int left = period;
-
-		/* CTHDA never fetches a BDL entry across a 4 KiB page. The
-		 * DMA buffer and every period are 4 KiB-aligned, so this is
-		 * one entry per page. Interrupt only when the period ends.
-		 */
-		while (left) {
-			unsigned int chunk = min_t(unsigned int, left,
-					ZXR_PERIOD_BYTES -
-					(addr & (ZXR_PERIOD_BYTES - 1)));
-
-			if (entries >= CREATIVE_PCM_BDL_MAX) {
-				err = -EINVAL;
-				goto out;
-			}
-			*bdl++ = cpu_to_le32(lower_32_bits(addr));
-			*bdl++ = cpu_to_le32(upper_32_bits(addr));
-			*bdl++ = cpu_to_le32(chunk);
-			*bdl++ = cpu_to_le32(chunk == left);
-			addr += chunk;
-			left -= chunk;
-			entries++;
-		}
+	err = creative_zxr_bdl_fill(bdl, period, runtime->periods,
+				    runtime->dma_addr, bdl_max);
+	if (err < 0) {
+		err = -EINVAL;
+		goto out;
 	}
+	entries = err;
 	/* Publish the BDL before handing its address to the controller. */
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CTL, tag << 20);
@@ -803,7 +867,7 @@ static void zxr_wuh_pcm_free(struct snd_pcm *pcm)
 
 static void zxr_wuh_pcm_init(struct creative_chip *chip)
 {
-	size_t buffer = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * ZXR_PERIOD_BYTES);
+	size_t buffer = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES);
 	struct snd_pcm *pcm;
 	int err;
 
@@ -934,7 +998,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 
 int creative_zxr_pcm_init(struct creative_chip *chip)
 {
-	size_t buffer = ae9_dma_size(chip, CREATIVE_PCM_BDL_MAX * ZXR_PERIOD_BYTES);
+	size_t buffer = ae9_dma_size(chip, CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES);
 	struct snd_pcm *pcm;
 	int err;
 

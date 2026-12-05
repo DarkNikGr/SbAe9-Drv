@@ -228,23 +228,24 @@ claim. A host-side FIR fallback is a userspace option, not a card feature.
 `-EIO` failure and the one-third-speed stereo regression are fixed. The
 previous "experimental, not working" note is resolved.
 
-The 12 KiB ALSA period for six channels was emitted as one BDL entry.
+The 12 KiB ALSA period for six channels used to be emitted as one BDL entry.
 CTHDA controllers require every BDL entry to stay inside a 4 KiB page, so
 the stream stopped at the first page boundary and `write()` or `drain()`
 returned `-EIO`; stereo had also picked 12 KiB periods and played at one
-third of the rate. The driver now writes one 4 KiB BDL entry per page,
-raises the interrupt (IOC) only on the last entry of each ALSA period,
-and programs `SD_LVI` with the entry count minus one. Stream `0x14` also
-stays at two channels: it is DAC0 front L/R, the host channel count is
-carried by `SDnFMT`, and the processed six-channel output is stream
-`0x0c`. Writing six channels to `0x14` was wrong, but it was not the
-cause of the `-EIO`.
+third of the rate. The driver now splits every period at page boundaries,
+raises the interrupt (IOC) only on the entry that ends the period, and
+programs `SD_LVI` with the entry count minus one. Stream `0x14` also stays
+at two channels: it is DAC0 front L/R, the host channel count is carried by
+`SDnFMT`, and the processed six-channel output is stream `0x0c`. Writing six
+channels to `0x14` was wrong, but it was not the cause of the `-EIO`.
 
-The processed PCM `hw:CARD=ZxR,DEV=0` accepts six channels in the
-Windows order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz
-option, and Direct Stereo stays stereo. The six channels use 12 KiB
-periods because a 4 KiB period is not a whole number of six-channel
-frames; each period is now three 4 KiB BDL entries.
+The processed PCM `hw:CARD=ZxR,DEV=0` accepts six channels in the Windows
+order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz option,
+and Direct Stereo stays stereo. Periods are no longer fixed: the PCMs offer
+256 bytes (64 S16 stereo frames) up to half of the BDL ring, 64 KiB
+playback and 16 KiB capture, in 128-byte steps. That covers 64/128/256-frame
+DAW buffers and large two-period rings; the 6-channel 12/24-byte frames no
+longer need a 12 KiB period.
 `Speaker Config` selects the DSP layout `2.0`, `2.1`, `4.0`, `4.1` or
 `5.1`. It changes DSP request `0x80/0x04` (`1`, `2`, `5`, `6`, `8`). On
 speakers, `2.0`/`2.1` open the front RCA pair; `2.1` and larger also open
@@ -331,7 +332,7 @@ The controls keep their values on every output, but only the Speakers
 output sends them to the DSP, inside the `0x96/0x3a` mute, and unmutes
 last. Headphones and Direct Stereo get no speaker-tuning writes;
 switching back to Speakers sends the saved block. A `Speaker Config`
-change re-sends it too. The 5.1 route itself (12 KiB BDL, stream `0x14`
+change re-sends it too. The 5.1 route itself (page-split BDL, stream `0x14`
 at two channels, pins `0x0b`/`0x10`/`0x11`, DACs `0x02`/`0x03`/`0x04`)
 is untouched.
 

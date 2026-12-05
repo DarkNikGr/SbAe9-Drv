@@ -751,6 +751,9 @@ int creative_zxr_prepare_wuh(struct creative_chip *chip);
 void creative_zxr_monitor_sync(struct creative_chip *chip);
 int creative_zxr_line_in_prepare(struct creative_chip *chip);
 void creative_zxr_line_in_restore(struct creative_chip *chip);
+int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
+			  unsigned int periods, dma_addr_t addr,
+			  unsigned int max_entries);
 
 static inline bool ae9_is_zxr(const struct creative_chip *chip)
 {

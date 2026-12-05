@@ -3110,11 +3110,14 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 					   &wuh_ch_list);
 	}
 	if (ae9_is_zxr(chip)) {
-		/* CTHDA descriptors must not span a 4 KiB boundary: use the
-		 * same fixed period as the ZxR playback and What U Hear PCMs. */
+		/* CTHDA descriptors must not span a 4 KiB boundary; the ZxR
+		 * prepare splits a period into page entries. Same range as
+		 * the other ZxR PCMs: 256 bytes (64 S16 stereo frames) up to
+		 * two 8-entry rings (16 KiB), with the 128-byte BDL address
+		 * step added below. */
 		runtime->hw.buffer_bytes_max = CREATIVE_CAP_BDL_MAX * SZ_4K;
-		runtime->hw.period_bytes_min = SZ_4K;
-		runtime->hw.period_bytes_max = SZ_4K;
+		runtime->hw.period_bytes_min = 256;
+		runtime->hw.period_bytes_max = CREATIVE_CAP_BDL_MAX * SZ_4K / 2;
 		runtime->hw.periods_min = 2;
 		runtime->hw.periods_max = CREATIVE_CAP_BDL_MAX;
 	} else {
@@ -3163,6 +3166,14 @@ static int creative_ae9_xcap_hw_params(struct snd_pcm_substream *substream,
 	struct ae9_xcap_state *st = &chip->xcap[i];
 	int ret;
 
+	/* The ZxR DBpro captures use the page-splitting BDL filler; reject a
+	 * layout that would need more than the 8-entry ring before touching
+	 * DMA state. */
+	if (ae9_is_zxr(chip) &&
+	    creative_zxr_bdl_fill(NULL, params_period_bytes(hw_params),
+				  params_periods(hw_params), 0,
+				  CREATIVE_CAP_BDL_MAX) < 0)
+		return -EINVAL;
 	creative_ae9_xcap_bdl_free(chip, i);
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
@@ -3285,7 +3296,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	unsigned int periods = runtime->periods;
 	dma_addr_t bdl_dma = ALIGN(st->bdl_dma, 128);
 	dma_addr_t addr = runtime->dma_addr;
-	unsigned int k;
+	unsigned int entries, k;
 	u16 format;
 	u32 ctl;
 	int err;
@@ -3330,15 +3341,25 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	creative_ae9_stream_reset(chip, base);
 
 	memset(st->bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
-	for (k = 0; k < periods; k++) {
-		__le64 *bdl_addr = st->bdl + k * 16;
-		__le32 *bdl_len = st->bdl + k * 16 + 8;
-		__le32 *bdl_ioc = st->bdl + k * 16 + 12;
+	if (ae9_is_zxr(chip)) {
+		int n = creative_zxr_bdl_fill(st->bdl, period, periods, addr,
+					      CREATIVE_CAP_BDL_MAX);
 
-		*bdl_addr = cpu_to_le64(addr);
-		*bdl_len = cpu_to_le32(period);
-		*bdl_ioc = cpu_to_le32(1);
-		addr += period;
+		if (n < 0)
+			return -EINVAL;
+		entries = n;
+	} else {
+		for (k = 0; k < periods; k++) {
+			__le64 *bdl_addr = st->bdl + k * 16;
+			__le32 *bdl_len = st->bdl + k * 16 + 8;
+			__le32 *bdl_ioc = st->bdl + k * 16 + 12;
+
+			*bdl_addr = cpu_to_le64(addr);
+			*bdl_len = cpu_to_le32(period);
+			*bdl_ioc = cpu_to_le32(1);
+			addr += period;
+		}
+		entries = periods;
 	}
 	wmb();
 
@@ -3349,7 +3370,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	wmb();
 	format = creative_ae9_stream_format(runtime->channels, 24, runtime->rate);
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, period * periods);
-	creative_hda_writew(chip, base + AZX_REG_SD_LVI, periods - 1);
+	creative_hda_writew(chip, base + AZX_REG_SD_LVI, entries - 1);
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL, lower_32_bits(bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(bdl_dma));

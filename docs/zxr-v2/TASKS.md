@@ -48,7 +48,7 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | # | Session | State |
 |---|---|---|
 | 1 package | ses_db804fa5cffemaHSf5YiXnsJSz | running |
-| 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | running |
+| 2 inf | ses_db804e234ffeA3kZxW6ZJigRlR | done |
 | 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | running |
 | 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | running |
 | 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
@@ -60,6 +60,15 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 
 Wave 2 (fixes) opens when 08-gap-matrix.md has a ranked list; each row gets
 an owner, a test, and a commit on `zxr-v2`.
+
+## Wave 1 results
+
+- 02 INF/registry: ZxR registry payload identical 2014↔2020; INF confirms
+  GPIO 0-5 map and 220 µs delay. Top gaps: pin-config defaults never
+  written (0x0c/0x0e), bass-management `FullRangeSpeaker=0x8` vs Linux
+  1/1, capture defaults, GPIO 4 unused. DBpro is bound to MSHDAudio on
+  Windows, so it is not a parity target.
+- Live check confirms Linux `Full-Range Front/Rear = 1/1`, so A2 is real.
 
 ## Closed gaps
 

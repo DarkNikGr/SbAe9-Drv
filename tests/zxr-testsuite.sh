@@ -1034,10 +1034,11 @@ output_select_test() {
 }
 
 acm_gain_test() {
-  local acm_orig master_orig restore_master db cur ok=1 detail=""
+  local acm_orig master_orig out_orig restore_master db cur ok=1 detail=""
 
   acm_orig=$(get_switch 'ACM 600 Ohm Gain')
   master_orig=$(get_master_index)
+  out_orig=$(get_enum 'Output Select')
   if [ -z "$acm_orig" ] || [ -z "$master_orig" ]; then
     record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL \
       'cannot read ACM 600 Ohm Gain or Master'
@@ -1048,6 +1049,7 @@ acm_gain_test() {
   [ "$restore_master" -gt "$MASTER_MAX_INDEX" ] && restore_master="$MASTER_MAX_INDEX"
   save_ctrl 'ACM 600 Ohm Gain' "$acm_orig"
   save_ctrl 'Master' "$restore_master"
+  save_ctrl 'Output Select' "$out_orig"
 
   # Requirement: Master at -36 dB or lower before exercising the 600 ohm gain.
   if ! set_master_percent 20; then
@@ -1059,6 +1061,14 @@ acm_gain_test() {
     set_master_index "$restore_master"
     record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL \
       "Master is ${db:-unknown} dB (need <= -36 dB)"
+    return
+  fi
+
+  # The ZxR only takes the 600 Ohm relay with the Headphones output selected.
+  if [ "$out_orig" != 'Headphones' ] && ! set_enum 'Output Select' 'Headphones'; then
+    set_master_index "$restore_master"
+    record 'mixer: ACM 600 Ohm Gain off/on/off' FAIL \
+      'cannot select Headphones for the 600 Ohm test'
     return
   fi
 
@@ -1081,6 +1091,8 @@ acm_gain_test() {
   set_master_index "$restore_master"
   cur=$(get_master_index)
   [ "$cur" = "$restore_master" ] || { ok=0; detail+="restore Master->'$cur'; "; }
+
+  [ -n "$out_orig" ] && set_enum 'Output Select' "$out_orig"
 
   if [ "$ok" -eq 1 ]; then
     record 'mixer: ACM 600 Ohm Gain off/on/off' PASS \

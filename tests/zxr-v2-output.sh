@@ -75,7 +75,19 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Read-only amixer access, always by ALSA card id (never by card number).
 amixer_read() { amixer -c "$CARD_ID" "$@" 2>/dev/null; }
 ctl_cget() { amixer_read cget "name=$1"; }
+ctl_get() { amixer_read get "$1"; }
 ctl_exists() { ctl_cget "$1" >/dev/null 2>&1; }
+
+# cget prints the raw control form (": values=...", "; Item #N '...'"),
+# while get prints the human-readable form ("Mono: Playback [on]",
+# "Item0: '...'"). Prefer cget and fall back to get so other amixer
+# versions keep working.
+ctl_read() {
+	local out
+	out=$(ctl_cget "$1")
+	[ -n "$out" ] || out=$(ctl_get "$1")
+	printf '%s\n' "$out"
+}
 
 # Contents block for a full control name: the numid line and the two
 # property/value lines that follow it.
@@ -83,16 +95,53 @@ ctl_contents() {
 	amixer_read contents | grep -F -A2 "name='$1'" 2>/dev/null
 }
 
-switch_value() {	# on/off, empty when unreadable
-	ctl_cget "$1" | grep -oE '\[(on|off)\]' | tail -n 1 | tr -d '[]'
+# BOOLEAN: raw form ": values=on|off", simple form "Mono: Playback [on]".
+switch_value() {
+	local out val
+	out=$(ctl_read "$1")
+	val=$(printf '%s\n' "$out" |
+		sed -n 's/^[[:space:]]*: values=\(on\|off\)[[:space:]]*$/\1/p' |
+		tail -n 1)
+	if [ -z "$val" ]; then
+		val=$(printf '%s\n' "$out" |
+			grep -oE '\[(on|off)\]' | tail -n 1 | tr -d '[]')
+	fi
+	printf '%s\n' "$val"
 }
 
-enum_value() {
-	ctl_cget "$1" | sed -n "s/^  Item0: '\(.*\)'$/\1/p" | head -n 1
-}
-
+# Zero-based enum item list, one per line: raw "; Item #N '...'" lines,
+# simple "Items: '...' ..." fallback.
 enum_items() {
-	ctl_cget "$1" | sed -n 's/^  Items: //p' | grep -oE "'[^']*'" | tr -d "'"
+	local out items
+	out=$(ctl_read "$1")
+	items=$(printf '%s\n' "$out" |
+		sed -n "s/^[[:space:]]*; Item #[0-9][0-9]* '\(.*\)'[[:space:]]*$/\1/p")
+	if [ -z "$items" ]; then
+		items=$(printf '%s\n' "$out" |
+			sed -n 's/^[[:space:]]*Items: //p' |
+			grep -oE "'[^']*'" | tr -d "'")
+	fi
+	printf '%s\n' "$items"
+}
+
+# Selected enum item: raw ": values=N" mapped through the item list,
+# simple "Item0: '...'" fallback.
+enum_value() {
+	local out item idx items
+	out=$(ctl_read "$1")
+	item=$(printf '%s\n' "$out" |
+		sed -n "s/^[[:space:]]*Item0: '\(.*\)'[[:space:]]*$/\1/p" |
+		head -n 1)
+	if [ -n "$item" ]; then
+		printf '%s\n' "$item"
+		return 0
+	fi
+	idx=$(printf '%s\n' "$out" |
+		sed -n 's/^[[:space:]]*: values=\([0-9][0-9]*\)[[:space:]]*$/\1/p' |
+		tail -n 1)
+	[ -n "$idx" ] || return 0
+	items=$(enum_items "$1")
+	sed -n "$((idx + 1))p" <<< "$items"
 }
 
 # ---------------------------------------------------------------------------

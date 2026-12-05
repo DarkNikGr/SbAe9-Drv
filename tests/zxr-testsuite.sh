@@ -170,6 +170,12 @@ SUDO_OK=-1
 DBG_DIR=""
 PW_STOPPED=0
 declare -a PW_STOPPED_UNITS=()
+# The reload window must also silence the udev restore rule; the path is
+# resolved at run time and remembered so cleanup can put the exact file back.
+UDEV_RULE_ORIG=""
+UDEV_RULE_SAVED=""
+UDEV_RULE_MOVED=0
+UDEV_RULE_ERROR=""
 
 declare -a R_NAME=() R_STATUS=() R_DETAIL=()
 declare -a SAVED_ORDER=()
@@ -244,7 +250,9 @@ Options:
   --with-reload
               reload the driver module to check the fresh defaults.  Needs
               passwordless sudo and --release-pipewire; it also unbinds the
-              AE-9 (same module) for a few seconds.
+              AE-9 (same module) for a few seconds.  The udev
+              /usr/lib/udev/rules.d/90-alsa-restore.rules is moved aside for
+              the reload window and restored on exit (including on failure).
   --strict-parity
               a missing wave-2/Windows-parity expectation FAILs instead of
               SKIPping (default is a SKIP so a pre-fix tree stays green)
@@ -294,29 +302,84 @@ amixer_has_full() {
 }
 
 get_switch() {
-  amixer_get "$1" | grep -oE '\[(on|off)\]' | tail -n 1 | tr -d '[]'
+  local v
+  v=$(amixer_get "$1" | grep -oE '\[(on|off)\]' | tail -n 1 | tr -d '[]')
+  [ -n "$v" ] || v=$(ctl_cget_bool "$1")
+  printf '%s\n' "$v"
 }
 
 set_switch() { amixer_set "$1" "$2"; }
 
 get_enum() {
-  amixer_get "$1" | sed -n "s/^  Item0: '\(.*\)'$/\1/p" | head -n 1
+  local v
+  v=$(amixer_get "$1" | sed -n "s/^  Item0: '\(.*\)'$/\1/p" | head -n 1)
+  [ -n "$v" ] || v=$(ctl_cget_enum "$1")
+  printf '%s\n' "$v"
 }
 
 get_enum_items() {
-  amixer_get "$1" | sed -n 's/^  Items: //p' | grep -oE "'[^']*'" | tr -d "'"
+  local items
+  items=$(amixer_get "$1" | sed -n 's/^  Items: //p' \
+    | grep -oE "'[^']*'" | tr -d "'")
+  [ -n "$items" ] || items=$(ctl_cget_raw "$1" \
+    | sed -n "s/^  ; Item #[0-9][0-9]* '\(.*\)'\$/\1/p")
+  printf '%s\n' "$items"
 }
 
 set_enum() { amixer_set "$1" "$2"; }
 
+# ---------------------------------------------------------------------------
+# cget-based readers (exact control-value formats)
+#
+#   BOOLEAN:  ": values=on" / ": values=off"
+#   INTEGER:  ": values=93,93" (one value per channel)
+#   ENUM:     ": values=0" plus "; Item #0 'Headphones'"
+#
+# The `amixer get` parsers above rely on "[on]" / "Items:" / "Item0:";
+# the new tests use these so they follow the documented cget format and a
+# removed/renamed simple control cannot silently return an empty string.
+# ---------------------------------------------------------------------------
+ctl_cget_raw() { amixer -c "$CARD_ID" cget name="$1" 2>/dev/null; }
+
+ctl_cget_values() {
+  ctl_cget_raw "$1" | sed -n 's/^  : values=//p' | head -n 1
+}
+
+ctl_cget_int() {
+  ctl_cget_values "$1" \
+    | sed -n 's/^\(-\{0,1\}[0-9][0-9]*\)\(,.*\)\{0,1\}$/\1/p'
+}
+
+ctl_cget_bool() {
+  ctl_cget_values "$1" | sed -n 's/^\(on\|off\).*$/\1/p'
+}
+
+ctl_cget_enum() {
+  local raw idx
+  raw=$(ctl_cget_raw "$1") || return 1
+  [ -n "$raw" ] || return 1
+  idx=$(printf '%s\n' "$raw" \
+    | sed -n 's/^  : values=\([0-9][0-9]*\).*$/\1/p' | head -n 1)
+  [ -n "$idx" ] || return 1
+  printf '%s\n' "$raw" \
+    | sed -n "s/^  ; Item #$idx '\(.*\)'\$/\1/p" | head -n 1
+}
+
 get_mono_volume() {
-  amixer_get "$1" | sed -n 's/^  Mono: \(-\{0,1\}[0-9][0-9]*\) .*/\1/p' | head -n 1
+  local v
+  v=$(amixer_get "$1" \
+    | sed -n 's/^  Mono: \(-\{0,1\}[0-9][0-9]*\) .*/\1/p' | head -n 1)
+  [ -n "$v" ] || v=$(ctl_cget_int "$1")
+  printf '%s\n' "$v"
 }
 
 master_line() { amixer_get 'Master' | grep -m 1 'Front Left:'; }
 
 get_master_index() {
-  master_line | sed -n 's/.*Playback \([0-9][0-9]*\) \[.*/\1/p'
+  local v
+  v=$(master_line | sed -n 's/.*Playback \([0-9][0-9]*\) \[.*/\1/p')
+  [ -n "$v" ] || v=$(ctl_cget_int 'Master Playback Volume')
+  printf '%s\n' "$v"
 }
 
 get_master_percent() {
@@ -666,6 +729,86 @@ state_pin_ctl() {
 hex_eq() {
   [ -n "$1" ] && [ -n "$2" ] || return 1
   [ $(( $1 )) -eq $(( $2 )) ]
+}
+
+# ---------------------------------------------------------------------------
+# udev HF restore rule (fresh-default reload window)
+# ---------------------------------------------------------------------------
+# /usr/lib/udev/rules.d/90-alsa-restore.rules runs `alsactl restore` on the
+# card change event from the module reload, which replays the old saved
+# state even after alsa-state.service is stopped.  Move the rule aside for
+# the reload window, reload udev, then put it back (also from cleanup).
+udev_restore_rule_path() {
+  local c resolved
+  for c in /usr/lib/udev/rules.d/90-alsa-restore.rules \
+           /lib/udev/rules.d/90-alsa-restore.rules; do
+    [ -e "$c" ] || continue
+    resolved=$(readlink -f "$c" 2>/dev/null) || resolved="$c"
+    printf '%s\n' "$resolved"
+    return 0
+  done
+  return 1
+}
+
+udev_move_rule_aside() {
+  local rule saved c
+  UDEV_RULE_ERROR=""
+  have_cmd udevadm || {
+    UDEV_RULE_ERROR='udevadm not found'
+    return 1
+  }
+  # A crashed earlier run can leave only the ".saved" file; say so clearly.
+  for c in /usr/lib/udev/rules.d/90-alsa-restore.rules \
+           /lib/udev/rules.d/90-alsa-restore.rules; do
+    if [ ! -e "$c" ] && [ -e "${c}.zxr-testsuite.saved" ]; then
+      UDEV_RULE_ERROR="stale moved rule at ${c}.zxr-testsuite.saved; restore it to $c first"
+      return 1
+    fi
+  done
+  rule=$(udev_restore_rule_path) || {
+    UDEV_RULE_ERROR='90-alsa-restore.rules not found'
+    return 1
+  }
+  saved="${rule}.zxr-testsuite.saved"
+  if [ -e "$saved" ]; then
+    UDEV_RULE_ERROR="stale backup exists: $saved (restore it first)"
+    return 1
+  fi
+  # Mark it first: if an interrupt lands between mv and the next command,
+  # cleanup still knows to put the rule back (or to warn if mv did not run).
+  UDEV_RULE_ORIG="$rule"
+  UDEV_RULE_SAVED="$saved"
+  UDEV_RULE_MOVED=1
+  if ! sudo -n mv -- "$rule" "$saved" >/dev/null 2>&1; then
+    UDEV_RULE_MOVED=0
+    UDEV_RULE_ERROR="cannot move $rule aside"
+    return 1
+  fi
+  if ! sudo -n udevadm control --reload >/dev/null 2>&1; then
+    UDEV_RULE_ERROR='udevadm control --reload failed'
+    restore_udev_rule || true
+    return 1
+  fi
+  return 0
+}
+
+restore_udev_rule() {
+  [ "$UDEV_RULE_MOVED" -eq 1 ] || return 0
+  # If the move never completed, the original is still in place: nothing
+  # to restore and no warning.
+  if [ ! -e "$UDEV_RULE_SAVED" ] && [ -e "$UDEV_RULE_ORIG" ]; then
+    UDEV_RULE_MOVED=0
+    return 0
+  fi
+  if sudo -n mv -- "$UDEV_RULE_SAVED" "$UDEV_RULE_ORIG" >/dev/null 2>&1
+  then
+    sudo -n udevadm control --reload >/dev/null 2>&1 || true
+    UDEV_RULE_MOVED=0
+    return 0
+  fi
+  printf '  %swarning%s: could not restore %s from %s\n' \
+    "$C_RED" "$C_RESET" "$UDEV_RULE_ORIG" "$UDEV_RULE_SAVED" >&2
+  return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -2065,9 +2208,9 @@ output_control_ordering_test() {
   local orig_out orig_gain orig_master restore_master
   local cur before after dout ok=1 detail=""
 
-  orig_out=$(get_enum 'Output Select')
-  orig_gain=$(get_switch 'ACM 600 Ohm Gain')
-  orig_master=$(get_master_index)
+  orig_out=$(ctl_cget_enum 'Output Select')
+  orig_gain=$(ctl_cget_bool 'ACM 600 Ohm Gain')
+  orig_master=$(ctl_cget_int 'Master Playback Volume')
   if [ -z "$orig_out" ] || [ -z "$orig_gain" ] || [ -z "$orig_master" ]; then
     record "$name" FAIL 'cannot read Output Select / ACM 600 Ohm Gain / Master'
     return
@@ -2081,31 +2224,31 @@ output_control_ordering_test() {
   set_master_percent 20 || true
 
   set_enum 'Output Select' 'Speakers'
-  if [ "$(get_enum 'Output Select')" != 'Speakers' ]; then
+  if [ "$(ctl_cget_enum 'Output Select')" != 'Speakers' ]; then
     ok=0; detail+='cannot select Speakers; '
   else
-    cur=$(get_switch 'ACM 600 Ohm Gain')
+    cur=$(ctl_cget_bool 'ACM 600 Ohm Gain')
     if amixer -c "$CARD_ID" cset name='ACM 600 Ohm Gain' on >/dev/null 2>&1
     then
       # A wave-2 "retain the requested load" implementation may accept and
       # store the request while Speakers is selected.  That is allowed; only
       # a rejected write that changes the value is a bug.
-      after=$(get_switch 'ACM 600 Ohm Gain')
+      after=$(ctl_cget_bool 'ACM 600 Ohm Gain')
       detail+="Speakers accepts the 600 ohm request (reads '$after'); "
     else
-      after=$(get_switch 'ACM 600 Ohm Gain')
+      after=$(ctl_cget_bool 'ACM 600 Ohm Gain')
       [ "$after" = "$cur" ] || {
         ok=0; detail+="rejected 600 ohm write changed '$cur'->'$after'; "
       }
     fi
 
-    before=$(get_enum 'Direct Output')
+    before=$(ctl_cget_enum 'Direct Output')
     if amixer -c "$CARD_ID" cset name='Direct Output' Headphones \
          >/dev/null 2>&1; then
       ok=0
       detail+="Direct Output accepted outside Direct; "
     else
-      after=$(get_enum 'Direct Output')
+      after=$(ctl_cget_enum 'Direct Output')
       [ "$after" = "$before" ] || {
         ok=0
         detail+="rejected Direct Output write changed '$before'->'$after'; "
@@ -2114,10 +2257,10 @@ output_control_ordering_test() {
   fi
 
   set_enum 'Output Select' 'Direct Stereo'
-  if [ "$(get_enum 'Output Select')" != 'Direct Stereo' ]; then
+  if [ "$(ctl_cget_enum 'Output Select')" != 'Direct Stereo' ]; then
     ok=0; detail+='cannot enter Direct Stereo; '
   else
-    dout=$(get_enum 'Direct Output')
+    dout=$(ctl_cget_enum 'Direct Output')
     [ "$dout" = 'Speakers' ] || {
       ok=0; detail+="Direct from Speakers remembers '$dout'; "
     }
@@ -2129,17 +2272,17 @@ output_control_ordering_test() {
          >/dev/null 2>&1; then
       ok=0; detail+='same-value Direct Output rejected; '
     fi
-    [ "$(get_enum 'Direct Output')" = 'Speakers' ] || {
+    [ "$(ctl_cget_enum 'Direct Output')" = 'Speakers' ] || {
       ok=0; detail+='same-value Direct Output changed; '
     }
     if ! amixer -c "$CARD_ID" cset name='Direct Output' Headphones \
          >/dev/null 2>&1; then
       ok=0; detail+='Direct Output Headphones rejected inside Direct; '
     fi
-    [ "$(get_enum 'Direct Output')" = 'Headphones' ] || {
+    [ "$(ctl_cget_enum 'Direct Output')" = 'Headphones' ] || {
       ok=0; detail+='Direct Output Headphones not read back; '
     }
-    [ "$(get_enum 'Output Select')" = 'Direct Stereo' ] || {
+    [ "$(ctl_cget_enum 'Output Select')" = 'Direct Stereo' ] || {
       ok=0; detail+='Direct Output changed Output Select; '
     }
   fi
@@ -2157,9 +2300,9 @@ six_hundred_ohm_persistence_test() {
   local orig_out orig_gain orig_master restore_master
   local on_speakers back_on back_off ok=1 detail=""
 
-  orig_out=$(get_enum 'Output Select')
-  orig_gain=$(get_switch 'ACM 600 Ohm Gain')
-  orig_master=$(get_master_index)
+  orig_out=$(ctl_cget_enum 'Output Select')
+  orig_gain=$(ctl_cget_bool 'ACM 600 Ohm Gain')
+  orig_master=$(ctl_cget_int 'Master Playback Volume')
   if [ -z "$orig_out" ] || [ -z "$orig_gain" ] || [ -z "$orig_master" ]; then
     record "$name" FAIL \
       'cannot read Output Select / ACM 600 Ohm Gain / Master'
@@ -2180,33 +2323,33 @@ six_hundred_ohm_persistence_test() {
   # The relay is only writable on Headphones.  Start there and force the
   # requested load low, then high, so the round-trip is unambiguous.
   if ! set_enum 'Output Select' 'Headphones' || \
-     [ "$(get_enum 'Output Select')" != 'Headphones' ]; then
+     [ "$(ctl_cget_enum 'Output Select')" != 'Headphones' ]; then
     record "$name" FAIL 'cannot select Headphones'
     set_master_index "$restore_master"
     return
   fi
   set_switch 'ACM 600 Ohm Gain' off
   set_switch 'ACM 600 Ohm Gain' on
-  if [ "$(get_switch 'ACM 600 Ohm Gain')" != 'on' ]; then
+  if [ "$(ctl_cget_bool 'ACM 600 Ohm Gain')" != 'on' ]; then
     record "$name" FAIL 'ACM 600 Ohm Gain did not turn on in Headphones'
     set_master_index "$restore_master"
     return
   fi
 
   if ! set_enum 'Output Select' 'Speakers' || \
-     [ "$(get_enum 'Output Select')" != 'Speakers' ]; then
+     [ "$(ctl_cget_enum 'Output Select')" != 'Speakers' ]; then
     ok=0
     detail+='Speakers switch failed; '
   else
     pace
-    on_speakers=$(get_switch 'ACM 600 Ohm Gain')
+    on_speakers=$(ctl_cget_bool 'ACM 600 Ohm Gain')
     if ! set_enum 'Output Select' 'Headphones' || \
-       [ "$(get_enum 'Output Select')" != 'Headphones' ]; then
+       [ "$(ctl_cget_enum 'Output Select')" != 'Headphones' ]; then
       ok=0
       detail+='Headphones return failed; '
     else
       pace
-      back_on=$(get_switch 'ACM 600 Ohm Gain')
+      back_on=$(ctl_cget_bool 'ACM 600 Ohm Gain')
       [ "$back_on" = 'on' ] || {
         ok=0
         detail+="load lost after round-trip (Headphones reads '$back_on'); "
@@ -2221,7 +2364,7 @@ six_hundred_ohm_persistence_test() {
     pace
     set_enum 'Output Select' 'Headphones'
     pace
-    back_off=$(get_switch 'ACM 600 Ohm Gain')
+    back_off=$(ctl_cget_bool 'ACM 600 Ohm Gain')
     [ "$back_off" = 'off' ] || {
       ok=0
       detail+="off request revived to '$back_off'; "
@@ -2255,8 +2398,8 @@ output_pin_invariants_test() {
     return
   fi
 
-  orig_out=$(get_enum 'Output Select')
-  orig_cfg=$(get_enum 'Speaker Config')
+  orig_out=$(ctl_cget_enum 'Output Select')
+  orig_cfg=$(ctl_cget_enum 'Speaker Config')
   if [ -z "$orig_out" ] || [ -z "$orig_cfg" ]; then
     record "$name" FAIL 'cannot read Output Select / Speaker Config'
     return
@@ -2386,14 +2529,14 @@ direct_192k_debugfs_test() {
   wav="$TEMP_DIR/zxr_long_192000_S32_LE.wav"
   [ -s "$wav" ] || { record "$name" SKIP "missing $wav"; return; }
 
-  orig_out=$(get_enum 'Output Select')
+  orig_out=$(ctl_cget_enum 'Output Select')
   if [ -z "$orig_out" ]; then
     record "$name" FAIL 'cannot read Output Select'
     return
   fi
   save_ctrl 'Output Select' "$orig_out"
   set_enum 'Output Select' 'Direct Stereo'
-  if [ "$(get_enum 'Output Select')" != 'Direct Stereo' ]; then
+  if [ "$(ctl_cget_enum 'Output Select')" != 'Direct Stereo' ]; then
     record "$name" FAIL 'cannot select Direct Stereo'
     set_enum 'Output Select' "$orig_out"
     return
@@ -2510,16 +2653,33 @@ fresh_defaults_test() {
     alsactl -f "$state_file" store >/dev/null 2>&1 || true
 
   restore_fresh() {
-    if [ -s "$state_file" ]; then
-      alsactl -f "$state_file" restore "$CARD_ID" >/dev/null 2>&1 || true
-    fi
+    # Put the udev restore rule back first: otherwise a later card change
+    # event could replay the old saved state over our restore.
+    restore_udev_rule || true
     if [ "$as_active" -eq 1 ]; then
       sudo -n systemctl start alsa-state >/dev/null 2>&1 || true
     fi
     if [ "$released_here" -eq 1 ]; then
       restore_pipewire
     fi
+    # Snapshot last: alsa-state/PipeWire may apply their own saved state on
+    # start, and the pre-test values must win.
+    if [ -s "$state_file" ]; then
+      alsactl -f "$state_file" restore "$CARD_ID" >/dev/null 2>&1 || true
+    fi
   }
+
+  # Neutralise the udev restore rule for the reload window.  Moving the
+  # file (rather than editing it) is reversible and keeps its contents.
+  if ! udev_move_rule_aside; then
+    detail="cannot neutralise the udev restore rule: $UDEV_RULE_ERROR"
+    record "$n_bass" SKIP "$detail"
+    record "$n_cap" SKIP "$detail"
+    record "$n_lay" SKIP "$detail"
+    restore_fresh
+    return
+  fi
+  printf '  note: moved %s aside for the reload window\n' "$UDEV_RULE_ORIG"
 
   if systemctl is-active --quiet alsa-state >/dev/null 2>&1; then
     as_active=1
@@ -2554,6 +2714,8 @@ fresh_defaults_test() {
     restore_fresh
     return
   fi
+  # Let udev finish the (now rule-less) change event before reading controls.
+  sudo -n udevadm settle --timeout=5 >/dev/null 2>&1 || true
 
   for i in $(seq 1 90); do
     if [ -d "/proc/asound/$CARD_ID/pcm0p" ]; then
@@ -2572,16 +2734,14 @@ fresh_defaults_test() {
   fi
   sleep 1
 
-  full_front=$(get_switch 'Full-Range Front Speakers')
-  full_rear=$(get_switch 'Full-Range Rear Speakers')
-  cap_vol=$(amixer -c "$CARD_ID" cget name='Capture Volume' 2>/dev/null \
-    | sed -n 's/^  : values=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-  mic_gain=$(amixer -c "$CARD_ID" cget name='Mic Gain Capture Volume' 2>/dev/null \
-    | sed -n 's/^  : values=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-  cap_sw=$(get_switch 'Capture')
-  out_sel=$(get_enum 'Output Select')
-  spk_cfg=$(get_enum 'Speaker Config')
-  master=$(get_master_index)
+  full_front=$(ctl_cget_bool 'Full-Range Front Speakers')
+  full_rear=$(ctl_cget_bool 'Full-Range Rear Speakers')
+  cap_vol=$(ctl_cget_int 'Capture Volume')
+  mic_gain=$(ctl_cget_int 'Mic Gain Capture Volume')
+  cap_sw=$(ctl_cget_bool 'Capture Switch')
+  out_sel=$(ctl_cget_enum 'Output Select')
+  spk_cfg=$(ctl_cget_enum 'Speaker Config')
+  master=$(ctl_cget_int 'Master Playback Volume')
 
   bass_ok=0
   [ "$full_front" = 'off' ] && [ "$full_rear" = 'off' ] && bass_ok=1
@@ -2598,7 +2758,8 @@ fresh_defaults_test() {
   [ "$out_sel" = 'Headphones' ] && [ "$spk_cfg" = '2.0' ] && \
     [ "$master" = '54' ] && lay_ok=1
   if [ "$lay_ok" -eq 1 ]; then
-    record "$n_lay" PASS "Headphones, 2.0, Master index 54"
+    record "$n_lay" PASS \
+      "Headphones, 2.0, Master index 54; moved aside $UDEV_RULE_ORIG for the reload"
   else
     record "$n_lay" FAIL \
       "Output Select='${out_sel:-?}' Speaker Config='${spk_cfg:-?}' Master=${master:-?}"
@@ -2688,6 +2849,12 @@ summary() {
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
+
+  # If the run was interrupted after moving the udev restore rule aside,
+  # put it back before anything else.  Idempotent.
+  if [ "$UDEV_RULE_MOVED" -eq 1 ]; then
+    restore_udev_rule || true
+  fi
 
   # Bring the user audio stack back before touching the mixer, so the final
   # restore is the last writer.  Idempotent.

@@ -909,20 +909,6 @@ retry:
 		goto out;
 
 	runtime = chip->playback_substream ? chip->playback_substream->runtime : NULL;
-	/*
-	 * Leaving Direct while a >96 kHz stream is still open makes the teardown
-	 * race the 192->96 clock change (zxr_restore_processed_route ->
-	 * zxr_direct_clock(false)). Keep Direct selected until the stream is
-	 * closed or reopened at 96 kHz, then let the next switch run cleanly.
-	 */
-	if (previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
-	    runtime->rate > 96000) {
-		dev_info_ratelimited(chip->dev,
-				     "ZxR: staying Direct; close the %u Hz stream (or use 96 kHz) before changing output\n",
-				     runtime->rate);
-		err = -EBUSY;
-		goto out;
-	}
 	/* ALSA publishes PREPARED after our prepare callback returns. Never
 	 * wait for its transaction lock while holding the driver's mutex.
 	 */
@@ -932,6 +918,24 @@ retry:
 			return -EBUSY;
 		usleep_range(1000, 2000);
 		goto retry;
+	}
+	/*
+	 * Leaving Direct while a >96 kHz stream is still open makes the teardown
+	 * race the 192->96 clock change (zxr_restore_processed_route ->
+	 * zxr_direct_clock(false)). Keep Direct selected until the stream is
+	 * closed or reopened at 96 kHz, then let the next switch run cleanly.
+	 * hw_params cannot change runtime->rate while buffer_mutex is held.
+	 * A stream that hw_free left at OPEN keeps the old rate; let it through.
+	 */
+	if (previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
+	    runtime->state != SNDRV_PCM_STATE_OPEN && runtime->rate > 96000) {
+		dev_info_ratelimited(chip->dev,
+				     "ZxR: staying Direct; close the %u Hz stream (or use 96 kHz) before changing output\n",
+				     runtime->rate);
+		if (change_dac && runtime)
+			mutex_unlock(&runtime->buffer_mutex);
+		err = -EBUSY;
+		goto out;
 	}
 	if (change_dac || !chip->zxr_output_valid) {
 		zxr_output_valid(chip, false);

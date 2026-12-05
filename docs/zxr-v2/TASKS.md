@@ -52,9 +52,9 @@ Linux tree: `/home/darknik/work/zxr-final` (branch `zxr-v2`).
 | 3 kernel | ses_db804c97bffefmcdBZtIsLp6tT | done |
 | 4 firmware | ses_db804ae32ffeS2c9mu63JLu8qF | done |
 | 5 usermode | ses_db8048fd6ffekNj7bjzeNF2uu4 | running |
-| 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | running |
+| 6 gpio | ses_db8047587ffeJD0bV8u0GdHSEX | done |
 | 7 streaming | ses_db8045bf5ffehHl8gPii0Y01xu | done |
-| 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | running |
+| 8 parity | ses_db8044212ffeT4C4Wft8jJvob2 | done |
 | 9 tests | ses_db803aef0ffe097Hpr8vjkrniQ | running |
 | 10 install | ses_db802c62dffe7EjZEmDvPBs120 | done |
 
@@ -87,6 +87,13 @@ an owner, a test, and a commit on `zxr-v2`.
   Linux WUH is 2-ch. ASIO ceiling 96 kHz. Fixed 4K/12K periods are the
   main latency gap; auto speaker-config follow is a deliberate Linux
   divergence, not a bug.
+- 06 GPIO: Windows uses two paths (HDA 0x715-0x717 and Creative 0x790-0x792;
+  BAR2 0x320 is legitimate). Direct 96↔192 reset/192K-select sequence is
+  missing; 600 Ω is forced off on every output change; speaker switch
+  ordering is reversed; no jack-detect auto-mute.
+- 08 parity: no confirmed P0. Priority P1: DDL/DTS (software encoder),
+  6-ch What U Hear, bass default, capture defaults, Direct-exit >96 kHz,
+  generic DSP image/overlay, Direct DAC reset.
 - 10 install: the repo installs only the module/tools; udev, modprobe.d,
   dracut and PipeWire files are manual. `--remove` leaves stale files.
   Firmware: do not alias `ctefx.bin` with the AE-9 image.

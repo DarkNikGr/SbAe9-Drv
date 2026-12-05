@@ -67,7 +67,7 @@ an owner, a test, and a commit on `zxr-v2`.
 |---|---|---|---|---|
 | A | 600 Ω persistence, speaker ordering, surround mute | `v2-output` / `zxr-v2-a` | ses_db7d5f00bffeGHI5a2lOQ7ADyR | running |
 | B | pin-config defaults, Direct 192K pin, bass/capture defaults | `v2-codec` / `zxr-v2-b` | ses_db7d5d30affeoS2J6epZ291q1S | merged `84b5c7d` |
-| C | PCM-busy gate, fresh defaults, new tests | `v2-tests` / `zxr-v2-c` | ses_db7d5bc7effegxPFisA2V9BOgv | running |
+| C | PCM-busy gate, fresh defaults, new tests | `v2-tests` / `zxr-v2-c` | ses_db7d5bc7effegxPFisA2V9BOgv | merged `b8c902b` |
 | D | install/uninstall automation + docs | `v2-install` / `zxr-v2-d` | ses_db7d5a3a9ffePZEfZcKTcejyem | running |
 | E | SBC Full-Range, 600 Ω refresh, DBpro labels | SBC `zxr-v2` | ses_db7d58d7cffeQk1ld2KkIaLaIo | running |
 
@@ -76,7 +76,9 @@ Merge order after review: B (codec init) -> A (output) -> C (tests) -> D
 the driver merge; no agent runs hardware tests in parallel.
 
 Merged: B `84b5c7d` (pin config, GPIO4, bass/capture defaults, Port D
-flag). Kernel build OK. Hardware checks pending until all merges land.
+flag). Kernel build OK. C `b8c902b` (PCM-busy gate, `--control-only`,
+`--release-pipewire`, `--with-reload`, wave-2 contracts); syntax + dry-run
+pass. Hardware checks pending until all merges land.
 
 ## Wave 1 results
 

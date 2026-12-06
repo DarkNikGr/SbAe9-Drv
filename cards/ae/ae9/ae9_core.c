@@ -288,7 +288,7 @@ void ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
 
 void ae_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
 {
-	const struct ae_dac_i2c *s = &chip->dac_i2c;
+	const struct creative_dac_i2c *s = &chip->dac_i2c;
 
 	seq_printf(m, "DAC I2C: 0x48 %u/%u not acknowledged, 0x49 %u/%u, 0x30 %u/%u, other %u/%u; after the bring-up %u; retried %u (got through %u); unfinished %u; card off the bus %u; reads not acknowledged %u",
 		   s->nack[0], s->cmds[0], s->nack[1], s->cmds[1], s->nack[2], s->cmds[2],

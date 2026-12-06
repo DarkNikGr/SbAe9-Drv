@@ -75,6 +75,23 @@ struct creative_hu_frame {
 	u8 d[13];
 };
 
+/* CA0113 DAC I2C status (all cards; debugfs counters) */
+struct creative_dac_i2c {
+		u32		cmds[4], nack[4]; /* [0] 0x48, [1] 0x49, [2] 0x30 (AE-7), [3] other */
+		u32		late;		/* write commands NACKed after the bring-up (dsp_done): 0 when healthy */
+		u32		retried, recovered; /* NACKed writes sent again, and got through then */
+		u32		unfinished;	/* 0x860 bit 0 clear: no STOP yet at the status read */
+		u32		gone;		/* status read all-ones: card off the bus, not a NACK */
+		u32		read_bad;	/* register reads NACKed in either phase */
+		bool		expect;		/* AE-7 pre-clock window: count, no retry, no warning */
+		bool		abrt_src;	/* debugfs "dacabrt 1": also read 0x880 (TX_ABRT_SOURCE) */
+		bool		d07_bad;	/* last 48/07 write not acknowledged: dac48_07 unsure */
+		bool		last_rd;	/* the last NACK was a read (no value) */
+		u8		last_grp, last_reg, last_val;
+		u32		last_src;	/* its 0x880, with abrt_src */
+		unsigned long	last_at;	/* jiffies | 1 of the last NACK, 0 = none yet */
+	};
+
 /* ------------------------------------------------------------------ */
 /* PCI BAR assignment (varies by device variant)			  */
 /* ------------------------------------------------------------------ */
@@ -531,7 +548,7 @@ struct creative_chip {
 	 * the DACs' reset, was low). Counters only; nothing here touches the
 	 * card.
 	 */
-		struct ae_dac_i2c dac_i2c;
+		struct creative_dac_i2c dac_i2c;
 	/* a DAC command of the last switch to DSD not acknowledged (pcm.c,
 	 * under dsd_mutex): the DAC stays muted, warned once per start */
 	bool			dsd_dac_bad, dsd_dac_warned;

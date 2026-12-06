@@ -617,7 +617,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
 		0x80 | CONTROL_FLAG_ADC_B_96KHZ, 0x80 | CONTROL_FLAG_ADC_C_96KHZ,
 		0x80 | CONTROL_FLAG_SRC_RATE_96KHZ, CONTROL_FLAG_IDLE_ENABLE,
-		CONTROL_FLAG_SPDIF2OUT,
+		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
 		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
 	};
 	bool mic_asleep = false;
@@ -642,7 +642,17 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	if (!err)
 		zxr_log_codec_power(chip, "after-reset", false);
 	err = err ?: zxr_mute_pins(chip);
-	err = err ?: zxr_pmr1(chip);
+	if (!err) {
+		/* PDSNS is a Windows boot default, not a requirement for
+		 * audio: a refused read-modify-write is logged, not fatal.
+		 */
+		int pmr1_err = zxr_pmr1(chip);
+
+		if (pmr1_err)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: PMR1 0x18b030 PDSNS not applied (%d); continuing\n",
+					     pmr1_err);
+	}
 	err = err ?: zxr_set_pin_configs(chip);
 	/*
 	 * Mic nodes that were already in D3 can remain asleep after the

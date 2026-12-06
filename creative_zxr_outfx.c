@@ -249,14 +249,17 @@ static int zxr_outfx_init(struct creative_chip *chip)
 		return -ENOMEM;
 	for (i = 0; i < ARRAY_SIZE(fx->settings.value); i++)
 		fx->settings.value[i] = zxr_outfx_params[i].initial;
-	/* Windows declares only the LFE full-range (PKEY_AudioEngine_
-	 * FullRangeSpeaker=0x8), so front and rear start small and their bass
-	 * is redirected. Keep both controls as user overrides. Bass redirect
-	 * off, 90 Hz crossover, 0 dB levels, 0 cm above the firmware delay.
+	/* Upstream's ZxR default keeps both pairs full-range (1/1): the
+	 * speaker-size requests 0x96/0x1a..0x1c then get 0.0 and a fresh card
+	 * does not redirect bass before the user changes a switch. The INF's
+	 * FullRangeSpeaker property is an endpoint/APO input, not a value for
+	 * these DSP requests. Keep both controls as user overrides. Bass
+	 * redirect off, 80 Hz crossover, 0 dB levels, 0 cm above the firmware
+	 * delay.
 	 */
 	fx->settings.spk.xover = ZXR_SPK_XOVER_DEF;
-	fx->settings.spk.full_range[0] = 0;
-	fx->settings.spk.full_range[1] = 0;
+	fx->settings.spk.full_range[0] = 1;
+	fx->settings.spk.full_range[1] = 1;
 	chip->zxr_speaker_cfg = ZXR_SPK_2_0;
 	/* Windows defaults: speakers 80 Hz/off/0.1, headphones 80 Hz/on/0.5. */
 	fx->xbass_spk[0] = 8;   /* 80 Hz */
@@ -390,7 +393,9 @@ static u32 zxr_spk_delay_val(const struct zxr_speaker_state *spk, unsigned int i
  *
  * The DSP refuses the crossover (0x16) at boot, so a refusal there is
  * logged but does not fail the whole speaker setup (the AE-9 treats 0x16
- * the same way). Every other request must succeed.
+ * the same way). The polarity payload is still inferred and the sub boost
+ * is optional, so those refusals are logged too; the levels, delays and
+ * full-range requests must succeed.
  */
 static int zxr_speaker_tuning(struct creative_chip *chip,
 			      const struct zxr_outfx_state *state)
@@ -420,10 +425,15 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 			return err;
 	}
 	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
-		err = zxr_effect_scp(chip, 0x96, 0x29 + i,
-				     fx_f32(spk->polarity[i], 1));
-		if (err)
-			return err;
+		/* The payload decode is still inferred; an old/fresh DSP may
+		 * refuse it, so log the refusal instead of failing setup.
+		 */
+		soft = zxr_effect_scp(chip, 0x96, 0x29 + i,
+				      fx_f32(spk->polarity[i], 1));
+		if (soft)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: speaker polarity %u not accepted (%d)\n",
+					     i, soft);
 	}
 	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
 		err = zxr_effect_scp(chip, 0x96, 0x31 + i,

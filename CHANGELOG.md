@@ -73,10 +73,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   the Windows speaker order, default normal, and are sent with the
   speaker block inside the `0x96/0x3a` mute (after levels, before
   delays). The command positions are proven; the 0/1 payload still needs
-  one Windows SCP trace, so the default is the conservative normal state.
-  At codec init PMR1 `0x18b030` now gets a read-modify-write of bit 4
-  (PDSNS, set by the ZxR INF) while bit 3 (SNSP) is left alone; there is
-  no module parameter and the AE-9's value is not reused. CenterEQ
+  one Windows SCP trace, so the default is the conservative normal state
+  and a refused polarity write is logged, not fatal. At codec init PMR1
+  `0x18b030` now gets a read-modify-write of bit 4 (PDSNS, set by the ZxR
+  INF) while bit 3 (SNSP) is left alone; there is no module parameter and
+  the AE-9's value is not reused. A refused PMR1 access is logged and
+  bring-up continues. CenterEQ
   `0x96/0x20` remains a documented gap because its Above/Below value
   encoding is not decoded.
 
@@ -164,9 +166,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0
   is a live card line, so the driver could toggle an undocumented output
-  with unknown side effects. It now writes only the converter rate and
-  clock source. Direct 96↔192 kHz measured working without the pulse:
-  2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
+  with unknown side effects. It now writes only the converter rate, the
+  clock source and GPIO 4, the INF's `192KSR_SelPin` (`0x104` at 192 kHz,
+  `0x004` at 96 kHz), after the clock write; that pin is part of the
+  documented rate switch. Direct 96↔192 kHz measured working without the
+  pulse: 2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
 - **Line In is mute-only, not a volume control.** ADC `0x08`'s input amp
   accepts 0..23 in 0.75 dB steps and reads back, but the captured level is
   bit-identical at every step: on this board the amp is not in the DBpro
@@ -222,7 +226,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
 - **Speaker tuning controls.** Six per-speaker levels (`0x21`..`0x26`),
   distances (`0x31`..`0x36`), Bass Redirect and its crossover
   (`0x15`/`0x16`) and Full-Range front/rear (`0x1a`..`0x1c`) are exposed
-  on Speakers, inside the `0x96/0x3a` mute. **Speaker Level is fixed and
+  on Speakers, inside the `0x96/0x3a` mute. Both full-range switches
+  start on, as upstream, so a fresh route sends `0.0` and only turning a
+  switch off redirects that pair's bass. **Speaker Level is fixed and
   verified at `5c8acb8`:** the DSP wants the dB number as an IEEE-754
   float (the CA0132 `float_vol_db_lookup` convention), not a linear
   gain. Measured through the ZxR front RCA loop into the DBpro line-in

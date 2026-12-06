@@ -2622,7 +2622,7 @@ direct_192k_debugfs_test() {
 # Fresh defaults (module reload with alsa-state stopped)
 # ---------------------------------------------------------------------------
 fresh_defaults_test() {
-  local n_bass='default: bass management (Full-Range off/off)'
+  local n_bass='default: bass management (Full-Range on/on)'
   local n_cap='default: capture (+3 dB, mic +30 dB, capture on)'
   local n_lay='default: output/layout (Headphones, 2.0)'
   local state_file="$TEMP_DIR/zxr-pre-reload.state"
@@ -2757,9 +2757,9 @@ fresh_defaults_test() {
   master=$(ctl_cget_int 'Master Playback Volume')
 
   bass_ok=0
-  [ "$full_front" = 'off' ] && [ "$full_rear" = 'off' ] && bass_ok=1
+  [ "$full_front" = 'on' ] && [ "$full_rear" = 'on' ] && bass_ok=1
   record_wave2 "$n_bass" "$bass_ok" \
-    "Full-Range front='${full_front:-?}' rear='${full_rear:-?}' (Windows declares only the LFE full-range)"
+    "Full-Range front='${full_front:-?}' rear='${full_rear:-?}' (upstream's ZxR default)"
 
   cap_ok=0
   [ "$cap_vol" = '93' ] && [ "$mic_gain" = '3' ] && \

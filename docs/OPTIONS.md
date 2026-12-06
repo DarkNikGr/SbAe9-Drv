@@ -101,6 +101,15 @@ head-unit poll, volume display and knob.
   test kits' values 2 to 5 are treated as 1 in 0.13.0, with one line in the
   kernel log. The AE-9 ignores it. Since 0.13.0.
 
+### Sound Blaster ZxR (experimental)
+
+- `zxr_winfw` (0): load the exact firmware pair the Windows ZxR driver embeds
+  in `ctHda.sys` (main image + 432-byte row-1 overlay) and run its
+  MASTERCONTROL handshake, instead of the default `ctefx.bin`. Off by
+  default; the experiment, extraction, verification and rollback are in
+  [ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md). The default path is
+  unchanged. It is read at load only.
+
 ## For the card's PCIe bridge
 
 Automatic choices that depend on the PCIe bridge in front of the card (an

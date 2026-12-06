@@ -164,7 +164,7 @@ fi
 # ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
 # /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
 # is the same 655436-byte size but a different image; never alias it.
-FW=
+FW=/lib/firmware/ctefx.bin
 FW_SIZE=655436
 find_fw() {
 	local d f
@@ -187,7 +187,7 @@ fw_read() {
 }
 fw_state() {
 	local size hash
-	find_fw || { FW=/lib/firmware/ctefx.bin; echo "missing"; return 1; }
+	find_fw || { echo "missing"; return 1; }
 	case $FW in
 	*.xz)
 		command -v xz >/dev/null 2>&1 ||
@@ -229,6 +229,7 @@ Z_PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
 Z_PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
 Z_SHARE=/usr/share/creative-ae9/z
 DRACUT=/etc/dracut.conf.d/ae9-omit.conf
+DRACUT_PKG=/usr/lib/dracut/dracut.conf.d/ae9-omit.conf
 ML=/etc/modules-load.d/creative-ae9.conf
 MLSRC=$SRC/config/ae/ae9/ae9-modules-load.conf
 MANIFEST=/var/lib/creative-ae9/installed-files
@@ -262,7 +263,7 @@ install_copy() {
 		else
 			printf '  install -Dm%s %s %s\n' "$mode" "$src" "$dst"
 			case $dst in
-			"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+			"$DRACUT") CHANGED_INITRAMFS=1 ;;
 			esac
 		fi
 		return 0
@@ -281,7 +282,7 @@ install_copy() {
 	TOUCHED+=("$dst")
 	install -Dm"$mode" "$src" "$dst"
 	case $dst in
-	"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+	"$DRACUT") CHANGED_INITRAMFS=1 ;;
 	esac
 	printf '  + %s\n' "$dst"
 }
@@ -305,14 +306,14 @@ remove_file() {
 	if is_dry; then
 		if [ -e "$dst" ]; then printf '  rm -f %s\n' "$dst"; fi
 		case $dst in
-		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		"$DRACUT") CHANGED_INITRAMFS=1 ;;
 		esac
 		return 0
 	fi
 	if [ -e "$dst" ]; then
 		rm -f "$dst" && printf '  - %s\n' "$dst"
 		case $dst in
-		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		"$DRACUT") CHANGED_INITRAMFS=1 ;;
 		esac
 	fi
 }
@@ -467,11 +468,22 @@ if [ "$DO_CHECK" = 1 ]; then
 
 	echo
 	echo "boot wiring:"
-	if [ -f "$DRACUT" ] && grep -Fq 'omit_drivers' "$DRACUT" && grep -Fq "$NAME" "$DRACUT"; then
-		echo "  OK   $DRACUT"
+	if command -v dracut >/dev/null 2>&1; then
+		dracut_ok=0
+		for f in "$DRACUT" "$DRACUT_PKG"; do
+			if [ -f "$f" ] && grep -Fq 'omit_drivers' "$f" &&
+				grep -Fq "$NAME" "$f"; then
+				echo "  OK   $f"
+				dracut_ok=1
+				break
+			fi
+		done
+		if [ "$dracut_ok" = 0 ]; then
+			echo "  FAIL $DRACUT: missing omit_drivers for $NAME"
+			rc=1
+		fi
 	else
-		echo "  FAIL $DRACUT: missing omit_drivers for $NAME"
-		rc=1
+		echo "  OK   dracut not installed; no omit config needed"
 	fi
 	if [ -n "$mlfile" ] && [ -f "$mlfile" ] && grep -qxF "$NAME" "$mlfile"; then
 		echo "  OK   $mlfile"
@@ -501,6 +513,7 @@ if [ "$DO_CHECK" = 1 ]; then
 	fi
 	echo
 	echo "ZxR: $bdf (1102:0012/1102:0033)"
+	find_fw || true
 	if state=$(fw_state); then
 		echo "  OK   firmware: $FW ($state)"
 	else
@@ -664,7 +677,6 @@ early_install() {
 		return 0
 	fi
 	install_copy "$MLSRC" "$ML" 644
-	CHANGED_INITRAMFS=1
 }
 early_remove() {
 	if [ -f "$ML" ] && [ ! -L "$ML" ] &&
@@ -719,7 +731,11 @@ z_config_install() {
 
 shared_config_install() {
 	echo "initramfs/early-load wiring:"
-	install_copy "$SRC/config/ae/ae9/ae9-omit.conf" "$DRACUT" 644
+	if command -v dracut >/dev/null 2>&1; then
+		install_copy "$SRC/config/ae/ae9/ae9-omit.conf" "$DRACUT" 644
+	else
+		echo "  = $DRACUT (dracut not installed; not needed)"
+	fi
 	z_config_install
 }
 
@@ -728,6 +744,16 @@ config_remove() {
 	echo "boot wiring:"
 	for f in "${CONFIG_FILES[@]}"; do
 		[ -e "$f" ] || continue
+		if [ "$f" = "$DRACUT" ]; then
+			if ! command -v dracut >/dev/null 2>&1; then
+				echo "  = $f (dracut not installed; left as it is)"
+			elif cmp -s "$SRC/config/ae/ae9/ae9-omit.conf" "$f"; then
+				remove_file "$f"
+			else
+				echo "  ! $f differs from this tree's copy; left as it is"
+			fi
+			continue
+		fi
 		if manifest_has "$f" || looks_like_ours "$f"; then
 			remove_file "$f"
 		else
@@ -919,6 +945,7 @@ fi
 # Preflight before any write: a ZxR without the right firmware would install
 # a driver that cannot start its DSP.
 if [ -n "$ZXR_BDF" ]; then
+	find_fw || true
 	if state=$(fw_state); then
 		echo "ZxR: $ZXR_BDF, firmware $FW: $state"
 		case $state in

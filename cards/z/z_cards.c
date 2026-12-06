@@ -1,18 +1,91 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Z-family card descriptors: PCI subsystem and codec SSID from the
-// 6.0.102.0075 ctHda.inf. No binding yet; the board layer consumes this
-// table once the Z-family bring-up lands.
+// 6.0.102.0075 ctHda.inf, plus the pin/GPIO/output data from the 2020 INF
+// and the in-tree ca0132 Z quirk. No binding yet; the board layer consumes
+// this table once the Z-family bring-up lands.
 #include <linux/kernel.h>
+#include "creative_board.h"
 #include "z.h"
+
+/* Z / Zx / Z SE pin defaults (INF20:689-731, global block 667-687). */
+static const struct z_pincfg z_pincfgs[] = {
+	{ 0x0b, 0x01017010 },	/* 3.5 mm rear Line Out front L/R */
+	{ 0x0c, 0x014510f0 },	/* S/PDIF Out 1 (optical) */
+	{ 0x0d, 0x014510f0 },	/* Digital Out (optical) */
+	{ 0x0e, 0x01c520f0 },	/* S/PDIF In (optical) */
+	{ 0x0f, 0x0221701f },	/* 3.5 mm rear HP Out */
+	{ 0x10, 0x01017012 },	/* 3.5 mm Center/LFE or FP HP */
+	{ 0x11, 0x01017011 },	/* 3.5 mm Rear L/R / LineMicIn2 */
+	{ 0x12, 0x01a170f0 },	/* 3.5 mm Mic In / LineIn1 */
+	{ 0x13, 0x908700f0 },	/* What U Hear */
+};
+
+/* ZxR codec-1 pin defaults (INF20:733-750). */
+static const struct z_pincfg zxr_pincfgs[] = {
+	{ 0x0b, 0x01047110 },	/* RCA front L/R */
+	{ 0x0c, 0x414510f0 },	/* disabled (no physical) */
+	{ 0x0d, 0x014510f0 },	/* enabled, no connector identified */
+	{ 0x0e, 0x41c520f0 },	/* disabled; DBpro codec 2 has optical in */
+	{ 0x0f, 0x0122711f },	/* 6.3 mm rear HP */
+	{ 0x10, 0x01017111 },	/* 3.5 mm ACM HP / Center-LFE */
+	{ 0x11, 0x01017114 },	/* 3.5 mm Rear L/R */
+	{ 0x12, 0x01a271f0 },	/* 6.3 mm Mic In */
+	{ 0x13, 0x908700f0 },	/* What U Hear */
+};
+
+#define Z_COMMON_CAPS	(CREATIVE_CAP_INPUTS | CREATIVE_CAP_SURROUND | \
+			 CREATIVE_CAP_SPK_SETUP | CREATIVE_CAP_SBX | \
+			 CREATIVE_CAP_CV | CREATIVE_CAP_EQ_ALONE | \
+			 CREATIVE_CAP_OPTICAL | Z_CAP_MAIN_OPTICAL | \
+			 Z_CAP_ALT_DACMAP | Z_CAP_HPAMP_SHDN | \
+			 Z_CAP_FP_DETECT | Z_CAP_192KSR)
 
 const struct z_card_desc z_cards[] = {
 	/* Sound Blaster Z: three PCI/codec subsystem pairs, one board. */
-	{ Z_CARD_Z,   0x0023, 0x11020023, "Sound Blaster Z",    "SB-Z" },
-	{ Z_CARD_Z,   0x0024, 0x11020024, "Sound Blaster Z",    "SB-Z" },
-	{ Z_CARD_Z,   0x0027, 0x11020027, "Sound Blaster Z",    "SB-Z" },
-	{ Z_CARD_ZX,  0x0025, 0x11020025, "Sound Blaster Zx",   "SB-Zx" },
-	{ Z_CARD_ZSE, 0x0028, 0x11020028, "Sound Blaster Z SE", "SB-ZSE" },
-	{ Z_CARD_ZXR, 0x0033, 0x11020033, "Sound Blaster ZxR",  "SB-ZxR" },
+	{ .id = Z_CARD_Z, .pci_subsys = 0x0023, .codec_ssid = 0x11020023,
+	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
+	  .caps = Z_COMMON_CAPS,
+	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
+	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
+	  .calib_delay_us = 198 },
+	{ .id = Z_CARD_Z, .pci_subsys = 0x0024, .codec_ssid = 0x11020024,
+	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
+	  .caps = Z_COMMON_CAPS,
+	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
+	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
+	  .calib_delay_us = 198 },
+	{ .id = Z_CARD_Z, .pci_subsys = 0x0027, .codec_ssid = 0x11020027,
+	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
+	  .caps = Z_COMMON_CAPS,
+	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
+	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
+	  .calib_delay_us = 198 },
+	{ .id = Z_CARD_ZX, .pci_subsys = 0x0025, .codec_ssid = 0x11020025,
+	  .name = "Sound Blaster Zx", .driver_id = "SB-Zx",
+	  .caps = Z_COMMON_CAPS | Z_CAP_FRONT_PANEL,
+	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
+	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
+	  .calib_delay_us = 198 },
+	{ .id = Z_CARD_ZSE, .pci_subsys = 0x0028, .codec_ssid = 0x11020028,
+	  .name = "Sound Blaster Z SE", .driver_id = "SB-ZSE",
+	  .caps = Z_COMMON_CAPS,
+	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
+	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
+	  .calib_delay_us = 198 },
+	{ .id = Z_CARD_ZXR, .pci_subsys = 0x0033, .codec_ssid = 0x11020033,
+	  .name = "Sound Blaster ZxR", .driver_id = "SB-ZxR",
+	  .caps = Z_COMMON_CAPS | CREATIVE_CAP_DIRECT | Z_CAP_DBPRO |
+		  Z_CAP_600OHM | Z_CAP_I2S_DAC | Z_CAP_SURROUND_RELAY |
+		  Z_CAP_FRONT_PANEL,
+	  .pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),
+	  .out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },
+	  .out_hp = { 0, 1, 1 }, .dac2port_spk = 0x24, .dac2port_hp = 0x21,
+	  .calib_delay_us = 220 },
 };
 const unsigned int z_card_count = ARRAY_SIZE(z_cards);
 

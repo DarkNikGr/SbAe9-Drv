@@ -1388,7 +1388,16 @@ static int zxr_direct_output_put(struct snd_kcontrol *kc,
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
-	if (chip->zxr_output != ZXR_DIRECT || !chip->zxr_output_valid) {
+	if (chip->zxr_output != ZXR_DIRECT) {
+		/* No Direct stream to switch. Store the choice for the getter
+		 * (entering Direct re-derives it from the previous output), but
+		 * a control write must not fail just because Direct is off.
+		 */
+		chip->zxr_direct_hp = hp;
+		err = 0;
+		goto out;
+	}
+	if (!chip->zxr_output_valid) {
 		err = -EBUSY;
 		goto out;
 	}

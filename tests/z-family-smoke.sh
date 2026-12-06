@@ -17,7 +17,7 @@ skip() { echo "  [SKIP] $*"; }
 if [ $# -ge 1 ]; then
 	CARD=$1
 else
-	CARD=$(awk -F'[][]' '/\[(ZxR|Zx|Z SE|Sound Blaster Z)/{print $2; exit}' /proc/asound/cards)
+	CARD=$(awk -F'[][]' '/\[(ZxR|Zx|Z SE|Sound Blaster Z)/{print $2; exit}' /proc/asound/cards | sed 's/[[:space:]]*$//')
 fi
 
 echo "Z-family smoke test"

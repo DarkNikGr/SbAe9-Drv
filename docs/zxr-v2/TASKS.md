@@ -281,3 +281,26 @@ map is analysis only.
   PASS/FAIL/SKIP per step, `--read-only` / `--with-hardware` /
   `--release-pipewire` / `--keep`, and restores PipeWire + the udev rule.
   Read-only run: 7 PASS / 0 FAIL / 3 SKIP, 74 checks PASS.
+
+## Wave 5 results (2026-12-06)
+
+Merged/pushed:
+SBC `b840e43` (568 tests: monitor volume, sub boost, Speaker EQ, jack,
+DDL toggle), AudioMon `382ecb8` (147 tests: 6ch WUH, jack, new controls),
+`41524a4` (DDL bridge install/remove/check + user-unit template),
+`a9d39dc` (acceptance runner), `97b6d5c` (Windows DSP command map).
+
+Evidence:
+```
+tests/zxr-acceptance.sh --with-hardware --release-pipewire
+  Steps 10 PASS / 0 FAIL, Checks 217 PASS / 0 FAIL / 14 SKIP
+tests/zxr-testsuite.sh --release-pipewire --with-reload --strict-parity
+  79 PASS, 0 FAIL, 3 SKIP
+DDL live: pcm2c RUNNING -> pcm5p RUNNING (AC-3 640k), clean stop
+zxr-ddl-bridge installed at /usr/local/bin (check OK)
+```
+DSP command map (13-dsp-command-map.md) recovered: Mic EQ enable/8 bands/
+frequency/width (`0x95/0x13..2b`), 6-channel polarity (`0x96/0x29..2e`),
+CenterEQ (`0x96/0x20`), sub gain (`0x96/0x1e`), speaker EQ enable-only
+(`0x96/0x1f`, no curve payload), PMR1 bit 3/4 decode (PDSNS=1 -> bit 4 only).
+These make the next driver controls evidence-backed.

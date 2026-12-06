@@ -88,6 +88,12 @@ existing controls (see `creative_zxr_core.c` `zxr_add_playback_controls()`).
 
 ### 2.1 Mic EQ (`0x95/0x13` + `0x95/0x14..0x1b`)
 
+**Wave 6 note:** the command map (finding 13) completed the evidence for
+this group, so `v6-miceq` now implements `Mic EQ Capture Switch` and
+`Mic EQ Band 0..7 Capture Volume`; see `14-miceq.md`. The text below is the
+wave-4 decision and remains the rationale for leaving the centre/width
+groups alone.
+
 The Windows `MicEQ` preset block has only **Flat**, with 8 gains at
 `FeatureId 536870976` ParamId `1,4,7,10,13,16,19,22` (i.e. the feature's
 8-band layout), not a proven DSP request map. `05-usermode.md` §5.3/§6.1

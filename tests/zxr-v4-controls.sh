@@ -21,9 +21,11 @@
 #       deliberately no preset selector.
 #
 # It also asserts that the non-proven controls were NOT invented: there is
-# no Mic EQ control (0x95/0x13..0x1b mapping unproven) and no Speaker EQ
-# preset/curve control. Those remain documented gaps in
-# docs/zxr-v2/findings/12-v4-controls.md.
+# no Speaker EQ preset/curve control, and the Mic EQ frequency/width groups
+# (0x95/0x1c..0x2b, only deduced and without documented ranges) are absent.
+# The Mic EQ switch and gains themselves were added in wave 6 from the
+# recovered command map; tests/zxr-v6-miceq.sh covers them. Those remain
+# documented in docs/zxr-v2/findings/12-v4-controls.md and 13-dsp-command-map.md.
 #
 # SAFETY: only mixer reads and writes. No PCM is opened, no module is
 # reloaded, no register is touched, and every value is restored on exit
@@ -288,13 +290,17 @@ cycle_bool "Speaker EQ Switch"
 
 sec "Deliberately not added (unproven)"
 
-# Mic EQ: the Windows XML has only Flat with ParamIds 1,4,7..22 and the
-# 0x95/0x13..0x1b mapping is not proven on the ZxR. Do not invent a control.
-if has_ctl "Mic EQ Capture Switch" || has_ctl "Mic EQ 1 Capture Volume"; then
-	record FAIL "Mic EQ absent" \
-		"a control appeared without a proven 0x95/0x13..0x1b map"
+# Mic EQ: the switch and the eight band gains now exist (wave 6, recovered
+# 0x95/0x13 and 0x95/0x14..0x1b). Only the unproven centre-frequency and
+# width groups remain absent; their DSP commands are deduced ([D]) and have
+# no documented ranges, so no guessed write exists. The v6 test covers the
+# implemented controls.
+if has_ctl "Mic EQ Band 0 Center Frequency" || has_ctl "Mic EQ Band 0 Width"; then
+	record FAIL "Mic EQ frequency/width absent" \
+		"a control appeared without a proven command/range"
 else
-	record PASS "Mic EQ absent" "documented gap; no guessed 0x95 write"
+	record PASS "Mic EQ frequency/width absent" \
+		"documented gap; firmware defaults left in place"
 fi
 
 # Speaker EQ curves: the extracted SoundCorePresets XML has no SpeakerEQ

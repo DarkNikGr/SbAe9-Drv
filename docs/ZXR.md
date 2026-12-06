@@ -51,6 +51,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Headphone virtualization | ✅ | audible with SBX on | — |
 | ACM 600 Ohm Gain | ✅ | GPIO 1 relay for a 600-ohm load; click is normal, no volume boost | — |
 | Mic capture + InFX (NR, AEC, SVM, Voice Focus, Voice Morphing) | ✅ | SBC input effects audible | — |
+| Mic EQ 8-band (`0x95/0x13`, `0x95/0x14..0x1b`) | 🟡 | on/off plus eight -12.0..+12.0 dB band gains, default off/flat; centre/width left at the firmware defaults | hardware listening test of each band and the Windows-style curve |
 | Hardware Mic Monitor | ✅ | heard in the headphones | — |
 | Mic Monitor Level | 🟡 | 0..100 scales the proven `0x37/0x08,0x10` full-mix/off endpoints; 100 = old behaviour | midpoint is a driver scale, not a captured Windows DSP value |
 | What U Hear | ✅ | 48 kHz stereo, or 6-ch 5.1 for a software encoder | — |
@@ -676,6 +677,7 @@ optional effect starts off, so the master alone gives an InFX baseline.
 | Mic Smart Volume | Switch and level from 0 to 100, default 74 |
 | Voice Focus | Switch and width from 20 to 180 degrees, default 20 |
 | Voice Morphing | Independent switch and voice preset, default Neutral |
+| Mic EQ | Switch and eight bands, -12.0 to +12.0 dB in 0.1 dB steps, default off/flat |
 
 Voice Morphing can select the voice route with `Enable InFX` off. Its
 18 presets are selected through `Voice Morphing Preset` and use the
@@ -685,6 +687,17 @@ the two-channel voice route observed on the ZxR, with the same host PCM
 format. The
 [ZxR Sound Blaster Command recording screen](https://support.creative.com/kb/ShowArticle.aspx?sid=200404)
 shows these five effect groups.
+
+The 8-band `Mic EQ` uses the Windows command map recovered in wave 5:
+`0x95/0x13` enables it and `0x95/0x14..0x1b` carry the eight band gains as
+float dB. It is part of the voice processor, so it applies only with
+`Enable InFX` on and, like the other effects, takes effect at the next
+capture prepare. The command map does not carry the slider limits; the
+recovered Windows preset curves span -5 to +12 dB, so the control covers
+-12.0 to +12.0 dB in 0.1 dB steps (the same scale as the playback EQ).
+The centre-frequency (`0x95/0x1c..0x23`) and width (`0x95/0x24..0x2b`)
+groups are only deduced and have no documented range, so the driver
+leaves them at the firmware defaults and writes no guessed value.
 
 Settings chosen while capture is idle take effect at the next capture
 prepare. A prepared capture applies changes immediately. Route changes

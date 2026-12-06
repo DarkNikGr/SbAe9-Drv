@@ -133,11 +133,25 @@ enum zxr_infx_control {
 	ZXR_INFX_FOCUS_WIDTH,
 	ZXR_INFX_MORPH,
 	ZXR_INFX_MORPH_PRESET,
+	/*
+	 * Mic EQ: enable at VIP 0x95/0x13 and eight band gains at
+	 * 0x95/0x14..0x1b (float dB). The state is signed because the gains
+	 * are negative below flat; see creative_zxr_infx.c.
+	 */
+	ZXR_INFX_MICEQ,
+	ZXR_INFX_MICEQ_BAND0,
+	ZXR_INFX_MICEQ_BAND1,
+	ZXR_INFX_MICEQ_BAND2,
+	ZXR_INFX_MICEQ_BAND3,
+	ZXR_INFX_MICEQ_BAND4,
+	ZXR_INFX_MICEQ_BAND5,
+	ZXR_INFX_MICEQ_BAND6,
+	ZXR_INFX_MICEQ_BAND7,
 	ZXR_INFX_COUNT,
 };
 
 struct zxr_infx_state {
-	u8 value[ZXR_INFX_COUNT];
+	s16 value[ZXR_INFX_COUNT];
 };
 
 /* ------------------------------------------------------------------ */

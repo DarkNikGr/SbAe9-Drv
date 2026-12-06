@@ -110,6 +110,15 @@ head-unit poll, volume display and knob.
   [ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md). The default path is
   unchanged. It is read at load only.
 
+- `zxr_winfw_abi` (1): with `zxr_winfw=1`, also run the Windows boot/stream
+  ABI steps from findings 14: the `0x18b008` bit-3 hold pulse at DSP and
+  playback start and a clear at stop, the post-load defaults
+  `0x96/0x3c = 0` and `0x31/0 = 0x40000000`, and the forced
+  `0x96/0x3a = 0` unmute without the AE-9 GET readback. 1 = the Windows
+  behaviour (default); 0 = image and handshake only, the earlier
+  experiment, if an ABI step regresses. Ignored when `zxr_winfw=0`. It is
+  read at load only. `tests/zxr-v7-fwabi.sh` checks the live result.
+
 ## For the card's PCIe bridge
 
 Automatic choices that depend on the PCIe bridge in front of the card (an

@@ -22,11 +22,39 @@ Evidence: [findings/04-firmware.md](zxr-v2/findings/04-firmware.md) and
 | handshake | none (0x40004 ready marker) | `0x0c` 3→4→5, `0x0b` = row, `0x0a` alloc/free |
 | `0x3a`/`0x3b` | n/a | **not sent** (Windows ZxR does not send them) |
 | `0x3f3b4` | n/a | read once, logged only, never a pass/fail gate |
+| `0x18b008` | never written | bit-3 set-then-clear pulse at DSP and playback start, clear at stop (`zxr_winfw_abi=1`) |
+| post-load defaults | `0x32/0` only, at route init | `0x96/0x3c = 0`, `0x31/0 = 0x40000000`, then route init's `0x32/0` (`zxr_winfw_abi=1`) |
+| `0x96/0x3a` unmute | DSP write + AE-9 GET readback | forced 0, no GET, logged once (`zxr_winfw_abi=1`) |
+
+The last three rows are the wave-7 ABI steps from
+[findings/14-win-firmware-routing.md](zxr-v2/findings/14-win-firmware-routing.md).
+`zxr_winfw_abi` defaults to 1 (Windows behaviour) and can be set to 0 on the
+module line to return to the earlier image+handshake-only experiment.
 
 The overlay writes 78 words to XRAM `0xb7b10` and the jump table at
 `0x3f3a0`; neither is present in the main image. The main image's `0x80020`
 data section differs substantially from `ctefx.bin` (13.9 % of words equal),
 which is why this is an experiment, not a parity fix.
+
+## Windows ABI order (wave 7, `zxr_winfw=1`)
+
+With `zxr_winfw_abi=1` (the default) the bring-up is:
+
+```
+DSP_INIT, 0x40004 = 0, FLS main image, run
+0x0c = 3, 0x0a channel, 432-byte overlay, free 0x0a, 0x0b = 1, 0x0c = 4, 0x0c = 5
+0x40004 == 1
+0x18b008: read, write | 0x08, write & ~0x08        (DSP start pulse)
+0x96/0x3c = 0                                      (headroom)
+0x31/0x00 = 0x40000000                             (What U Hear source 2.0)
+route init: 0x96/0x3a = 1.0 mute, ... , 0x32/0 = 0x40000000 (unchanged)
+output setup: 0x96/0x3a = 0, write-only             (forced unmute, logged once)
+playback prepare: 0x18b008 read, write | 0x08, write & ~0x08
+playback stop/close: 0x18b008 read, write & ~0x08
+```
+
+`zxr_winfw_abi=0` removes the three `0x18b008` lines, the two post-load
+defaults and the write-only unmute; the image and handshake stay the same.
 
 ## Risk
 
@@ -102,6 +130,14 @@ sudo modprobe -r snd-hda-codec-creative-ae9
 sudo modprobe snd-hda-codec-creative-ae9 zxr_winfw=1
 ```
 
+`zxr_winfw_abi` defaults to 1, so this runs the Windows ABI steps too. To
+keep only the image and handshake (the earlier experiment, or to isolate a
+regressing ABI step), add `zxr_winfw_abi=0`:
+
+```
+sudo modprobe snd-hda-codec-creative-ae9 zxr_winfw=1 zxr_winfw_abi=0
+```
+
 Persistent (keep the file so rollback is one edit):
 
 ```
@@ -109,9 +145,10 @@ echo 'options snd-hda-codec-creative-ae9 zxr_winfw=1' |
     sudo tee /etc/modprobe.d/zxr-win-firmware.conf
 ```
 
-The option is read at load only (`0444`, not writable at runtime).
+The options are read at load only (`0444`, not writable at runtime).
 
-Expected kernel log on success:
+Expected kernel log on success (the three `winfw-abi` lines appear only
+with `zxr_winfw_abi=1`; the playback lines after the first stream):
 
 ```
 ZxR: Windows firmware experiment: loading creative-zxr/ctefx-win.bin (655436 B) + creative-zxr/ctefx-win-overlay.bin (432 B)
@@ -121,6 +158,11 @@ ZxR: Windows firmware: 0x0b=1 ret=0
 ZxR: Windows firmware: 0x0c=4 ...
 ZxR: Windows firmware: 0x0c=5 ...
 ZxR: DSP ready (Windows creative-zxr/ctefx-win.bin + creative-zxr/ctefx-win-overlay.bin, 0x40004 = 1)
+ZxR winfw-abi: DSP start 0x18b008 pulse 0x… -> 0x… -> 0x… (bit 3 set then clear)
+ZxR winfw-abi: post-load defaults after handshake: 0x96/0x3c=0 (headroom), 0x31/0=0x40000000 (WUH source 2.0); 0x32/0 stays with route init
+ZxR winfw-abi: output unmute forced 0x96/0x3a=0 (no GET readback, logged once)
+ZxR winfw-abi: playback start 0x18b008 pulse ...
+ZxR winfw-abi: playback stop 0x18b008 ... (bit 3 clear)
 ```
 
 On a missing file or a failed handshake it logs why and then loads the
@@ -143,6 +185,8 @@ Informational readback (not a gate; Windows ZxR does not poll it):
 2. Remove the option (or set it to 0) and reload:
    `sudo rm /etc/modprobe.d/zxr-win-firmware.conf` (if it was used), then
    `sudo modprobe -r snd-hda-codec-creative-ae9 && sudo modprobe snd-hda-codec-creative-ae9`.
+   To keep the Windows image but drop only the wave-7 ABI steps, load with
+   `zxr_winfw=1 zxr_winfw_abi=0` instead.
 3. If the DSP is wedged, the module unload may not recover it. Power-cycle
    the machine; a cold boot reloads the default `ctefx.bin` path.
 4. If the card is reported hung (`card_hung` in `dmesg`, bus mastering
@@ -160,16 +204,27 @@ run against the 2020 driver, but the following are unproven:
 * that `0x0b` carries row 1 on the real board (the selector report says the
   loader writes the row index, 1; the brief's "0x0b = 0" is not what
   `11-firmware-selector.md` §4.1/§8.3 documents);
+* whether the wave-7 ABI steps are the missing piece: compare
+  `zxr_winfw=1 zxr_winfw_abi=1`, `zxr_winfw=1 zxr_winfw_abi=0` and
+  `zxr_winfw=0` with the same 1 kHz playback + What U Hear capture;
 * audio after the patch: loopback/capture at 44.1/48/96/192 kHz, SBX/EQ/Scout
-  toggles, headphone/speaker relays, suspend/resume, ten cold boots;
-* A/B against the current `ctefx.bin` path with the same captures.
+  toggles, headphone/speaker relays, suspend/resume, ten cold boots.
+
+`tests/zxr-v7-fwabi.sh` is the read-only companion: it SKIPs unless the
+running module has `zxr_winfw=1`, checks the log for the exact ABI lines and
+prints the manual playback/capture and A/B-recovery steps.
 
 ## Files
 
-* `creative_zxr_dsp.c` — option, Windows load path, ZxR handshake, fallback.
+* `creative_zxr_dsp.c` — options, Windows load path, ZxR handshake, fallback.
+* `creative_zxr_seq.c` — `0x18b008` hold helpers, post-load defaults, the
+  forced write-only unmute.
+* `creative_zxr_core.c` — ABI lifecycle at DSP bring-up, playback start and
+  stop.
 * `creative_ae9_dsp.c` — `dspxfr_image_chan()` so the overlay can use the
   channel allocated with `0x0a`; the existing callers still pass 0.
 * `scripts/zxr-extract-win-firmware.py` — the extractor.
+* `tests/zxr-v7-fwabi.sh` — read-only ABI/log test and manual A/B notes.
 
 ## Live result (2026-12-06, this machine)
 
@@ -191,3 +246,12 @@ routing/command programming does not match that firmware's ABI.
 Decision: `zxr_winfw` stays **default 0** and is documented as an
 experiment. Closing this gap needs a Windows DSP-command trace to port the
 routing/effect command set, not just the image and handshake.
+
+## Wave 7 status
+
+The three ABI steps in this document are compiled but not yet run on
+hardware. The silence result above still describes `zxr_winfw_abi=0` and the
+pre-wave-7 build. Use `tests/zxr-v7-fwabi.sh` for the read-only log check
+and the manual 1 kHz playback + What U Hear A/B; the pass criterion is a
+non-zero capture RMS with `zxr_winfw=1 zxr_winfw_abi=1`, measured against
+both `zxr_winfw_abi=0` and `zxr_winfw=0` on the same card and file.

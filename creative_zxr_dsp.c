@@ -26,6 +26,24 @@ module_param(zxr_winfw, bool, 0444);
 MODULE_PARM_DESC(zxr_winfw,
 		 "ZxR: load the Windows ctHda.sys main image + 432-byte overlay (experiment, default 0)");
 
+/*
+ * Windows boot/stream ABI on top of the image and handshake (only effective
+ * with zxr_winfw=1): the 0x18b008 bit-3 hold pulse/clear, the post-load
+ * defaults 0x96/0x3c = 0 and 0x31/0 = 0x40000000, and the forced
+ * 0x96/0x3a = 0 output unmute without the AE-9 GET readback. Default 1 so
+ * zxr_winfw=1 is the Windows behaviour; 0 reproduces the earlier
+ * image+handshake-only experiment if an ABI step regresses.
+ */
+static bool zxr_winfw_abi = true;
+module_param(zxr_winfw_abi, bool, 0444);
+MODULE_PARM_DESC(zxr_winfw_abi,
+		 "ZxR: with zxr_winfw=1, run the Windows 0x18b008 hold, post-load defaults and forced unmute (1 = Windows ABI, default; 0 = image and handshake only)");
+
+bool creative_zxr_winfw_abi(const struct creative_chip *chip)
+{
+	return zxr_winfw && zxr_winfw_abi && chip->zxr_winfw_active;
+}
+
 #define ZXR_WIN_MAIN		"creative-zxr/ctefx-win.bin"
 #define ZXR_WIN_OVERLAY		"creative-zxr/ctefx-win-overlay.bin"
 #define ZXR_WIN_MAIN_SIZE	655436
@@ -89,6 +107,8 @@ static int zxr_dsp_load_default(struct creative_chip *chip)
 	u32 marker = 0;
 	int err;
 
+	/* The Windows ABI steps must never run against the default image. */
+	chip->zxr_winfw_active = false;
 	err = request_firmware_direct(&fw, ZXR_FIRMWARE, chip->dev);
 	if (err)
 		return dev_err_probe(chip->dev, err, "ZxR: %s unavailable\n",
@@ -258,10 +278,12 @@ static int zxr_dsp_load_win(struct creative_chip *chip)
 		goto out;
 	}
 	err = zxr_dsp_wait_ready(chip, &marker);
-	if (!err)
+	if (!err) {
+		chip->zxr_winfw_active = true;
 		dev_info(chip->dev,
 			 "ZxR: DSP ready (Windows %s + %s, 0x40004 = 1)\n",
 			 ZXR_WIN_MAIN, ZXR_WIN_OVERLAY);
+	}
 out:
 	release_firmware(ovl);
 	release_firmware(fw);
@@ -272,6 +294,7 @@ int creative_zxr_load_firmware(struct creative_chip *chip)
 {
 	int err;
 
+	chip->zxr_winfw_active = false;
 	if (!zxr_winfw)
 		return zxr_dsp_load_default(chip);
 

@@ -1035,6 +1035,10 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 					      chip->dev, 0, buffer);
 	ae9_pcm_track(chip, pcm);
+
+	err = creative_ae9_spdif_add_controls(chip);
+	if (err)
+		dev_warn(chip->dev, "ZxR: optical controls not added (%d)\n", err);
 }
 
 int creative_zxr_pcm_init(struct creative_chip *chip)

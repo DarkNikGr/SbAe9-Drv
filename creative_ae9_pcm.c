@@ -877,6 +877,21 @@ static const struct snd_kcontrol_new spdif_out_control = {
 	.put = spdif_out_put,
 };
 
+/* Add the optical controls for any board with a separate S/PDIF output
+ * (AE-9/AE-7 and the ZxR's DBpro). */
+int creative_ae9_spdif_add_controls(struct creative_chip *chip)
+{
+	int ret;
+
+	chip->spdif_out = spdif_out;
+	chip->spdif_mirror = optical_mirror;
+	ret = snd_ctl_add(chip->card, snd_ctl_new1(&spdif_out_control, chip));
+	if (ret < 0)
+		return ret;
+	return snd_ctl_add(chip->card,
+			   snd_ctl_new1(&spdif_mirror_control, chip));
+}
+
 /* ------------------------------------------------------------------ */
 /* Native DSD64 (pcm_dsd, on by default since 0.12.15)		  */
 /* ------------------------------------------------------------------ */
@@ -3890,14 +3905,9 @@ int creative_ae9_pcm_init(struct creative_chip *chip)
 		dev_warn(chip->dev, "Capture Bit Depth control not added (%d)\n", ret);
 
 	/* optical: out follows the main stream, in is PCM device 1 */
-	chip->spdif_out = spdif_out;
-	ret = snd_ctl_add(chip->card, snd_ctl_new1(&spdif_out_control, chip));
+	ret = creative_ae9_spdif_add_controls(chip);
 	if (ret < 0)
-		dev_warn(chip->dev, "Optical Out control not added (%d)\n", ret);
-	chip->spdif_mirror = optical_mirror;
-	ret = snd_ctl_add(chip->card, snd_ctl_new1(&spdif_mirror_control, chip));
-	if (ret < 0)
-		dev_warn(chip->dev, "Optical Out Mirror control not added (%d)\n", ret);
+		dev_warn(chip->dev, "Optical Out controls not added (%d)\n", ret);
 	creative_ae9_xcap_new(chip, 0);	/* optical in */
 	creative_ae9_xcap_new(chip, 1);	/* What U Hear */
 	creative_ae9_xcap_new(chip, 2);	/* head unit rear RCA in */

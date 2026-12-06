@@ -12,9 +12,9 @@ run did not write the udev restore rule.
 | Acceptance HEAD | `1fee56e2d2e912ade60a1dd0c35237c69826176f` — *docs: add R5 call-site verification and R3 remainder/PASS plan* (committed 2026-12-06 23:22:17 +0200) |
 | Tree HEAD after the run | `8d54416c85efc1847bff83b5bdf9fe39fc6343df`; intervening commits `6f32cf5`, `8d54416` touch `docs/` only |
 | Driver/tests delta | `git diff --name-only 1fee56e..HEAD` lists only `docs/` and `docs/dev/reverse/`; `tests/` and the driver sources are unchanged |
-| Module | `snd_hda_codec_creative` `0.14.0-zxr`, **srcversion `003B23E99BF496A0A37AFB9`**, vermagic `7.3.6-200.fc44.x86_64 SMP preempt mod_unload` |
-| Module file | `/lib/modules/7.3.6-200.fc44.x86_64/extra/snd-hda-codec-creative.ko.xz`; same srcversion as the checkout's local `snd-hda-codec-creative.ko` |
-| Module bind | loaded 23:13:32–23:13:44, i.e. before the acceptance window; the sources were last written at 23:11 and the build at 23:11 already contained those bytes (the 23:16 commit only recorded them) |
+| Module at acceptance | `snd_hda_codec_creative` `0.14.0-zxr`, **srcversion `003B23E99BF496A0A37AFB9`**, vermagic `7.3.6-200.fc44.x86_64 SMP preempt mod_unload` |
+| Module file at acceptance | `/lib/modules/7.3.6-200.fc44.x86_64/extra/snd-hda-codec-creative.ko.xz`, installed 23:11; the checkout's local build then had the same srcversion |
+| Module bind | loaded 23:13:32–23:13:44, i.e. before the acceptance window; the driver sources were last written at 23:11, and no driver commit landed between that build and the run |
 | Card | `ZxR` = hw 3, PCI `0000:30:00.0`, HDA id `ZxR`; AE-9 is separate card 2 and was never addressed |
 | Run window | 2026-12-06 23:23:36–23:25:44 +0200 (rc file written 23:25:44) |
 | Artifacts | `/tmp/zxr-regression/acceptance.log`, `acceptance.rc`; per-step logs `/tmp/zxr-acceptance.NJoHH6/01..11-*.log` |
@@ -87,6 +87,12 @@ pactl set-card-profile alsa_card.pci-0000_30_00.0 \
 All three user units are **active**, `pulseaudio` is **inactive**, and
 `udevadm trigger`/`settle` returned 0.
 
+A second, concurrently running `tests/zxr-acceptance.sh
+--with-hardware --release-pipewire` later in the same checkout reproduced
+the profile loss exactly (ZxR left at `input:analog-stereo`, no ZxR sink).
+The same restart plus explicit profile assignment restored it; the state
+below is from the second, final pass.
+
 Verified final state:
 
 ```text
@@ -117,10 +123,12 @@ and no `*.zxr-testsuite.saved` backup exists.
 1. **Runner safety does not cover the card profile.** The post-run safety
    row checks only the user units and the udev files. As recorded in
    [01u](01u-zxr-regression.md), WirePlumber can settle on an input-only
-   profile after the stack is restarted around an exercised card; the 5.1
-   profile and both sinks were therefore re-asserted and verified manually
-   here. Suggested (not applied): make the runner assert the ZxR
-   `Active Profile` and `analog-surround-51` sink after restoring units.
+   profile after the stack is restarted around an exercised card; this was
+   reproduced again live during this report (ZxR at `input:analog-stereo`,
+   no ZxR sink). The 5.1 profile and both sinks were therefore re-asserted
+   and verified manually. Suggested (not applied): make the runner assert
+   the ZxR `Active Profile` and `analog-surround-51` sink after restoring
+   units.
 2. **No module reload in this run.** The three fresh-default rows and the
    bind-time `driver log`/`pin-config` checks remain SKIP; they require
    `--with-reload` (or a fresh bind), which this acceptance deliberately
@@ -134,14 +142,22 @@ and no `*.zxr-testsuite.saved` backup exists.
    PipeWire card profile. The DSP layout is selected when a 6-channel
    stream opens, so the two are not contradictory.
 5. **HEAD advanced after the run.** `1fee56e` is the acceptance HEAD;
-   `6f32cf5` and `8d54416` are docs-only commits made afterwards. The
-   loaded module's srcversion matches the local build of the unchanged
-   driver sources, so the result applies to the driver at `1fee56e`.
+   `6f32cf5` and `8d54416` are docs-only commits made afterwards.
+   `git diff 1fee56e..HEAD` touches only `docs/`, so the committed driver
+   and tests are unchanged.
+6. **The rig has since been reloaded.** The shared checkout is used by
+   concurrent workstreams. After the acceptance, a newer module
+   (srcversion `EF66362EC39D2EBEEA16A0A`) was built, installed and loaded
+   at 23:31:52, and uncommitted driver edits appeared in the tree. The
+   acceptance numbers and the `003B23E99BF496A0A37AFB9` module identity
+   apply to the 23:23–23:25 run only; the live sink/profile checks above
+   verify the desktop state, not a re-run of that module.
 
 ## Verdict
 
 **PASS.** 12/12 steps PASS, 295 checks PASS, 0 FAIL, 14 SKIP, runner exit
 0. PipeWire, `pipewire-pulse` and WirePlumber are active, the ZxR 5.1 card
 profile is set, and both ZxR sinks plus all four ZxR capture sources are
-present after restoration. The only caveats are the non-driver WirePlumber
-profile-restore race and the environmental SKIPs listed above.
+present after restoration. The caveats are the non-driver WirePlumber
+profile-restore race, the environmental SKIPs, and the later concurrent
+relocation of the rig to a newer module (caveat 6).

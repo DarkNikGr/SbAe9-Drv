@@ -305,4 +305,22 @@ extern const struct creative_board creative_board_z;
 extern const struct creative_board creative_board_zx;
 extern const struct creative_board creative_board_zse;
 
+/* Z route/GPIO/power hooks, implemented in cards/z/z/z_route.c. */
+struct zxr_speaker_state;
+extern int z_hw_stage;
+extern bool z_pin1_verified;
+
+int z_optical_codec(struct creative_chip *chip);
+void z_bar2_init(struct creative_chip *chip);
+int z_pre_dsp(struct creative_chip *chip);
+int z_set_pin_configs(struct creative_chip *chip);
+int z_pmr1(struct creative_chip *chip);
+int z_gpio_write(struct creative_chip *chip, enum z_gpio_fn id, bool value);
+int z_gpio_init(struct creative_chip *chip);
+int z_set_mic_regs(struct creative_chip *chip);
+int z_select_output(struct creative_chip *chip, bool speakers);
+int z_route_init(struct creative_chip *chip);
+u32 z_spk_delay_val(struct creative_chip *chip,
+		    const struct zxr_speaker_state *spk, unsigned int i);
+
 #endif /* __CREATIVE_Z_H */

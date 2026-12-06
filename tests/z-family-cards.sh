@@ -164,7 +164,7 @@ awk -v out="$TMP/zrows.psv" '
 				for (i = 1; i <= n; i++)
 					a[i] = trim(a[i])
 				if (n < 7) {
-					printf "PARSE\t%s\t%d\t%s\n", FILENAME, start, buf > out
+					print "PARSEBAD", FILENAME, start, buf > out
 				} else {
 					name = a[4]; gsub(/^"|"$/, "", name)
 					drv = a[5];  gsub(/^"|"$/, "", drv)

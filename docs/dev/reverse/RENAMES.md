@@ -28,7 +28,7 @@ tests/z-family-names.sh ; echo "exit=$?"
 This is source-only: no build, module load, hardware or QEMU. The audit
 counts offending *lines* (`token` and `include`), not occurrences.
 
-### HEAD `5c03bd0` / R3 source `4385c88` — PASS 0 (current)
+### HEAD `e2f3b86` / R3 source `4385c88` — PASS 0 (current)
 
 The R3 remainder landed as `4385c88` (`z: finish family ownership; naming
 audit PASS 0 (R3 remainder)`), tree
@@ -517,8 +517,8 @@ R3 data move (`6fb1b2b`, 163 token + 2 include), **136** after R5
 remainder (`4385c88`, 9/9 files clean, rc 0). Those intermediate results
 are history, not regressions.
 
-The current source basis is HEAD `69d2b92` (`5c03bd0` is docs-only after
-it): R3 remainder `4385c88` plus C6c+C8b. The naming audit is **PASS, 0**
+The current source basis is HEAD `69d2b92` (later HEAD commits are
+docs/tests-only): R3 remainder `4385c88` plus C6c+C8b. The naming audit is **PASS, 0**
 (10/10 files) and no rename commit is outstanding. C6c+C8b build clean but
 have not been run on hardware; C8c and S1 remain. See
 [READINESS.md](READINESS.md) §4.

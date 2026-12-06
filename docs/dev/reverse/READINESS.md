@@ -5,9 +5,9 @@ Status: evidence dashboard, 2026-12-06. Read-only on driver source; no QEMU.
 Basis: verified R3 source `4385c88` (`z: finish family ownership; naming
 audit PASS 0 (R3 remainder)`, tree
 `9599c60d6dfccf5b34c8398c72402d0fd740e71b`). The live module identity is
-anchored at that commit. `HEAD` has since advanced to `5c03bd0`; the only
-driver-source delta after `4385c88` is the landed C6c+C8b commit `69d2b92`
-(14 files, `+512 / -202`), plus docs/tests:
+anchored at that commit. `HEAD` at final check is `e2f3b86` (docs-only after
+`69d2b92`); the only driver-source delta after `4385c88` is the landed
+C6c+C8b commit `69d2b92` (14 files, `+512 / -202`):
 
 ```sh
 git diff --stat 4385c88 HEAD -- \

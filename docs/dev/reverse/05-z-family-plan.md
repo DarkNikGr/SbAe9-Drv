@@ -292,6 +292,7 @@ Remove every `creative_is_zxr()` branch from `creative_core.c`
 | PCM init | `creative_pcm_init()` calls `pcm_init` op; drop the `creative_is_zxr` base assignment |
 | xcap/optical | board ops, not `ZXR_XCAP_*` constants in `cards/common/pcm.c` |
 | `creative_spdif_*` strictness | board flag `strict_verbs` instead of `creative_is_zxr()` |
+| AE-only cap checks | `INPUTS`/`ES9038`/`SBX`/`CV` control additions stay inside the `family == AE` branch; a Z board must never reach `ae_controls_add`, `mic_boost_control` or `ae_cv_controls_add` |
 
 `struct creative_chip` replaces `struct zxr_state zxr` with
 `struct z_state z`; `cards/common/creative.h` includes `cards/z/z.h`.
@@ -355,8 +356,8 @@ Acceptance:
 ### M2 — PCM
 
 Work: shared `z_pcm.c` engine; per-card rate/channel masks; PCM 0 stereo,
-6-ch 5.1, Direct PCM when `Z_CAP_DIRECT`, WUH; BDL/retain/release, xrun,
-close/reopen. Card files add DBpro/optical devices only.
+6-ch 5.1, Direct PCM when `CREATIVE_CAP_DIRECT`, WUH; BDL/retain/release,
+xrun, close/reopen. Card files add DBpro/optical devices only.
 
 Acceptance:
 - `aplay` at every advertised rate/format; `/proc/asound/<card>/pcm0p/
@@ -469,7 +470,7 @@ Acceptance:
 | `tests/zxr-v3-latency.sh` | all | period/buffer range |
 | `tests/zxr-v3-wuh.sh` | all | What U Hear, 2/6 ch |
 | `tests/zxr-v4-controls.sh` | all | controls; golden list per card |
-| `tests/zxr-v4-direct-exit.sh` | `Z_CAP_DIRECT` only | direct switch during playback |
+| `tests/zxr-v4-direct-exit.sh` | `CREATIVE_CAP_DIRECT` only | direct switch during playback |
 | `tests/zxr-v4-jack.sh` | ZxR/Zx (ACM) | jack sense |
 | `tests/zxr-v6-miceq.sh` | cards with `CV` | mic EQ |
 | `tests/zxr-v6-pol.sh` | 5.1 cards | polarity/center EQ/PMR1 |
@@ -491,7 +492,7 @@ Acceptance:
 | `tests/z-family-capture.sh` | mic/WUH/optical/line-in, absence paths, simultaneous capture | each card + sources |
 | `tests/z-family-optical.sh` | optical out/passthrough/IEC958/mirror | each card + receiver/loopback |
 | `tests/z-family-suspend.sh` | 10× suspend/resume/reload/reboot, state restore, no leaks | each card |
-| `tests/z-family-negative.sh` | no DBpro ⇒ no PCM 3/6; no ACM ⇒ no 600 Ω; no Direct ⇒ PCM absent | Z/Z SE + ZxR without DBpro |
+| `tests/z-family-negative.sh` | no DBpro ⇒ no DBpro capture devices; no ACM ⇒ no 600 Ω; no Direct ⇒ no Direct PCM | Z/Z SE + ZxR without DBpro |
 | SBC/AudioMon model tests | device map and feature flags per Z card | CI only |
 
 ### 8.3 Hardware needed
@@ -512,14 +513,14 @@ workstreams 01–04 and the existing `docs/zxr-v2/` captures.
 | Risk / unknown | Impact | Mitigation |
 | --- | --- | --- |
 | Z/Zx/Z SE pin maps, DAC map, jack/relay, Direct support not captured | wrong output or hang | keep **[?]** card data out of release; M1 read-only captures first; mute pins before any write |
-| PCI subsys `0010` shared with Recon3D | wrong card bound | codec SSID decides; refuse unknown; no blanket id_table entry |
+| PCI subsys `0010` is a legacy Recon3D label | wrong card bound | refuse it; do not map it to a Z board or id_table entry; codec SSID is the discriminator for override-bound cards |
 | Root de-special-casing regresses ZxR | high | pure-move commits, ZxR acceptance after each; no behavior changes in M1 |
 | `ctefx.bin` / marker compatibility on Z family | no DSP/audio | workstream 01 finds a per-card FLS image selector in `ctHda.sys` (§7.4); A/B the Z images vs `ctefx.bin`, keep a card op for image/marker, keep the verified ZxR path unchanged |
 | Optical on codec 1 vs 2 and stream descriptor | no optical/DDL | `spdif_cad`/`spdif_stream_idx` ops; per-card test before enabling PCM |
 | 5.1 rates/default speaker config differ from ZxR | wrong speed/silence | restrict to verified rates; per-card defaults; `MultichannelBasicRatesOnly` hint in `02-inf-registry.md:295` |
 | DDL bridge and SBC assume ZxR device numbers | DDL/SBC mismatch | per-card ALSA map/udev/ACP profile; SBC model tests |
 | Test scripts hardcode `ZxR` | false PASS/SKIP | parameterize card id/subsys; add `--card` |
-| Missing workstreams 01–04 | unverified data | dependencies table in §0; no card promoted without them |
+| Missing workstreams 02–04 | unverified data | dependencies table in §0; no card promoted without them |
 | Control-name collisions / ALSA id | SBC/alsamixer confusion | golden control test; `driver_id` and card name per board |
 
 ## 10. First three commits

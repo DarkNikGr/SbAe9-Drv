@@ -11,16 +11,24 @@
 # This is the S1-S4 gate from docs/dev/reverse/05m-zse-matrix.md:
 #   - module/opt-in/override state, z_probe_ready bit 4 and exact dmesg;
 #   - /proc/asound PCM map: pcm0p only at S1/S2 (pcm0c absent); PCM
-#     2/3/4 at S3/S4, 1/6 absent, 5 optional;
-#   - minimal amixer controls and forbidden AE/ZxR names.
+#     2c/3c/4p at S3/S4, 1/6 absent, 2p/5p profile-optional at S3/S4;
+#   - minimal S1/S2 amixer controls, S3 optical controls and the full Z3
+#     control surface at S4, with forbidden AE/ZxR names.
 #
 # It never writes to the card, never plays audio and never reloads a module.
 #
 # Environment:
-#   Z_PROBE_STAGE=S1|S2|S3|S4   default S2
-#       S1/S2: PCM 0 playback (pcm0p) + Master controls only; pcm0c
-#              must be absent; PCM 2/3/4 absent = SKIP.
-#       S3/S4: PCM 2c/3c/4p required; PCM 5 optional = SKIP.
+#   Z_PROBE_STAGE=S1|S2|S3|S4   default S1
+#       S1: pcm0p only, no pcm0c, bit 4, Master Volume/Switch + Card
+#           Model, and the exact minimal control whitelist.
+#       S2: the same S1 contract after the operator's reload and
+#           suspend/resume cycles. The read-only checker also looks for
+#           reload and PM evidence in dmesg; missing evidence is a SKIP.
+#       S3: S1 plus PCM 2c/3c/4p; PCM 2p/5p are profile-optional, PCM
+#           1/6 and pcm0c are always forbidden.
+#       S4: the full Z/Zx/Z SE 82-control surface (Input Select optional)
+#           plus the S3 PCM map; ZxR-only and AE-only names are rejected.
+#           The optional Zx Headphone Jack is accepted on Zx only.
 #   Z_MODEL=Z|Zx|ZSE            override model detection for diagnostics.
 #   Z_REQUIRE_OPTIN=0           do not fail a bound card whose opt-in
 #                               evidence is missing (diagnostic only).
@@ -35,7 +43,7 @@ LC_ALL=C
 export LC_ALL
 
 PROG=${0##*/}
-STAGE=${Z_PROBE_STAGE:-S2}
+STAGE=${Z_PROBE_STAGE:-S1}
 REQUIRE_OPTIN=${Z_REQUIRE_OPTIN:-1}
 MOD=snd_hda_codec_creative
 MODULE=snd-hda-codec-creative
@@ -64,8 +72,12 @@ CARD_NUM=
 CARD_ID=
 CARD_DESC=
 MODEL=
+EXPECT_MODEL_STR=
 BDF=
 DMESG=
+DMESG_OK=0
+ZPR=
+ZPR_BIT4=0
 
 pass() { PASS=$((PASS + 1)); printf '  [PASS] %s\n' "$*"; }
 fail() { FAIL=$((FAIL + 1)); printf '  [FAIL] %s\n' "$*"; }
@@ -157,16 +169,46 @@ card_model_item() {
 		sed -n "s/.*Item[ #]*0[: ]*'\([^']*\)'.*/\1/p" |
 		head -1
 }
-model_from_ctl=$(card_model_item "$CARD")
-MODEL=${Z_MODEL:-${model_from_ctl:-$CARD_DESC}}
+classify_model() {
+	case "$1" in
+	*"Sound Blaster ZxR"*|*ZxR*) printf '%s\n' ZXR ;;
+	*"Sound Blaster Z SE"*|*"Z SE"*|*ZSE*) printf '%s\n' ZSE ;;
+	*"Sound Blaster Zx"*|*" Zx"*|*Zx*) printf '%s\n' ZX ;;
+	*"Sound Blaster Z"*|Z) printf '%s\n' Z ;;
+	*) printf '%s\n' UNKNOWN ;;
+	esac
+}
 
-case "$MODEL" in
-*"Sound Blaster ZxR"*|*ZxR*) MODEL=ZXR ;;
-*"Sound Blaster Z SE"*|*"Z SE"*|*ZSE*) MODEL=ZSE ;;
-*"Sound Blaster Zx"*|*" Zx"*|*Zx*) MODEL=ZX ;;
-*"Sound Blaster Z"*|Z) MODEL=Z ;;
-*) MODEL=UNKNOWN ;;
-esac
+model_name() {
+	case "$1" in
+	Z) printf '%s\n' "Sound Blaster Z" ;;
+	ZX) printf '%s\n' "Sound Blaster Zx" ;;
+	ZSE) printf '%s\n' "Sound Blaster Z SE" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+model_from_ctl=$(card_model_item "$CARD")
+desc_model=$(classify_model "$CARD_DESC")
+ctl_model=$(classify_model "$model_from_ctl")
+if [ -n "${Z_MODEL:-}" ]; then
+	MODEL=$(classify_model "$Z_MODEL")
+elif [ "$ctl_model" != UNKNOWN ]; then
+	MODEL=$ctl_model
+else
+	MODEL=$desc_model
+fi
+
+# The Card Model value must agree with the selected card, not just with the
+# model string that amixer happened to return. Prefer an explicit Z_MODEL,
+# then the /proc description, and only then the Card Model-derived model.
+if [ -n "${Z_MODEL:-}" ]; then
+	EXPECT_MODEL_STR=$(model_name "$(classify_model "$Z_MODEL")")
+elif [ "$desc_model" != UNKNOWN ]; then
+	EXPECT_MODEL_STR=$(model_name "$desc_model")
+else
+	EXPECT_MODEL_STR=$(model_name "$MODEL")
+fi
 
 if [ "$MODEL" = ZXR ]; then
 	printf '%s\n' "Z-family first-probe checker"
@@ -257,6 +299,7 @@ case "$ZPR" in
 	;;
 *)
 	if [ $((ZPR & 4)) -ne 0 ]; then
+		ZPR_BIT4=1
 		pass "z_probe_ready has the Z SE bit 4 (value $ZPR)"
 	else
 		fail "z_probe_ready value $ZPR lacks the Z SE bit 4"
@@ -267,6 +310,7 @@ esac
 # --- dmesg ---------------------------------------------------------------
 
 if DMESG=$(dmesg 2>/dev/null); then
+	DMESG_OK=1
 	dm_lit() { printf '%s\n' "$DMESG" | grep -qF -- "$1"; }
 	dm_re() { printf '%s\n' "$DMESG" | grep -qE -- "$1"; }
 
@@ -328,6 +372,33 @@ else
 	skip "dmesg is not readable; expected-line checks skipped"
 fi
 
+# --- S2 reload / suspend evidence ----------------------------------------
+
+if [ "$STAGE" = S2 ]; then
+	if [ "$DMESG_OK" = 1 ]; then
+		reloads=$(printf '%s\n' "$DMESG" |
+			grep -cF 'Z SE: first-probe card registered' || true)
+		if [ "$reloads" -ge 2 ]; then
+			pass "S2: module reload observed ($reloads probe registrations)"
+		elif [ "$reloads" -eq 1 ]; then
+			skip "S2: no module reload observed (1 probe registration); run the S2 reload loop"
+		else
+			fail "S2: no probe registration observed in dmesg"
+		fi
+		if printf '%s\n' "$DMESG" | grep -qE 'PM: suspend entry' &&
+		   printf '%s\n' "$DMESG" | grep -qE 'PM: suspend exit'; then
+			pass "S2: suspend/resume observed"
+		else
+			skip "S2: no suspend/resume evidence (VM/remote or suspend not run)"
+		fi
+	else
+		skip "S2: dmesg unavailable; reload/suspend evidence not checked"
+	fi
+	if [ "$ZPR_BIT4" = 1 ]; then
+		pass "S2: z_probe_ready still has bit 4 (value $ZPR)"
+	fi
+fi
+
 # --- PCM map -------------------------------------------------------------
 
 pcm_exists() { [ -e "$PROC/asound/$CARD/$1" ]; }
@@ -343,12 +414,12 @@ else
 	pass "PCM 0 capture (pcm0c) absent"
 fi
 
-if pcm_exists pcm1p; then
+if pcm_exists pcm1p || pcm_exists pcm1c; then
 	fail "PCM 1 (Direct) is present but must be absent on Z SE"
 else
 	pass "PCM 1 (Direct) absent"
 fi
-if pcm_exists pcm6c; then
+if pcm_exists pcm6c || pcm_exists pcm6p; then
 	fail "PCM 6 (DBpro RCA) is present but must be absent on Z SE"
 else
 	pass "PCM 6 (DBpro RCA) absent"
@@ -361,10 +432,28 @@ if [ "$STAGE" = S3 ] || [ "$STAGE" = S4 ]; then
 		fail "PCM 3 (optical in) missing"
 	pcm_exists pcm4p && pass "PCM 4 (optical out) registered" ||
 		fail "PCM 4 (optical out) missing"
+	# PCM 2 is a capture device in the C5 Z profile; a playback endpoint
+	# is only accepted when a card profile actually exposes one.
+	pcm_exists pcm2p && pass "PCM 2 playback present (profile-allowed)" ||
+		skip "PCM 2 playback absent (profile maps PCM 2 to capture)"
 	pcm_exists pcm5p && skip "PCM 5 passthrough present (optional)" ||
 		skip "PCM 5 passthrough absent (optional)"
+	for p in pcm3p pcm4c pcm5c; do
+		if pcm_exists "$p"; then
+			fail "$p present but the Z3 profile maps that PCM in the other direction"
+		else
+			skip "$p absent (opposite direction; expected)"
+		fi
+	done
 else
-	for p in pcm2c pcm3c pcm4p; do
+	for p in pcm2c pcm3p pcm4p; do
+		if pcm_exists "$p"; then
+			fail "$p present at $STAGE; S1/S2 expect PCM 2/3/4 absent"
+		else
+			skip "$p absent at $STAGE (S3)"
+		fi
+	done
+	for p in pcm2p pcm3c pcm4c pcm5c; do
 		if pcm_exists "$p"; then
 			fail "$p present at $STAGE; S1/S2 expect PCM 2/3/4 absent"
 		else
@@ -375,7 +464,102 @@ else
 		skip "PCM 5 absent (optional)"
 fi
 
+if [ "$STAGE" = S3 ] || [ "$STAGE" = S4 ]; then
+	skip "PCM 2/3 capture and PCM 4/5 playback runtime not exercised (hardware-dependent)"
+fi
+
 # --- amixer controls -----------------------------------------------------
+
+# Ordered Z/Zx/Z SE golden scontrols map (02c/02d), including the planned
+# Input Select. The 82-name list is split below so S4 can distinguish a
+# missing required control from the optional planned one.
+full_z_controls() {
+	cat <<'EOF'
+Optical Out Playback Switch
+Optical Out Mirror Switch
+Master Playback Volume
+Mic Gain Capture Volume
+Capture Volume
+Capture Switch
+Input Select
+Enable InFX Capture Switch
+Noise Reduction Capture Switch
+Noise Reduction Capture Volume
+Acoustic Echo Cancellation Capture Switch
+Mic Smart Volume Capture Switch
+Mic Smart Volume Capture Volume
+Voice Focus Capture Switch
+Voice Focus Capture Volume
+Voice Morphing Capture Switch
+Voice Morphing Preset Capture Enum
+Mic EQ Capture Switch
+Mic EQ Band 0 Capture Volume
+Mic EQ Band 1 Capture Volume
+Mic EQ Band 2 Capture Volume
+Mic EQ Band 3 Capture Volume
+Mic EQ Band 4 Capture Volume
+Mic EQ Band 5 Capture Volume
+Mic EQ Band 6 Capture Volume
+Mic EQ Band 7 Capture Volume
+FX Surround Switch
+FX Surround Volume
+FX Dialog Plus Switch
+FX Dialog Plus Volume
+FX Smart Volume Switch
+FX Smart Volume Volume
+FX Smart Volume Mode
+FX Crystalizer Switch
+FX Crystalizer Volume
+EQ Switch
+EQ Pre-gain Volume
+EQ 31Hz Volume
+EQ 62Hz Volume
+EQ 125Hz Volume
+EQ 250Hz Volume
+EQ 500Hz Volume
+EQ 1kHz Volume
+EQ 2kHz Volume
+EQ 4kHz Volume
+EQ 8kHz Volume
+EQ 16kHz Volume
+FX Bass Crossover (10 Hz)
+FX Bass Switch
+FX Bass Volume
+SBX Switch
+EQ Preset
+Speaker Config
+Scout Mode
+Output Select
+Mic Monitor Playback Switch
+Mic Monitor Playback Volume
+Speaker Level Front L Volume
+Speaker Level Front R Volume
+Speaker Level Center Volume
+Speaker Level Sub Volume
+Speaker Level Rear L Volume
+Speaker Level Rear R Volume
+Speaker Distance Front L
+Speaker Distance Front R
+Speaker Distance Center
+Speaker Distance Sub
+Speaker Distance Rear L
+Speaker Distance Rear R
+Bass Redirect Switch
+Bass Redirect Crossover
+Full-Range Front Speakers
+Full-Range Rear Speakers
+Bass Redirect Sub Boost Switch
+Speaker EQ Switch
+Speaker Polarity Invert Front L Switch
+Speaker Polarity Invert Front R Switch
+Speaker Polarity Invert Center Switch
+Speaker Polarity Invert Sub Switch
+Speaker Polarity Invert Rear L Switch
+Speaker Polarity Invert Rear R Switch
+Master Playback Switch
+EOF
+}
+FULL_Z_CONTROLS=$(full_z_controls)
 
 if ! SCONTROLS=$(amixer -c "$CARD" scontrols 2>/dev/null); then
 	fail "amixer cannot open card '$CARD'"
@@ -391,10 +575,11 @@ else
 	done
 
 	val=$(card_model_item "$CARD")
-	case "$val" in
-	*"Sound Blaster Z SE"*) pass "Card Model is Sound Blaster Z SE" ;;
-	*) fail "Card Model is '${val:-?}', expected Sound Blaster Z SE" ;;
-	esac
+	if [ "$val" = "$EXPECT_MODEL_STR" ]; then
+		pass "Card Model is $EXPECT_MODEL_STR"
+	else
+		fail "Card Model is '${val:-?}', expected ${EXPECT_MODEL_STR:-?}"
+	fi
 
 	# AE-only names (never on any Z card)
 	for c in \
@@ -409,16 +594,24 @@ else
 			fail "AE-only control exposed: $c"
 		fi
 	done
-	for c in "Head Unit "; do
+	if has_prefix "Head Unit "; then
+		fail "AE-only Head Unit control exposed"
+	fi
+	for c in "DBpro " "ZxR "; do
 		if has_prefix "$c"; then
-			fail "AE-only Head Unit control exposed"
+			fail "AE/ZxR control prefix exposed: $c"
 			break
 		fi
 	done
 
-	# ZxR-only names
+	# ZxR-only names (never on Z/Zx/Z SE)
 	for c in "Direct Output" "ACM 600 Ohm Gain" "Rear RCA In Mute Switch"; do
 		has_ctl "$c" && fail "ZxR-only control exposed: $c"
+	done
+
+	# AE/generic bit-depth controls are never part of the Z family map.
+	for c in "PCM Bit Depth" "Capture Bit Depth"; do
+		has_ctl "$c" && fail "AE/generic bit-depth control exposed: $c"
 	done
 
 	# Minimal S1/S2: no family extras.
@@ -441,16 +634,59 @@ else
 			*) fail "unexpected $STAGE control: $c" ;;
 			esac
 		done <<< "$CTL_NAMES"
-		for c in "PCM Bit Depth" "Capture Bit Depth"; do
-			has_ctl "$c" && fail "AE/generic bit-depth control exposed: $c"
-		done
-	else
+	elif [ "$STAGE" = S3 ]; then
+		# S3 adds the main-codec optical path, so both optical mixer
+		# controls are required. Mic/FX controls are still C7/later work.
 		for c in "Optical Out Playback Switch" "Optical Out Mirror Switch"; do
-			has_ctl "$c" || skip "optional optical control absent: $c"
+			has_ctl "$c" && pass "control: $c" || fail "missing control: $c"
 		done
-		for c in "FX " "Enable InFX" "Speaker Level" "Speaker Distance"; do
-			has_prefix "$c" && skip "full FX/speaker control present (later stage): $c"
-		done
+		if has_ctl "Headphone Jack"; then
+			if [ "$MODEL" = ZX ]; then
+				skip "optional Zx Headphone Jack present"
+			else
+				fail "Zx-only control exposed on $MODEL: Headphone Jack"
+			fi
+		fi
+	else
+		# S4: the complete Z/Zx/Z SE control surface. Input Select is
+		# planned but not implemented in this tree, so it is optional.
+		if has_ctl "Input Select"; then
+			pass "S4: optional Input Select present"
+		else
+			skip "S4: optional Input Select absent (planned)"
+		fi
+		total=0
+		present=0
+		missing=0
+		while IFS= read -r c; do
+			[ -n "$c" ] || continue
+			[ "$c" = "Input Select" ] && continue
+			total=$((total + 1))
+			if has_ctl "$c"; then
+				present=$((present + 1))
+			else
+				fail "S4 missing full-surface control: $c"
+				missing=$((missing + 1))
+			fi
+		done <<< "$FULL_Z_CONTROLS"
+		if [ "$missing" -eq 0 ]; then
+			pass "S4 full Z-family surface: $present/$total required controls present"
+		fi
+		if has_ctl "Headphone Jack"; then
+			if [ "$MODEL" = ZX ]; then
+				skip "optional Zx Headphone Jack present"
+			else
+				fail "Zx-only control exposed on $MODEL: Headphone Jack"
+			fi
+		fi
+		while IFS= read -r c; do
+			case "$c" in
+			''|"Card Model"|"Input Select"|"Headphone Jack") continue ;;
+			esac
+			if ! printf '%s\n' "$FULL_Z_CONTROLS" | grep -Fqx -- "$c"; then
+				fail "unexpected S4 control: $c"
+			fi
+		done <<< "$CTL_NAMES"
 	fi
 fi
 

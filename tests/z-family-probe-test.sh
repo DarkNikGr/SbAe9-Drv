@@ -9,9 +9,13 @@
 # temporary tree. Z_PROBE_ROOT points the checker at a fake /proc + /sys;
 # amixer, dmesg and lsmod are small stubs earlier on PATH.
 #
-# It exercises the exact S1 contract from docs/dev/reverse/04l-s1-pcm0p.md:
+# It exercises the exact S1 contract from docs/dev/reverse/04l-s1-pcm0p.md
+# and the S2/S3/S4 extensions from docs/dev/reverse/05ad-s2-s4-probe.md:
 #   - pcm0p required, pcm0c forbidden (at every stage);
-#   - PCM 1/6 absent, PCM 2/3/4 absent/SKIP at S1/S2 and required at S3;
+#   - PCM 1/6 absent, PCM 2/3/4 absent/SKIP at S1/S2 and required at S3/S4;
+#   - S2 reload/suspend evidence and bit-4 retention;
+#   - S3 PCM 2p/4p/5p and PCM 2c/3c direction rules plus optical controls;
+#   - S4 full 81-control Z3 surface and ZxR/AE rejection;
 #   - z_probe_ready bit 4 (4 and 12 pass, 0/1/8 fail);
 #   - all eight dmesg lines and the no-WARN/BUG rule;
 #   - the exact Master + Card Model control whitelist and forbidden names.
@@ -24,6 +28,7 @@ export LC_ALL
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROBE=$HERE/z-family-probe.sh
+GOLDEN=$HERE/../docs/dev/reverse/02d-z-controls-golden.md
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/z-family-probe-test.XXXXXX") || exit 1
 R=$TMP/root
 BIN=$TMP/bin
@@ -188,10 +193,52 @@ EOF
 	RUN_MODEL=
 }
 
+# S3/S4 additions. The fake Z3 profile is playback-only on PCM 0, capture
+# on PCM 2/3 and playback on PCM 4; PCM 5 stays optional.
+add_s3_pcms() {
+	: > "$R/proc/asound/SE/pcm2c"
+	: > "$R/proc/asound/SE/pcm3c"
+	: > "$R/proc/asound/SE/pcm4p"
+}
+
+add_opticals() {
+	printf "Simple mixer control 'Optical Out Playback Switch',0\n" >> "$F/scontrols"
+	printf "Simple mixer control 'Optical Out Mirror Switch',0\n" >> "$F/scontrols"
+}
+
+add_s2_evidence() {
+	printf '[    1.000001] Z SE: first-probe card registered (no debugfs yet)\n' \
+		>> "$F/dmesg"
+	printf '[    1.100001] PM: suspend entry (deep)\n' >> "$F/dmesg"
+	printf '[    1.200001] PM: suspend exit\n' >> "$F/dmesg"
+}
+
+golden_controls() {
+	awk '/^<!-- BEGIN GOLDEN Z3 -->/{f=1;next}
+	     /^<!-- END GOLDEN Z3 -->/{f=0}
+	     f' "$GOLDEN" |
+		sed -n '/^```text$/,/^```$/p' | sed '1d;$d' | cut -d'|' -f1
+}
+
+write_full_scontrols() {
+	golden_controls | grep -vxF 'Input Select' |
+	while IFS= read -r c; do
+		printf "Simple mixer control '%s',0\n" "$c"
+	done > "$F/scontrols"
+}
+
+add_input_select() {
+	printf "Simple mixer control 'Input Select',0\n" >> "$F/scontrols"
+}
+
 make_stubs
 
 if [ ! -r "$PROBE" ]; then
 	echo "FAIL: missing probe: $PROBE" >&2
+	exit 1
+fi
+if [ ! -r "$GOLDEN" ]; then
+	echo "FAIL: missing golden control document: $GOLDEN" >&2
 	exit 1
 fi
 
@@ -224,6 +271,12 @@ expect_has "[PASS] control: Master Playback Switch" "Master Playback Switch is r
 expect_has "[PASS] Card Model is Sound Blaster Z SE" "Card Model is the exact value"
 
 make_fixture
+RUN_STAGE=
+run_probe 0 "no explicit stage defaults to S1"
+expect_has "  stage: S1" "default stage is S1"
+expect_has "[PASS] PCM 0 capture (pcm0c) absent" "default S1 keeps pcm0c forbidden"
+
+make_fixture
 printf '12\n' > "$R/sys/module/snd_hda_codec_creative/parameters/z_probe_ready"
 run_probe 0 "z_probe_ready=12 (ZxR bit also set) passes"
 expect_has "[PASS] z_probe_ready has the Z SE bit 4 (value 12)" "value 12 still has bit 4"
@@ -231,6 +284,41 @@ expect_has "[PASS] z_probe_ready has the Z SE bit 4 (value 12)" "value 12 still 
 make_fixture
 RUN_STAGE=S2
 run_probe 0 "S2 uses the same playback-only map"
+expect_has "[SKIP] S2: no module reload observed (1 probe registration); run the S2 reload loop" \
+	"S2 without reload evidence skips the reload proof"
+expect_has "[SKIP] S2: no suspend/resume evidence (VM/remote or suspend not run)" \
+	"S2 without PM evidence skips the suspend proof"
+expect_has "[PASS] S2: z_probe_ready still has bit 4 (value 4)" \
+	"S2 keeps the bit-4 check"
+
+make_fixture
+RUN_STAGE=S2
+add_s2_evidence
+run_probe 0 "S2 with reload/suspend evidence passes"
+expect_has "[PASS] S2: module reload observed (2 probe registrations)" \
+	"S2 detects one module reload"
+expect_has "[PASS] S2: suspend/resume observed" "S2 detects suspend/resume"
+expect_has "RESULT: PASS" "S2 evidence result is PASS"
+
+make_fixture
+RUN_STAGE=S2
+printf "Simple mixer control 'Output Select',0\n" >> "$F/scontrols"
+run_probe 1 "S2 rejects a new control"
+expect_has "[FAIL] control beyond minimal S2: Output Select" \
+	"S2 has no new controls"
+
+make_fixture
+RUN_STAGE=S2
+: > "$R/proc/asound/SE/pcm2c"
+run_probe 1 "S2 rejects a new PCM device"
+expect_has "[FAIL] pcm2c present at S2" "S2 keeps PCM 2/3/4 absent"
+
+make_fixture
+RUN_STAGE=S2
+printf '0\n' > "$R/sys/module/snd_hda_codec_creative/parameters/z_probe_ready"
+run_probe 1 "S2 fails when bit 4 is cleared"
+expect_has "[FAIL] z_probe_ready value 0 lacks the Z SE bit 4" \
+	"S2 requires bit 4 to stay set"
 
 make_fixture
 printf "Simple mixer control 'Card Model',0\n" >> "$F/scontrols"
@@ -300,23 +388,175 @@ run_probe 1 "PCM 2 present at S1 fails"
 expect_has "[FAIL] pcm2c present at S1" "PCM 2 must be absent at S1"
 
 make_fixture
-: > "$R/proc/asound/SE/pcm2c"
-: > "$R/proc/asound/SE/pcm3c"
-: > "$R/proc/asound/SE/pcm4p"
+add_s3_pcms
+add_opticals
 RUN_STAGE=S3
-run_probe 0 "S3 accepts PCM 2/3/4"
+run_probe 0 "S3 accepts PCM 2/3/4 and optical controls"
 expect_has "[PASS] PCM 2 (What U Hear) registered" "S3 PCM 2 is required"
 expect_has "[PASS] PCM 3 (optical in) registered" "S3 PCM 3 is required"
 expect_has "[PASS] PCM 4 (optical out) registered" "S3 PCM 4 is required"
+expect_has "[PASS] control: Optical Out Playback Switch" "S3 requires the optical playback control"
+expect_has "[PASS] control: Optical Out Mirror Switch" "S3 requires the optical mirror control"
+expect_has "[SKIP] PCM 5 passthrough absent (optional)" "S3 PCM 5 is optional"
+expect_has "[SKIP] PCM 2/3 capture and PCM 4/5 playback runtime not exercised (hardware-dependent)" \
+	"S3 marks runtime audio as a hardware SKIP"
 
 make_fixture
-: > "$R/proc/asound/SE/pcm2c"
-: > "$R/proc/asound/SE/pcm3c"
-: > "$R/proc/asound/SE/pcm4p"
+add_s3_pcms
+add_opticals
+: > "$R/proc/asound/SE/pcm2p"
+RUN_STAGE=S3
+run_probe 0 "S3 accepts a profile-allowed PCM 2 playback endpoint"
+expect_has "[PASS] PCM 2 playback present (profile-allowed)" \
+	"PCM 2 playback is accepted when the profile exposes it"
+
+make_fixture
+add_s3_pcms
+add_opticals
+: > "$R/proc/asound/SE/pcm5p"
+RUN_STAGE=S3
+run_probe 0 "S3 accepts optional PCM 5 passthrough"
+expect_has "[SKIP] PCM 5 passthrough present (optional)" "PCM 5 presence is optional"
+
+make_fixture
+add_s3_pcms
+add_opticals
 : > "$R/proc/asound/SE/pcm0c"
 RUN_STAGE=S3
 run_probe 1 "S3 still forbids pcm0c"
 expect_has "[FAIL] PCM 0 capture (pcm0c) present" "pcm0c is forbidden at S3 too"
+
+make_fixture
+add_opticals
+RUN_STAGE=S3
+run_probe 1 "S3 fails when PCM 2 capture is missing"
+expect_has "[FAIL] PCM 2 (What U Hear) missing" "S3 requires PCM 2 capture"
+
+make_fixture
+: > "$R/proc/asound/SE/pcm2c"
+add_opticals
+RUN_STAGE=S3
+run_probe 1 "S3 fails when PCM 3 capture is missing"
+expect_has "[FAIL] PCM 3 (optical in) missing" "S3 requires PCM 3 capture"
+
+make_fixture
+: > "$R/proc/asound/SE/pcm2c"
+: > "$R/proc/asound/SE/pcm3c"
+add_opticals
+RUN_STAGE=S3
+run_probe 1 "S3 fails when PCM 4 playback is missing"
+expect_has "[FAIL] PCM 4 (optical out) missing" "S3 requires PCM 4 playback"
+
+make_fixture
+add_s3_pcms
+add_opticals
+: > "$R/proc/asound/SE/pcm4c"
+RUN_STAGE=S3
+run_probe 1 "S3 rejects an opposite-direction PCM"
+expect_has "[FAIL] pcm4c present but the Z3 profile maps that PCM in the other direction" \
+	"PCM 4 is playback-only in the Z3 profile"
+
+make_fixture
+add_s3_pcms
+RUN_STAGE=S3
+run_probe 1 "S3 fails when an optical control is missing"
+expect_has "[FAIL] missing control: Optical Out Playback Switch" \
+	"S3 requires the optical controls"
+
+make_fixture
+add_s3_pcms
+add_opticals
+printf "Simple mixer control 'Direct Output',0\n" >> "$F/scontrols"
+RUN_STAGE=S3
+run_probe 1 "S3 rejects a ZxR-only control"
+expect_has "[FAIL] ZxR-only control exposed: Direct Output" "ZxR-only names are rejected at S3"
+
+# --- S4: full Z-family surface -------------------------------------------
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+RUN_STAGE=S4
+run_probe 0 "S4 accepts the full Z-family surface"
+expect_has "[PASS] S4 full Z-family surface: 81/81 required controls present" \
+	"S4 requires all 81 non-optional golden controls"
+expect_has "[SKIP] S4: optional Input Select absent (planned)" \
+	"Input Select is optional at S4"
+expect_has "[PASS] PCM 2 (What U Hear) registered" "S4 keeps the S3 PCM map"
+expect_has "[PASS] control: Master Playback Volume" "S4 keeps Master Playback Volume"
+expect_has "[PASS] Card Model is Sound Blaster Z SE" "S4 keeps the Card Model check"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+add_input_select
+RUN_STAGE=S4
+run_probe 0 "S4 accepts an implemented Input Select"
+expect_has "[PASS] S4: optional Input Select present" "Input Select is accepted when present"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+grep -vxF "Simple mixer control 'FX Surround Switch',0" "$F/scontrols" \
+	> "$F/scontrols.new"
+mv "$F/scontrols.new" "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 fails when a full-surface control is missing"
+expect_has "[FAIL] S4 missing full-surface control: FX Surround Switch" \
+	"a missing full-surface control is a FAIL"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+printf "Simple mixer control 'Direct Output',0\n" >> "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 rejects a ZxR-only control"
+expect_has "[FAIL] ZxR-only control exposed: Direct Output" \
+	"ZxR-only controls are forbidden on a Z SE"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+printf "Simple mixer control 'ACM 600 Ohm Gain',0\n" >> "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 rejects the ZxR ACM gain control"
+expect_has "[FAIL] ZxR-only control exposed: ACM 600 Ohm Gain" \
+	"ACM 600 Ohm Gain is ZxR-only"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+printf "Simple mixer control 'Headphone Jack',0\n" >> "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 rejects the Zx-only Headphone Jack on Z SE"
+expect_has "[FAIL] Zx-only control exposed on ZSE: Headphone Jack" \
+	"Headphone Jack is Zx-only, not Z/Z SE"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+printf "Simple mixer control 'Mystery Control',0\n" >> "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 rejects an unknown extra control"
+expect_has "[FAIL] unexpected S4 control: Mystery Control" \
+	"S4 allows only the golden surface"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+printf "Simple mixer control 'Head Unit Output',0\n" >> "$F/scontrols"
+RUN_STAGE=S4
+run_probe 1 "S4 rejects an AE-only control"
+expect_has "[FAIL] AE-only control exposed: Head Unit Output" \
+	"AE-only controls stay forbidden at S4"
+
+make_fixture
+add_s3_pcms
+write_full_scontrols
+rm -f "$R/proc/asound/SE/pcm2c"
+RUN_STAGE=S4
+run_probe 1 "S4 fails when PCM 2 capture is missing"
+expect_has "[FAIL] PCM 2 (What U Hear) missing" "S4 keeps the S3 PCM requirement"
 
 # --- FAIL: z_probe_ready bit 4 and opt-in state ---------------------------
 

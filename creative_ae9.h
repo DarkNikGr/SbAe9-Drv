@@ -702,6 +702,13 @@ struct creative_chip {
 	 * applied/valid pair above only says what the relay was last told. */
 	bool			zxr_hp_load_requested; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
+	/* Read-only, debounced ACM headphone-jack presence (pin sense 0xf09),
+	 * exposed as "Headphone Jack" and debugfs "jack". This never changes
+	 * routing: Windows does not auto-mute speakers unless the control
+	 * panel enables its opt-in HeadphoneMuteSpeaker policy. */
+	bool			zxr_jack_present; /* under zxr_mutex */
+	bool			zxr_jack_valid; /* under zxr_mutex */
+	unsigned long		zxr_jack_sampled; /* jiffies, under zxr_mutex */
 	u8			zxr_capture_volume[2];
 	u8			zxr_mic_boost;
 	bool			zxr_capture_enabled;

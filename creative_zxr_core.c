@@ -1088,13 +1088,17 @@ retry:
 	renegotiate = previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
 		      runtime->state != SNDRV_PCM_STATE_OPEN &&
 		      runtime->rate > 96000;
-	if (renegotiate)
+	if (renegotiate) {
+		/* The app may try to recover the stopped stream; refuse its
+		 * 192 kHz re-prepare once so it closes/reopens at 96 kHz. */
+		chip->zxr_reneg_runtime = runtime;
 		dev_info_ratelimited(chip->dev,
 				     "ZxR: leaving Direct with a %u Hz stream on PCM %u; stopping it for the %s, reopen at 96 kHz\n",
 				     runtime->rate,
 				     chip->playback_substream->pcm->device,
 				     output == ZXR_HEADPHONES ? "headphones" :
 				     output == ZXR_SPEAKERS ? "speakers" : "new output");
+	}
 	if (change_dac || !chip->zxr_output_valid) {
 		zxr_output_valid(chip, false);
 		err = creative_zxr_stop_playback(chip, change_dac);

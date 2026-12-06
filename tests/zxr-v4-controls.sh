@@ -113,7 +113,7 @@ restore_all() {
 trap restore_all EXIT
 
 set_int() { amixer -c "$CARD_ID" cset name="$1" "$2" >/dev/null 2>&1; }
-set_bool() { amixer -c "$CARD_ID" sset "$1" "$2" >/dev/null 2>&1; }
+set_bool() { amixer -c "$CARD_ID" cset name="$1" "$2" >/dev/null 2>&1; }
 
 check_range() {	# name min max
 	local name=$1 want_min=$2 want_max=$3

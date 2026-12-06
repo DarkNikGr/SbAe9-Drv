@@ -702,6 +702,9 @@ struct creative_chip {
 	 * applied/valid pair above only says what the relay was last told. */
 	bool			zxr_hp_load_requested; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
+	/* Runtime that was live in Direct when the output changed; its
+	 * >96 kHz re-prepare is refused once so the app reopens at 96 kHz. */
+	struct snd_pcm_runtime	*zxr_reneg_runtime; /* under zxr_mutex */
 	/* Read-only, debounced ACM headphone-jack presence (pin sense 0xf09),
 	 * exposed as "Headphone Jack" and debugfs "jack". This never changes
 	 * routing: Windows does not auto-mute speakers unless the control

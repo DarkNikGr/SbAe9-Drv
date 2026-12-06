@@ -241,7 +241,8 @@ static int z_switch_infx(struct creative_chip *chip, const s16 *next,
 	if (!z_infx_reroute(old, next))
 		return next[Z_INFX_MASTER] ? z_program_voice(chip, next, old) : 0;
 
-	err = z_write(chip, ZXR_ADC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	err = z_write(chip, z_pin_hw(chip, Z_SEQ_ADC),
+		       AC_VERB_SET_CHANNEL_STREAMID, 0);
 	err = err ?: z_program_voice(chip, off, NULL);
 	if (err)
 		return err;
@@ -252,8 +253,8 @@ static int z_switch_infx(struct creative_chip *chip, const s16 *next,
 	} else {
 		err = z_setup_mic(chip);
 	}
-	return err ?: z_write(chip, ZXR_ADC, AC_VERB_SET_CHANNEL_STREAMID,
-				binding);
+	return err ?: z_write(chip, z_pin_hw(chip, Z_SEQ_ADC),
+				AC_VERB_SET_CHANNEL_STREAMID, binding);
 }
 
 static int z_apply_infx(struct creative_chip *chip,
@@ -415,7 +416,8 @@ static int z_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	/* With no prepared PCM, keep the request for the next prepare. */
 	if (READ_ONCE(chip->cap_format) && (changed || !chip->z.infx_valid)) {
 		err = z_log_codec_power(chip, "infx-control", true);
-		err = err ?: z_read(chip, Z_MAIN_CAD, ZXR_ADC,
+		err = err ?: z_read(chip, Z_MAIN_CAD,
+				       z_pin_hw(chip, Z_SEQ_ADC),
 				       AC_VERB_GET_CONV, 0, &binding);
 		if (err)
 			goto out;
@@ -548,6 +550,7 @@ static const DECLARE_TLV_DB_SCALE(z_spk_tlv, Z_SPK_LVL_MIN * 100, 100, 0);
 static int z_outfx_init(struct creative_chip *chip)
 {
 	const struct z_fx_profile *p = z_fx_profile(chip);
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	struct z_outfx *fx;
 	unsigned int i;
 
@@ -560,7 +563,7 @@ static int z_outfx_init(struct creative_chip *chip)
 	if (!fx)
 		return -ENOMEM;
 	for (i = 0; i < ARRAY_SIZE(fx->settings.value); i++) {
-		s16 initial = zxr_outfx_params[i].initial;
+		s16 initial = t->params[i].initial;
 
 		if (p->outfx_defaults && i < p->outfx_default_count)
 			initial = p->outfx_defaults[i];
@@ -586,13 +589,14 @@ static int z_outfx_init(struct creative_chip *chip)
 	return 0;
 }
 
-static unsigned int z_eq_preset(const struct z_outfx_state *fx)
+static unsigned int z_eq_preset(const struct z_outfx_tables *t,
+				const struct z_outfx_state *fx)
 {
 	unsigned int i;
 
-	for (i = 0; i < ARRAY_SIZE(zxr_eq_curves); i++)
-		if (!memcmp(&fx->value[Z_EQ_FIRST], zxr_eq_curves[i],
-			    sizeof(zxr_eq_curves[i])))
+	for (i = 0; i < t->eq_curve_count; i++)
+		if (!memcmp(&fx->value[Z_EQ_FIRST], t->eq_curves[i],
+			    sizeof(t->eq_curves[0])))
 			break;
 	return i;	/* Custom when none match. */
 }
@@ -650,13 +654,14 @@ static int z_outfx_send_xbass(struct creative_chip *chip)
  */
 static int z_speaker_config(struct creative_chip *chip, bool sbx)
 {
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	u8 cfg = chip->z.speaker_cfg;
 
 	if (cfg >= Z_SPK_COUNT)
 		cfg = Z_SPK_2_0;
 	if (cfg == Z_SPK_2_0 && !sbx)
 		return z_scp(chip, 0x80, 0x04, z_fx_f32(8, 1));
-	return z_scp(chip, 0x80, 0x04, z_fx_f32(zxr_spk_cfgs[cfg], 1));
+	return z_scp(chip, 0x80, 0x04, z_fx_f32(t->spk_cfgs[cfg], 1));
 }
 
 /*
@@ -685,22 +690,6 @@ static bool z_spk_has_lfe(unsigned int cfg)
  * 220 us on center/LFE and rear (zxr_default_delay_values), so the front
  * pair is sent as is and the other four add that base.
  */
-static u32 zxr_spk_delay_val(struct creative_chip *chip,
-			     const struct z_speaker_state *spk, unsigned int i)
-{
-	const struct z_card_desc *d = z_card(chip);
-	u32 base_us = 0;
-
-	if (d && i < ARRAY_SIZE(d->calib_delay_us))
-		base_us = d->calib_delay_us[i];
-	else if (i >= 2)
-		base_us = Z_SPK_DELAY_US;
-
-	return z_fx_f32(spk->distance[i] * 10000 +
-			Z_SOUND_CM_S * base_us / 100,
-			Z_SOUND_CM_S * 10000U);
-}
-
 /*
  * Speaker tuning block, module 0x96. Must run with the DSP output muted
  * (0x96/0x3a = 1.0), as Windows and upstream do. Only the speakers output
@@ -755,7 +744,7 @@ static int z_speaker_tuning(struct creative_chip *chip,
 	}
 	for (i = 0; i < Z_SPK_CHANNELS; i++) {
 		err = z_effect_scp(chip, 0x96, 0x31 + i,
-				     zxr_spk_delay_val(chip, spk, i));
+				     z_spk_delay_val(chip, spk, i));
 		if (err)
 			return err;
 	}
@@ -841,8 +830,10 @@ static int z_speaker_ctl_apply(struct creative_chip *chip)
  * previous Smart Volume and EQ state is kept for the off transition;
  * nothing reaches the DSP while disabled.
  */
-static void z_outfx_scout_set(struct z_outfx *out, bool on)
+static void z_outfx_scout_set(struct creative_chip *chip,
+			      struct z_outfx *out, bool on)
 {
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	struct z_outfx_state *fx = &out->settings;
 
 	if (on) {
@@ -855,8 +846,8 @@ static void z_outfx_scout_set(struct z_outfx *out, bool on)
 		fx->value[0x04] = 1;
 		fx->value[0x06] = 0;
 		fx->value[Z_EQ_SWITCH] = 1;
-		memcpy(&fx->value[Z_EQ_FIRST], zxr_eq_scout,
-		       sizeof(zxr_eq_scout));
+		memcpy(&fx->value[Z_EQ_FIRST], t->eq_scout,
+		       Z_EQ_VALUES * sizeof(*t->eq_scout));
 	} else {
 		fx->value[0x04] = out->saved_sv_on;
 		fx->value[0x05] = out->saved_sv_level;
@@ -886,13 +877,14 @@ static int z_outfx_switches(struct creative_chip *chip,
 			      const struct z_outfx_state *next,
 			      const struct z_outfx_state *old)
 {
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	unsigned int i;
 	int err, first = 0;
 
 	for (i = 0; i < Z_SBX_MASTER; i++) {
 		bool on;
 
-		if (!zxr_outfx_params[i].name || zxr_outfx_params[i].type != Z_FX_SWITCH)
+		if (!t->params[i].name || t->params[i].type != Z_FX_SWITCH)
 			continue;
 		on = z_outfx_on(next, i);
 		if (old && on == z_outfx_on(old, i))
@@ -918,6 +910,7 @@ static int z_outfx_apply(struct creative_chip *chip,
 			   const struct z_outfx_state *next,
 			   const struct z_outfx_state *old, bool speakers)
 {
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	unsigned int i;
 	int err;
 
@@ -956,7 +949,7 @@ static int z_outfx_apply(struct creative_chip *chip,
 	}
 
 	for (i = 0; i < Z_SBX_MASTER; i++) {
-		const struct z_outfx_param *p = &zxr_outfx_params[i];
+		const struct z_outfx_param *p = &t->params[i];
 		s32 value = next->value[i];
 		u32 scale = 1;
 
@@ -1028,6 +1021,7 @@ static int z_spk_cfg_apply(struct creative_chip *chip)
  */
 void z_spk_follow(struct creative_chip *chip, unsigned int channels)
 {
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	struct z_outfx *out;
 	struct snd_kcontrol *kc;
 	unsigned int want;
@@ -1061,7 +1055,7 @@ void z_spk_follow(struct creative_chip *chip, unsigned int channels)
 		}
 	}
 	dev_info(chip->dev, "%s: Speaker Config %s (follows the %u-channel stream)\n",
-		 z_fx_tag(chip), zxr_spk_names[want], channels);
+		 z_fx_tag(chip), t->spk_names[want], channels);
 	kc = out->controls[Z_SPEAKER_CFG];
 	if (kc)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
@@ -1071,34 +1065,37 @@ out:
 
 static int z_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
-	enum z_outfx_type type = zxr_outfx_params[kc->private_value].type;
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
+	enum z_outfx_type type = t->params[kc->private_value].type;
 
 	if (type == Z_FX_MODE)
-		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_sv_modes), zxr_sv_modes);
+		return snd_ctl_enum_info(ui, 1, t->sv_mode_count, t->sv_modes);
 	if (type == Z_FX_PRESET)
-		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_eq_names), zxr_eq_names);
+		return snd_ctl_enum_info(ui, 1, t->eq_name_count, t->eq_names);
 	if (type == Z_FX_SPKCFG)
-		return snd_ctl_enum_info(ui, 1, Z_SPK_COUNT, zxr_spk_names);
+		return snd_ctl_enum_info(ui, 1, Z_SPK_COUNT, t->spk_names);
 	if (type == Z_FX_SWITCH)
 		return snd_ctl_boolean_mono_info(kc, ui);
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	ui->count = 1;
-	ui->value.integer.min = zxr_outfx_ranges[type].min;
-	ui->value.integer.max = zxr_outfx_ranges[type].max;
-	ui->value.integer.step = zxr_outfx_ranges[type].step ?
-				 zxr_outfx_ranges[type].step : 1;
+	ui->value.integer.min = t->ranges[type].min;
+	ui->value.integer.max = t->ranges[type].max;
+	ui->value.integer.step = t->ranges[type].step ?
+				 t->ranges[type].step : 1;
 	return 0;
 }
 
 static int z_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	struct z_outfx_state *fx = &chip->z.outfx->settings;
 	unsigned int id = kc->private_value;
 
 	mutex_lock(&chip->z.mutex);
 	if (id == Z_EQ_PRESET)
-		val->value.enumerated.item[0] = z_eq_preset(fx);
+		val->value.enumerated.item[0] = z_eq_preset(t, fx);
 	else if (id == Z_SPEAKER_CFG)
 		val->value.enumerated.item[0] = chip->z.speaker_cfg;
 	else if (id == Z_SCOUT)
@@ -1127,7 +1124,7 @@ static int z_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 			fx->spk.polarity[id - Z_SPK_POLARITY_FIRST];
 	else if (id == Z_SPK_EQ)
 		val->value.integer.value[0] = fx->speaker_eq;
-	else if (zxr_outfx_params[id].type == Z_FX_MODE)
+	else if (t->params[id].type == Z_FX_MODE)
 		val->value.enumerated.item[0] = fx->value[id];
 	else
 		val->value.integer.value[0] = fx->value[id];
@@ -1193,7 +1190,7 @@ static int z_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 		fx->dirty = true;
 		z_output_valid(chip, false);
 		stop_err = z_stop_playback(chip, false);
-		pin_err = z_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+		pin_err = z_set_output_pin(chip, z_pin_hw(chip, Z_SEQ_FRONT_PIN), 0);
 		dev_warn_ratelimited(chip->dev,
 				     "%s: speaker tuning recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
 				     z_fx_tag(chip), recovery, stop_err, pin_err);
@@ -1204,10 +1201,11 @@ static int z_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
 	struct z_outfx *out = chip->z.outfx;
 	struct z_outfx_state *fx = &out->settings, old;
 	unsigned int i, id = kc->private_value;
-	enum z_outfx_type type = zxr_outfx_params[id].type;
+	enum z_outfx_type type = t->params[id].type;
 	long value = type == Z_FX_MODE || type == Z_FX_PRESET ||
 		     type == Z_FX_SPKCFG ?
 		     (long)val->value.enumerated.item[0] : val->value.integer.value[0];
@@ -1217,7 +1215,7 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 
 	if (!chip->z.outfx)
 		return -ENODEV;
-	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
+	if (value < t->ranges[type].min || value > t->ranges[type].max)
 		return -EINVAL;
 
 	mutex_lock(&chip->z.mutex);
@@ -1265,7 +1263,8 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 				fx->dirty = true;
 				z_output_valid(chip, false);
 				stop_err = z_stop_playback(chip, false);
-				pin_err = z_set_output_pin(chip, ZXR_FRONT_PIN, 0);
+				pin_err = z_set_output_pin(chip,
+					z_pin_hw(chip, Z_SEQ_FRONT_PIN), 0);
 				dev_warn_ratelimited(chip->dev,
 						     "%s: speaker config recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
 						     z_fx_tag(chip), recovery, stop_err, pin_err);
@@ -1276,12 +1275,12 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	if (id == Z_SCOUT) {
 		if (!!value == out->scout)
 			goto out;
-		z_outfx_scout_set(out, !!value);
+		z_outfx_scout_set(chip, out, !!value);
 	} else if (id == Z_EQ_PRESET) {
 		/* Restoring "Custom" must leave the saved band values intact. */
-		if (value < ARRAY_SIZE(zxr_eq_curves))
-			memcpy(&fx->value[Z_EQ_FIRST], zxr_eq_curves[value],
-			       sizeof(zxr_eq_curves[value]));
+		if (value < t->eq_curve_count)
+			memcpy(&fx->value[Z_EQ_FIRST], t->eq_curves[value],
+			       sizeof(t->eq_curves[0]));
 	} else if (id == Z_SPK_EQ) {
 		fx->speaker_eq = !!value;
 	} else {
@@ -1323,7 +1322,8 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		}
 		if (recovery) {
 			int stop_err, pin_err;
-			u8 pin = speakers ? ZXR_FRONT_PIN : ZXR_ACM_HP_PIN;
+			u8 pin = z_pin_hw(chip, speakers ? Z_SEQ_FRONT_PIN :
+						      Z_SEQ_ACM_HP_PIN);
 
 			fx->dirty = true;
 			z_output_valid(chip, false);
@@ -1344,7 +1344,8 @@ notify:
 			if (old.value[Z_EQ_FIRST + i] != fx->value[Z_EQ_FIRST + i])
 				snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
 					       &out->bands[i]->id);
-	} else if (type == Z_FX_DB && z_eq_preset(&old) != z_eq_preset(fx)) {
+	} else if (type == Z_FX_DB &&
+		   z_eq_preset(t, &old) != z_eq_preset(t, fx)) {
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &out->preset->id);
 	}
 	err = 1;
@@ -1355,7 +1356,8 @@ out:
 
 static int z_add_outfx_one(struct creative_chip *chip, unsigned int i)
 {
-	const struct z_outfx_param *p = &zxr_outfx_params[i];
+	const struct z_outfx_tables *t = z_outfx_tables(chip);
+	const struct z_outfx_param *p = &t->params[i];
 	struct snd_kcontrol *kc;
 	struct snd_kcontrol_new kn = {
 		.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = p->name,

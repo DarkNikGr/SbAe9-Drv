@@ -1,7 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // ZxR sequences adapted from Linux v7.3.3 sound/hda/codecs/ca0132.c.
 // Copyright (c) 2011 Creative Technology Ltd. (original CA0132 code)
-// Included by zxr_core.c for its CORB verb helpers.
+// Included by cards/z/z_family.c after z_seq.c; the family code reaches
+// these helpers through the generic wrappers declared in z.h.
+static int z_gpio_command(struct creative_chip *chip, u16 command);
+static int z_outfx_restore(struct creative_chip *chip, bool speakers);
+static int zxr_apply_headphone_load(struct creative_chip *chip);
+static void zxr_headphone_gain_notify(struct creative_chip *chip,
+				      bool was_valid, bool was_high);
+
+static void zxr_bar2_init(struct creative_chip *chip)
+{
+	static const struct { u16 offset; u32 value; } init[] = {
+		{ 0x400, 0 }, { 0x408, 0 }, { 0x40c, 0 },
+		{ 0x01c, 0x00880480 }, { 0xc0c, 0x80 },
+		{ 0xc00, 0x30 }, { 0xc04, 0 }, { 0xc0c, 0 },
+		{ 0xc0c, 3 }, { 0xc0c, 3 }, { 0xc0c, 3 },
+		{ 0xc08, 1 }, { 0xc08, 0xf1 }, { 0xc08, 1 },
+		{ 0xc08, 0xc7 }, { 0xc08, 0xc1 }, { 0xc04, 0x80 },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(init); i++)
+		creative_ext_writel(chip, init[i].offset, init[i].value);
+}
 
 static int z_mute_pins(struct creative_chip *chip)
 {
@@ -752,4 +774,10 @@ static int zxr_route_init(struct creative_chip *chip, int *clock_err)
 			z_log_mic_state(chip, "after-mic");
 	}
 	return err;
+}
+
+/* Family hook: pick the card's Direct output pin pair. */
+int z_select_direct_output(struct creative_chip *chip, bool hp)
+{
+	return hp ? zxr_select_acm_hp(chip) : zxr_select_rca(chip);
 }

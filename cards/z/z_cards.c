@@ -11,10 +11,6 @@
 /* Z/Zx/Z SE data (z_pincfg_zbase, z_pincfg_z27, z_gpio_z,
  * z_calib_delay_z, z_optical_z) lives in cards/z/z/z.c. */
 
-#define Z_ZXR_Z_CAPS	(Z_CORE_Z_CAPS | Z_CAP_DBPRO | Z_CAP_600OHM | \
-			 Z_CAP_I2S_DAC | Z_CAP_SURROUND_RELAY | \
-			 Z_CAP_FRONT_PANEL | Z_CAP_192KSR | Z_CAP_DIRECT)
-
 /* out_pins is the provisional in-tree table; pin 1 is 192KSR and must not
  * be driven from output switching until the 04c §7-5 capture lands. */
 #define Z_PROFILE_ROW(_id, _pci, _ssid, _name, _drv, _pincfg, _extra_caps) \
@@ -48,20 +44,8 @@ const struct z_card_desc z_cards[] = {
 		      "SB-Zx", z_pincfg_zbase, Z_CAP_FRONT_PANEL),
 	Z_PROFILE_ROW(Z_CARD_ZSE, 0x0028, 0x11020028, "Sound Blaster Z SE",
 		      "SB-ZSE", z_pincfg_zbase, 0),
-	{ .id = Z_CARD_ZXR, .pci_subsys = 0x0033, .codec_ssid = 0x11020033,
-	  .name = "Sound Blaster ZxR", .driver_id = "SB-ZxR",
-	  .z_caps = Z_ZXR_Z_CAPS,
-	  .fx = &zxr_fx_profile,
-	  .pcm = &zxr_pcm_profile, .seq_hw = &zxr_seq_hw,
-	  .pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),
-	  .gpio = NULL, .optical = &zxr_optical,
-	  .out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },
-	  .out_hp = { 0, 1, 1 }, .dac2port_spk = 0x24, .dac2port_hp = 0x21,
-	  .alt_dac_mapping = Z_ALT_DAC_MAPPING, .use_alt_dacmap = false,
-	  .calib_delay_us = { 0, 0, 220, 220, 220, 220 },
-	  .main_cad = 1, .dbpro_cad = 2, .dbpro_ssid = 0x1102003f,
-	  .firmware_name = "ctefx.bin", .dsp_ready_addr = 0x40004,
-	  .direct_capable = true, .pmr1_pdsns = 1, .line_out_clamp = false },
+	/* Card-owned row: data and pointer targets live in cards/z/zxr/. */
+	Z_CARD_ROW_ZXR,
 };
 const unsigned int z_card_count = ARRAY_SIZE(z_cards);
 

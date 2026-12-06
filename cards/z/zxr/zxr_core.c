@@ -10,61 +10,7 @@
 
 MODULE_INFO(zxr_revision, "22");
 
-#define ZXR_MAIN_CAD		Z_MAIN_CAD
-#define ZXR_CODEC_ID		Z_CODEC_ID
-#define ZXR_CODEC_SUBSYS	Z_CODEC_SUBSYS_ZXR
-#define ZXR_DBPRO_SUBSYS	0x1102003f
-#define ZXR_FRONT_PIN		0x0b
-#define ZXR_REAR_HP_PIN		0x0f
-#define ZXR_ACM_HP_PIN		0x10
-#define ZXR_CENTER_LFE_PIN	0x10	/* same widget as the ACM headphone pin */
-#define ZXR_REAR_SURR_PIN	0x11
-#define ZXR_MIC_PIN		0x12
-#define ZXR_DAC			0x02
-#define ZXR_ACM_PIN_DAC		0x03	/* ZxR center/LFE DAC */
-#define ZXR_REAR_DAC		0x04	/* ZxR rear surround DAC */
-#define ZXR_DIRECT_DAC		0x06
-#define ZXR_DECODE_LOOP		0x0c
-#define ZXR_ADC			0x07
-#define ZXR_WUH_PIN		0x13
-#define ZXR_WUH_CONN		0x0a
-#define ZXR_SR_16		0x04
-#define ZXR_SR_44_1		0x08
-#define ZXR_SR_48		0x09
-#define ZXR_SR_88_2		0x0a
-#define ZXR_SR_96		0x0b
-#define ZXR_SR_192		0x0e
-#define ZXR_ROUTE_WORDS		256
-#define ZXR_VOLUME_MAX		0x5a /* 0 dB, 1 dB per step */
-#define ZXR_VOLUME_DEFAULT	(ZXR_VOLUME_MAX - 36)
-#define ZXR_GPIO_CTL		0x320
-#define ZXR_HP_GAIN_PIN		1
-#define ZXR_GPIO_CMD_MASK	(GENMASK(3, 0) | BIT(8))
-/*
- * Pin-sense bit 31 is the HDA presence-detect bit. The ACM jack is sampled
- * three times 10 ms apart and the majority is reported, so a single noisy
- * read cannot flip the read-only "Headphone Jack" control. Results are
- * cached for 250 ms because a control getter must not sleep on every poll.
- */
-#define ZXR_PIN_SENSE_PRESENT	BIT(31)
-#define ZXR_JACK_PIN		ZXR_ACM_HP_PIN
-#define ZXR_JACK_SAMPLES	3
-#define ZXR_JACK_SAMPLE_US	10000
-#define ZXR_JACK_SAMPLE_US_MAX	12000
-#define ZXR_JACK_CACHE_MS	250
-#define ZXR_HEADPHONE_PIN_ON	(AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)
-#define ZXR_CAPTURE_ZERO_DB	0x5a
-#define ZXR_CAPTURE_MAX		0x63 /* +9 dB */
-#define ZXR_LINE_IN_ADC		0x08 /* DBpro RCA line-in converter */
-#define ZXR_LINE_IN_PIN		0x11 /* DBpro RCA line-in pin (codec 2) */
-/*
- * ADC 0x08's input-amp register (caps 0x00031700: offset 0, 23 steps of
- * 0.75 dB) reads back exactly what is written but is not in the RCA audio
- * path: the captured level is identical at every step. Pin 0x11 has no
- * amp, so only its input enable is a real control (the mute switch).
- */
-#define ZXR_LINE_IN_PIN_ON	(AC_PINCTL_IN_EN | AC_PINCTL_VREF_80)
-#define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
+static const struct snd_kcontrol_new zxr_headphone_jack;
 
 /*
  * Direct Stereo follows the output that was selected before it: Headphones
@@ -279,9 +225,6 @@ static int z_apply_infx(struct creative_chip *chip,
 static int z_outfx_restore(struct creative_chip *chip, bool speakers);
 static int z_headphone_config(struct creative_chip *chip);
 
-#include "../z_seq.c"
-#include "../z_fx.c"
-
 /* Direct Stereo's own output, independent of the Output Select value. */
 static const char * const zxr_direct_output_names[] = { "Headphones", "Speakers" };
 
@@ -373,7 +316,7 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	int err = z_add_outfx_controls(chip);
 
 	err = err ?: snd_ctl_add(chip->card, snd_ctl_new1(&z_output, chip));
-	if (!err && zxr_direct_available(chip))
+	if (!err && z_direct_available(chip))
 		err = snd_ctl_add(chip->card,
 				  snd_ctl_new1(&zxr_direct_output, chip));
 	if (err)
@@ -897,3 +840,451 @@ const struct creative_board creative_board_zxr = {
 	.z = &z_cards[5],	/* the ZxR descriptor */
 	.ops = &zxr_ops,
 };
+
+/* Family volume hook: the ZxR's three output DACs. */
+static int z_set_dac_volume(struct creative_chip *chip, u8 nid,
+			    const u8 volume[2])
+{
+	u8 mute = chip->z.muted ? AC_AMP_MUTE : 0;
+	int err;
+
+	/*
+	 * Master Playback Switch is the DAC amp mute bit on the two channels,
+	 * not a DSP request: the gain word keeps the stored Master volume so
+	 * unmuting restores the same level without a volume round-trip.
+	 */
+	err = z_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
+			AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | mute | volume[0]);
+	return err ?: z_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
+				AC_AMP_SET_OUTPUT | AC_AMP_SET_RIGHT | mute |
+				volume[1]);
+}
+
+int z_set_volume(struct creative_chip *chip, const u8 volume[2])
+{
+	int err;
+
+	/* Front and Center/Sub were already programmed by the stereo path. */
+	err = z_set_dac_volume(chip, ZXR_DAC, volume);
+	err = err ?: z_set_dac_volume(chip, ZXR_ACM_PIN_DAC, volume);
+	if (err)
+		return err;
+	/* Rear is new with 5.1. A missing/ asleep converter must not break
+	 * the stereo and headphone paths that do not use it.
+	 */
+	err = z_set_dac_volume(chip, ZXR_REAR_DAC, volume);
+	if (err)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: rear DAC volume not applied (%d)\n", err);
+	return 0;
+}
+
+int z_unbind_playback(struct creative_chip *chip)
+{
+	int detach = 0, mute = 0, stop = 0;
+
+	lockdep_assert_held(&chip->z.mutex);
+	if (chip->zxr.direct_cleanup)
+		mute = z_set_output_pin(chip, zxr_direct_pin(chip), 0);
+	if (chip->z.playback_nid) {
+		detach = z_write(chip, chip->z.playback_nid,
+				   AC_VERB_SET_CHANNEL_STREAMID, 0);
+		if (!detach)
+			chip->z.playback_nid = 0;
+	}
+	if (chip->zxr.direct_cleanup) {
+		stop = z_stop_playback_route(chip);
+		chip->zxr.direct_cleanup = mute || stop;
+	}
+	if (mute || detach || stop)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: unbind failed mute %d detach %d stop %d\n",
+				     mute, detach, stop);
+	return mute ?: detach ?: stop;
+}
+
+int z_bind_playback(struct creative_chip *chip, u16 format,
+			       u8 tag, unsigned int rate)
+{
+	bool direct = chip->z.output == Z_OUTPUT_DIRECT;
+	u8 nid = direct ? ZXR_DIRECT_DAC : ZXR_DAC;
+	u32 binding;
+	int err;
+
+	lockdep_assert_held(&chip->z.mutex);
+	/* Keep RCA off until the Direct clock, tag and routes are ready. */
+	if (chip->z.playback_nid && chip->z.playback_nid != nid) {
+		err = z_unbind_playback(chip);
+		if (err)
+			return err;
+	}
+	if (direct)
+		chip->zxr.direct_cleanup = true;
+	err = direct ? z_set_output_pin(chip, zxr_direct_pin(chip), 0) : 0;
+	if (direct)
+		err = err ?: z_wake_node(chip, nid, NULL);
+	/* The converter's SDnFMT carries the host channel count. Leave DSP
+	 * stream 0x14 at two channels: on the ZxR it is the DAC0 front L/R
+	 * stream (upstream sbz_connect_streams() always programs 2). The
+	 * firmware feeds the host's 6 channels to the DSP through stream
+	 * 0x05, and the processed DSP output (stream 0x0c) is already six.
+	 */
+	err = err ?: z_write(chip, nid, AC_VERB_SET_STREAM_FORMAT, format);
+	if (direct) {
+		err = err ?: z_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_1, 0x15);
+		err = err ?: z_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_2, 0x12);
+		err = err ?: z_write(chip, nid, AC_VERB_SET_DIGI_CONVERT_3, 0x80);
+		/* Windows clears the CA0132 decode-loop flag for this PCM. */
+		err = err ?: z_chip_verb(chip, VENDOR_CHIPIO_FLAG_SET, ZXR_DECODE_LOOP);
+		err = err ?: z_stop_playback_route(chip);
+		err = err ?: zxr_direct_clock(chip, rate == 192000);
+	}
+	if (!err) {
+		/* A timeout can leave the tag programmed. Keep the NID for cleanup. */
+		chip->z.playback_nid = nid;
+		err = z_write(chip, nid, AC_VERB_SET_CHANNEL_STREAMID, tag << 4);
+	}
+	if (direct) {
+		err = err ?: z_read(chip, Z_MAIN_CAD, nid, AC_VERB_GET_CONV, 0, &binding);
+		if (!err && binding != (u32)tag << 4)
+			err = -EIO;
+		err = err ?: zxr_direct_route(chip, rate);
+		err = err ?: (chip->zxr.direct_hp ?
+			      zxr_enable_acm_hp_pins(chip) :
+			      zxr_enable_rca_pins(chip));
+		if (err) {
+			int detach = z_unbind_playback(chip);
+
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: Direct prepare failed (%d), cleanup %d\n",
+					     err, detach);
+		}
+	}
+	return err;
+}
+/*
+ * Read one pin's presence with a small majority-vote debounce. HDA pin
+ * sense is GET_PIN_SENSE (0xf09); bit 31 is presence detect, the low bits
+ * are the measured impedance. Callers hold zxr_mutex and have already
+ * checked that the codec is responsive.
+ */
+static int z_jack_sample_locked(struct creative_chip *chip, u8 nid,
+				  u32 *sense_out, bool *present)
+{
+	unsigned int i, present_samples = 0;
+	u32 sense = 0;
+	int err;
+
+	for (i = 0; i < ZXR_JACK_SAMPLES; i++) {
+		err = z_read(chip, Z_MAIN_CAD, nid,
+			       AC_VERB_GET_PIN_SENSE, 0, &sense);
+		if (err)
+			return err;
+		if (sense & ZXR_PIN_SENSE_PRESENT)
+			present_samples++;
+		if (i + 1 < ZXR_JACK_SAMPLES)
+			usleep_range(ZXR_JACK_SAMPLE_US,
+				     ZXR_JACK_SAMPLE_US_MAX);
+	}
+	if (sense_out)
+		*sense_out = sense;
+	*present = present_samples >= (ZXR_JACK_SAMPLES + 1) / 2;
+	return 0;
+}
+
+/* Cached ACM-jack presence for the read-only mixer control. */
+static int z_jack_present_locked(struct creative_chip *chip, bool *present)
+{
+	int err;
+
+	if (chip->z.jack_valid &&
+	    time_before(jiffies, chip->z.jack_sampled +
+				 msecs_to_jiffies(ZXR_JACK_CACHE_MS))) {
+		*present = chip->z.jack_present;
+		return 0;
+	}
+	err = z_jack_sample_locked(chip, ZXR_JACK_PIN, NULL, present);
+	if (err)
+		return err;
+	chip->z.jack_present = *present;
+	chip->z.jack_valid = true;
+	chip->z.jack_sampled = jiffies;
+	return 0;
+}
+
+/*
+ * Read-only headphone-jack presence. This is the Windows default behaviour:
+ * report the pin-sense state without changing Output Select, DAC2PORT or any
+ * relay. Windows' auto-mute is an opt-in control-panel policy
+ * (HeadphoneMuteSpeaker), not something the INF enables.
+ */
+static int z_jack_get(struct snd_kcontrol *kc,
+			struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	bool present = false;
+	int err;
+
+	mutex_lock(&chip->z.mutex);
+	if (creative_dead(chip) || READ_ONCE(chip->unloading)) {
+		err = -ENODEV;
+		goto out;
+	}
+	err = z_mixer_ready(chip);
+	if (!err) {
+		err = z_jack_present_locked(chip, &present);
+		if (err) {
+			/* A transient verb failure must not make the read-only
+			 * control unreadable; fall back to the last sample. */
+			if (!chip->z.jack_valid)
+				goto out;
+			present = chip->z.jack_present;
+			err = 0;
+		}
+	} else {
+		/* Keep the last known answer across suspend; no sample is
+		 * possible while the codec is not up. An unknown jack reads
+		 * as not present rather than making the control unreadable. */
+		present = chip->z.jack_valid && chip->z.jack_present;
+		err = 0;
+	}
+	value->value.integer.value[0] = present;
+out:
+	mutex_unlock(&chip->z.mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_headphone_jack = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Headphone Jack",
+	.access = SNDRV_CTL_ELEM_ACCESS_READ,
+	.info = snd_ctl_boolean_mono_info,
+	.get = z_jack_get,
+};
+
+/* One pin or converter as the codec reports it; false when it does not
+ * answer (a sleeping/absent DBpro: skip that codec's remaining nodes). */
+static bool z_dbg_node(struct seq_file *m, struct creative_chip *chip,
+			 unsigned int cad, u8 nid, const char *label)
+{
+	u32 power = 0, ctl = 0, fmt = 0, conv = 0, sense = 0;
+	int ep, ec, ef, ev, es;
+
+	ep = z_read(chip, cad, nid, AC_VERB_GET_POWER_STATE, 0, &power);
+	if (ep) {
+		seq_printf(m, "  cad%u nid 0x%02x %-14s no response (%d)\n",
+			   cad, nid, label, ep);
+		return false;
+	}
+	ec = z_read(chip, cad, nid, AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
+	ef = z_read(chip, cad, nid, AC_VERB_GET_STREAM_FORMAT, 0, &fmt);
+	ev = z_read(chip, cad, nid, AC_VERB_GET_CONV, 0, &conv);
+	es = z_read(chip, cad, nid, AC_VERB_GET_PIN_SENSE, 0, &sense);
+	seq_printf(m, "  cad%u nid 0x%02x %-14s pwr 0x%02x%s ctl 0x%08x%s fmt 0x%04x%s conv 0x%08x%s sense 0x%08x%s\n",
+		   cad, nid, label, power & 0xf, z_power_is_d0(power) ? " D0" : "",
+		   ctl, ec ? "?" : "", fmt, ef ? "?" : "", conv, ev ? "?" : "",
+		   sense, es ? "?" : "");
+	return true;
+}
+
+static void z_dbg_sd(struct seq_file *m, struct creative_chip *chip,
+		       unsigned int base, const char *label)
+{
+	if (!base || base >= 0x4000)
+		return;
+	seq_printf(m, "  %-14s base 0x%03x ctl 0x%08x sts 0x%02x lpib 0x%08x cbl 0x%08x lvi 0x%04x fmt 0x%04x\n",
+		   label, base,
+		   creative_hda_readl(chip, base + AZX_REG_SD_CTL),
+		   readb(chip->hda_regs + base + AZX_REG_SD_STS),
+		   creative_hda_readl(chip, base + AZX_REG_SD_LPIB),
+		   creative_hda_readl(chip, base + AZX_REG_SD_CBL),
+		   creative_hda_readw(chip, base + AZX_REG_SD_LVI),
+		   creative_hda_readw(chip, base + AZX_REG_SD_FORMAT));
+}
+
+/*
+ * debugfs "state": the ZxR's pins, ADC converters and HDA stream
+ * descriptors, plus what the driver believes. Read-only: only GET verbs
+ * and SDn register reads, under zxr_mutex. A sleeping/absent DBpro is
+ * reported as one "no response" line, not probed node by node.
+ */
+static int z_dbg_state_show(struct seq_file *m, void *unused)
+{
+	struct creative_chip *chip = m->private;
+	static const struct {
+		u8 nid;
+		const char *name;
+	} main_pins[] = {
+		{ ZXR_FRONT_PIN, "front out" },
+		{ ZXR_REAR_HP_PIN, "rear headphone" },
+		{ ZXR_ACM_HP_PIN, "ACM hp/C-LFE" },
+		{ ZXR_REAR_SURR_PIN, "rear surround" },
+		{ ZXR_MIC_PIN, "mic in" },
+		{ ZXR_WUH_PIN, "What U Hear" },
+	}, main_adcs[] = {
+		{ ZXR_ADC, "mic ADC 0x07" },
+		{ Z_WUH_ADC, "WUH ADC 0x0a" },
+	}, dbpro_pins[] = {
+		{ 0x0c, "optical out" },
+		{ 0x0e, "optical in" },
+		{ 0x11, "RCA line in" },
+	}, dbpro_adcs[] = {
+		{ 0x09, "optical ADC 0x09" },
+		{ 0x08, "line ADC 0x08" },
+	};
+	bool dbpro_ok;
+	unsigned int i;
+	u16 gcap, statests;
+
+	if (!chip)
+		return -ENODEV;
+	gcap = creative_hda_readw(chip, AZX_REG_GCAP);
+	statests = creative_hda_readw(chip, AZX_REG_STATESTS);
+
+	mutex_lock(&chip->z.mutex);
+	seq_printf(m, "driver %s, %s\n", CREATIVE_DRV_VERSION,
+		   z_pcm_profile(chip)->tag);
+	seq_printf(m, "codecs: STATESTS 0x%04x, mask 0x%x, identified 0x%x\n",
+		   statests, READ_ONCE(chip->codec_mask),
+		   READ_ONCE(chip->codec_ok_mask));
+	seq_printf(m, "GCAP 0x%04x, input descriptors %u, playback base 0x%x\n",
+		   gcap, FIELD_GET(AZX_GCAP_ISS, gcap),
+		   chip->playback_stream_base);
+	seq_printf(m, "state: %s%s%s, output %s%s, pb fmt 0x%04x nid 0x%02x, cap fmt 0x%04x, WUH fmt 0x%04x\n",
+		   READ_ONCE(chip->suspended) ? "suspended" :
+		   READ_ONCE(chip->dsp_done) ? "up" : "down",
+		   chip->card_hung ? ", card STOPPED ANSWERING" : "",
+		   chip->card_gone ? ", card GONE" : "",
+		   chip->z.output == Z_OUTPUT_DIRECT ? "Direct Stereo" :
+		   chip->z.output == Z_OUTPUT_SPEAKERS ? "Speakers" : "Headphones",
+		   chip->z.output_valid ? "" : " (invalid)",
+		   READ_ONCE(chip->pb_format), chip->z.playback_nid,
+		   READ_ONCE(chip->cap_format), READ_ONCE(chip->z.wuh_format));
+	seq_printf(m, "optical: ready %d touched %d retry-blocked %d nonaudio %d\n",
+		   READ_ONCE(chip->zxr.optical_ready), chip->zxr.optical_touched,
+		   chip->zxr.optical_retry_blocked, chip->zxr.optical_nonaudio);
+	seq_printf(m, "DBpro: wakes %u, gone/failed %u, hotplug %u, optical-in %s, line-in %s\n",
+		   READ_ONCE(chip->zxr.dbpro_wakes),
+		   READ_ONCE(chip->zxr.dbpro_gone),
+		   READ_ONCE(chip->zxr.dbpro_hotplug),
+		   chip->xcap[ZXR_XCAP_OPTICAL_IN].substream ? "open" : "-",
+		   chip->xcap[ZXR_XCAP_LINE_IN].substream ? "open" : "-");
+
+	seq_puts(m, "streams (SD registers):\n");
+	z_dbg_sd(m, chip, chip->playback_stream_base, "playback");
+	z_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE, "mic capture");
+	z_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20 * CREATIVE_WUH_STREAM_IDX,
+		   "What U Hear");
+	z_dbg_sd(m, chip, CREATIVE_OPT_STREAM_BASE, "optical out");
+	if (CREATIVE_CAP_STREAM_BASE + 0x20 < chip->playback_stream_base)
+		z_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20,
+			   "optical in");
+	if (CREATIVE_CAP_STREAM_BASE + 0x60 < chip->playback_stream_base)
+		z_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x60, "line in");
+
+	if (READ_ONCE(chip->suspended) || chip->card_gone || chip->card_hung ||
+	    !chip->corb_buf) {
+		seq_puts(m, "codec state: not readable now (suspended, gone or not up)\n");
+		goto out;
+	}
+
+	seq_puts(m, "codec 1:\n");
+	for (i = 0; i < ARRAY_SIZE(main_pins); i++)
+		if (!z_dbg_node(m, chip, Z_MAIN_CAD, main_pins[i].nid,
+				  main_pins[i].name))
+			goto out;
+	for (i = 0; i < ARRAY_SIZE(main_adcs); i++)
+		if (!z_dbg_node(m, chip, Z_MAIN_CAD, main_adcs[i].nid,
+				  main_adcs[i].name))
+			goto out;
+
+	seq_puts(m, "codec 2 (DBpro):\n");
+	dbpro_ok = READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD);
+	if (dbpro_ok)
+		for (i = 0; i < ARRAY_SIZE(dbpro_pins) && dbpro_ok; i++)
+			dbpro_ok = z_dbg_node(m, chip, ZXR_DBPRO_CAD,
+						dbpro_pins[i].nid,
+						dbpro_pins[i].name);
+	for (i = 0; i < ARRAY_SIZE(dbpro_adcs) && dbpro_ok; i++)
+		dbpro_ok = z_dbg_node(m, chip, ZXR_DBPRO_CAD,
+					dbpro_adcs[i].nid,
+					dbpro_adcs[i].name);
+	if (!dbpro_ok)
+		seq_puts(m, "  absent, asleep or not identified\n");
+out:
+	mutex_unlock(&chip->z.mutex);
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(z_dbg_state);
+
+/*
+ * debugfs "jack": debounced pin-sense presence for the two HP-configured
+ * pins. Read-only, like "state"; it updates the same cache the ALSA control
+ * uses but never touches routing, relays or DAC2PORT.
+ */
+static int z_dbg_jack_show(struct seq_file *m, void *unused)
+{
+	struct creative_chip *chip = m->private;
+	static const struct {
+		u8 nid;
+		const char *label;
+	} pins[] = {
+		{ ZXR_ACM_HP_PIN, "ACM headphone" },
+		{ ZXR_REAR_HP_PIN, "rear headphone" },
+	};
+	unsigned int i;
+	int err;
+
+	if (!chip)
+		return -ENODEV;
+
+	mutex_lock(&chip->z.mutex);
+	if (READ_ONCE(chip->suspended) || READ_ONCE(chip->unloading) ||
+	    pci_dev_is_disconnected(chip->pci) || creative_dead(chip) ||
+	    !chip->corb_buf) {
+		seq_puts(m, "jack: not readable now (suspended, gone or not up)\n");
+		goto out;
+	}
+	seq_printf(m, "debounce: %u samples, %u ms apart, cache %u ms\n",
+		   ZXR_JACK_SAMPLES, ZXR_JACK_SAMPLE_US / 1000,
+		   ZXR_JACK_CACHE_MS);
+	for (i = 0; i < ARRAY_SIZE(pins); i++) {
+		u32 sense = 0;
+		bool present = false;
+
+		err = z_jack_sample_locked(chip, pins[i].nid, &sense,
+					     &present);
+		if (err) {
+			seq_printf(m, "%s (nid 0x%02x): no response (%d)\n",
+				   pins[i].label, pins[i].nid, err);
+			continue;
+		}
+		if (pins[i].nid == ZXR_JACK_PIN) {
+			chip->z.jack_present = present;
+			chip->z.jack_valid = true;
+			chip->z.jack_sampled = jiffies;
+		}
+		seq_printf(m, "%s (nid 0x%02x): sense 0x%08x, present: %s\n",
+			   pins[i].label, pins[i].nid, sense,
+			   present ? "yes" : "no");
+	}
+out:
+	mutex_unlock(&chip->z.mutex);
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(z_dbg_jack);
+
+static void z_debugfs_init(struct creative_chip *chip)
+{
+	chip->dbg_dir = debugfs_create_dir(pci_name(chip->pci), NULL);
+	if (IS_ERR(chip->dbg_dir))
+		return;
+	debugfs_create_file("playback_stream_format", 0400, chip->dbg_dir, chip,
+			    &z_playback_stream_format_fops);
+	debugfs_create_file("cmd", 0600, chip->dbg_dir, chip,
+			    &z_dbg_cmd_fops);
+	debugfs_create_file("state", 0400, chip->dbg_dir, chip,
+			    &z_dbg_state_fops);
+	debugfs_create_file("jack", 0400, chip->dbg_dir, chip,
+			    &z_dbg_jack_fops);
+}

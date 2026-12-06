@@ -51,10 +51,8 @@ unsigned int z_pcm_xcap_idx_for_device(const struct creative_chip *chip,
 
 	if (p->wuh_pcm != 0xff && device == p->wuh_pcm)
 		return CREATIVE_XCAP_WUH;
-	if (device == p->optical_in_pcm)
-		return ZXR_XCAP_OPTICAL_IN;
-	if (device == ZXR_LINE_IN_PCM)
-		return ZXR_XCAP_LINE_IN;
+	if (p->xcap_idx_for_device)
+		return p->xcap_idx_for_device(chip, device);
 	return CREATIVE_XCAP_WUH;
 }
 
@@ -76,7 +74,6 @@ unsigned int z_pcm_xcap_idx_for_device(const struct creative_chip *chip,
  * 128-byte aligned; with the frame size this also keeps every split entry
  * aligned for the DSP slots.
  */
-#define Z_PCM_BDL_ENTRY_BYTES	SZ_4K
 #define Z_PCM_PERIOD_BYTES_MIN	256
 #define Z_PCM_PERIOD_BYTES_STEP	128
 /* One page per period keeps the BDL page-split bounded; large rings come
@@ -128,9 +125,27 @@ static const struct snd_pcm_hardware z_pcm_hardware = {
 	.periods_max = Z_PCM_PERIODS_MAX,
 };
 
-static bool zxr_optical_available(struct creative_chip *chip);
-static int zxr_optical_setup(struct creative_chip *chip);
-static void zxr_optical_error_locked(struct creative_chip *chip, int err);
+static bool z_pcm_optical_available(struct creative_chip *chip)
+{
+	const struct z_pcm_profile *p = z_pcm_profile(chip);
+
+	return !p->optical_available || p->optical_available(chip);
+}
+
+static int z_pcm_optical_setup(struct creative_chip *chip)
+{
+	const struct z_pcm_profile *p = z_pcm_profile(chip);
+
+	return p->optical_setup ? p->optical_setup(chip) : 0;
+}
+
+static void z_pcm_optical_error(struct creative_chip *chip, int err)
+{
+	const struct z_pcm_profile *p = z_pcm_profile(chip);
+
+	if (p->optical_error)
+		p->optical_error(chip, err);
+}
 
 static enum z_pcm_path z_pcm_path(struct snd_pcm_substream *substream)
 {
@@ -187,7 +202,7 @@ static int z_pcm_ready(struct creative_chip *chip, enum z_pcm_path path)
 	return z_card_ready(chip);
 }
 
-static void z_pcm_format(struct creative_chip *chip, enum z_pcm_path path,
+void z_pcm_format(struct creative_chip *chip, enum z_pcm_path path,
 			   u16 format)
 {
 	unsigned long flags;
@@ -344,7 +359,7 @@ static int z_pcm_open(struct snd_pcm_substream *substream)
 		mutex_lock(&chip->z.mutex);
 		/* PCM 4 and PCM 5 share one DMA descriptor and converter. */
 		err = z_card_ready(chip);
-		if (!err && !zxr_optical_available(chip))
+		if (!err && !z_pcm_optical_available(chip))
 			err = -ENODEV;
 		if (!err && chip->opt_substream)
 			err = -EBUSY;
@@ -672,7 +687,7 @@ static int z_pcm_hw_params(struct snd_pcm_substream *substream,
 	 * zero matches the address prepare() will use. */
 	if (!err && z_bdl_entries(period, periods, 0, bdl_max) > bdl_max)
 		err = -EINVAL;
-	if (!err && path == Z_PCM_OPTICAL && !zxr_optical_available(chip))
+	if (!err && path == Z_PCM_OPTICAL && !z_pcm_optical_available(chip))
 		err = -ENODEV;
 	if (!err && chip->z.retained[path].bdl)
 		err = -EBUSY;
@@ -748,7 +763,7 @@ static int z_pcm_hw_free(struct snd_pcm_substream *substream)
 		if (!err && !z_pcm_ready(chip, path)) {
 			err = creative_spdif_out_apply_locked(chip);
 			if (err)
-				zxr_optical_error_locked(chip, err);
+				z_pcm_optical_error(chip, err);
 		}
 		mutex_unlock(&chip->spdif_mutex);
 	}
@@ -788,7 +803,7 @@ static int z_pcm_prepare(struct snd_pcm_substream *substream)
 	if (err)
 		goto out;
 	if (path == Z_PCM_OPTICAL) {
-		err = zxr_optical_setup(chip);
+		err = z_pcm_optical_setup(chip);
 		if (err)
 			goto out;
 	}
@@ -871,7 +886,7 @@ static int z_pcm_prepare(struct snd_pcm_substream *substream)
 		z_pcm_format(chip, path, format);
 		err = creative_spdif_out_apply_locked(chip);
 		if (err)
-			zxr_optical_error_locked(chip, err);
+			z_pcm_optical_error(chip, err);
 		mutex_unlock(&chip->spdif_mutex);
 	} else if (path == Z_PCM_PLAYBACK) {
 		err = z_bind_playback(chip, format, tag, runtime->rate);
@@ -963,7 +978,7 @@ static snd_pcm_uframes_t z_pcm_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(substream->runtime, pos);
 }
 
-static const struct snd_pcm_ops z_pcm_ops = {
+const struct snd_pcm_ops z_pcm_ops = {
 	.open = z_pcm_open,
 	.close = z_pcm_close,
 	.hw_params = z_pcm_hw_params,
@@ -981,7 +996,7 @@ static void z_wuh_pcm_free(struct snd_pcm *pcm)
 	creative_xcap_pcm_free(pcm);
 }
 
-static void z_wuh_pcm_init(struct creative_chip *chip)
+void z_wuh_pcm_init(struct creative_chip *chip)
 {
 	const struct z_pcm_profile *p = z_pcm_profile(chip);
 	const char *name = p->wuh_name ? p->wuh_name : "What U Hear";
@@ -1055,5 +1070,3 @@ int z_pcm_init_base(struct creative_chip *chip)
 	chip->pcm = pcm;
 	return 0;
 }
-
-#include "zxr/zxr_pcm.c"

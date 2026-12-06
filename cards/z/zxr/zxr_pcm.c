@@ -7,6 +7,17 @@
 
 #define ZXR_OPTICAL_PIN		0x0c
 
+static unsigned int zxr_xcap_idx_for_device(const struct creative_chip *chip,
+					    unsigned int device)
+{
+	(void)chip;
+	if (device == ZXR_OPTICAL_IN_PCM)
+		return ZXR_XCAP_OPTICAL_IN;
+	if (device == ZXR_LINE_IN_PCM)
+		return ZXR_XCAP_LINE_IN;
+	return CREATIVE_XCAP_WUH;
+}
+
 static bool zxr_optical_available(struct creative_chip *chip)
 {
 	u16 gcap;

@@ -8,6 +8,7 @@
 
 #include <linux/bits.h>
 #include <linux/mutex.h>
+#include <linux/sizes.h>
 #include <linux/spinlock.h>
 #include <linux/types.h>
 #include <sound/memalloc.h>
@@ -23,13 +24,16 @@ struct creative_chip;
 #define Z_SR_96			0x0b
 #define Z_CAPTURE_ZERO_DB	0x5a
 #define Z_CAPTURE_TAG		2
+#define Z_PCM_BDL_ENTRY_BYTES	SZ_4K
 #define Z_WUH_ADC		0x0a
 
 struct snd_kcontrol;
 struct snd_pcm;
 struct snd_pcm_runtime;
+struct snd_pcm_ops;
 struct creative_xcap;
 struct z_outfx;
+struct z_outfx_param;
 
 /* PCM device map and limits. A card descriptor may point at its own row;
  * a NULL descriptor uses the Z/Zx/Z SE default (PCM 0/2/3/4, no Direct). */
@@ -50,6 +54,12 @@ struct z_pcm_profile {
 	const char *pcm0_name;	/* NULL = use the card shortname */
 	const char *wuh_name;
 	const struct creative_xcap *(*xcap_desc)(unsigned int i);
+	unsigned int (*xcap_idx_for_device)(const struct creative_chip *chip,
+					    unsigned int device);
+	/* Card-only optical transport hooks; NULL uses the family default. */
+	bool (*optical_available)(struct creative_chip *chip);
+	int (*optical_setup)(struct creative_chip *chip);
+	void (*optical_error)(struct creative_chip *chip, int err);
 };
 
 enum z_card_id {
@@ -180,6 +190,34 @@ struct z_fx_profile {
 	s16 outfx_xbass_spk[3];
 	s16 outfx_xbass_hp[3];
 };
+
+/*
+ * OutFX schema consumed by the family engine. The ZxR owns the tables; a
+ * card with .fx == NULL never reaches these accessors.
+ */
+#define Z_EQ_VALUES 11
+
+struct z_outfx_range {
+	s16 min, max, step;
+};
+
+struct z_outfx_tables {
+	const struct z_outfx_param *params;
+	unsigned int param_count;
+	const s16 (*eq_curves)[Z_EQ_VALUES];
+	unsigned int eq_curve_count;
+	const char *const *eq_names;
+	unsigned int eq_name_count;
+	const s16 *eq_scout;
+	const char *const *sv_modes;
+	unsigned int sv_mode_count;
+	const char *const *spk_names;
+	const u32 *spk_cfgs;
+	unsigned int spk_count;
+	const struct z_outfx_range *ranges;
+};
+
+const struct z_outfx_tables *z_outfx_tables(const struct creative_chip *chip);
 
 
 /* Family Z state (chip->z; chip->zxr is the temporary alias). */
@@ -365,12 +403,12 @@ struct z_card_desc {
 	u8		pmr1_snsp;
 	u8		pmr1_pdsns;
 	bool		line_out_clamp;
+	u8		capture_max;	/* capture-volume steps, 0 = family default */
+	u8		mic_boost_max;	/* mic-boost steps, 0 = family default */
 };
 
 extern const struct z_card_desc z_cards[];
 extern const unsigned int z_card_count;
-extern const struct z_fx_profile zxr_fx_profile;
-extern const struct z_pcm_profile zxr_pcm_profile;
 
 const struct z_card_desc *z_card_by_pci(u16 subsys);
 const struct z_card_desc *z_card_by_codec(u32 ssid);
@@ -403,6 +441,9 @@ static inline u8 z_stream_hw(const struct creative_chip *chip,
 	return hw ? hw->streams[stream] : 0xff;
 }
 int z_pcm_init_base(struct creative_chip *chip);
+extern const struct snd_pcm_ops z_pcm_ops;
+void z_pcm_format(struct creative_chip *chip, enum z_pcm_path path, u16 format);
+void z_wuh_pcm_init(struct creative_chip *chip);
 const struct z_pcm_profile *z_pcm_profile(const struct creative_chip *chip);
 const struct creative_xcap *z_pcm_xcap_desc(const struct creative_chip *chip,
 					    unsigned int i);
@@ -412,6 +453,10 @@ int z_load_firmware(struct creative_chip *chip);
 int z_send_type_verbs(struct creative_chip *chip,
 		      const u32 *card_verbs, size_t card_n);
 bool z_is_card(const struct creative_chip *chip, enum z_card_id id);
+
+/* Card hooks implemented in cards/z/zxr/ (one per bound Z-family board). */
+int z_set_volume(struct creative_chip *chip, const u8 volume[2]);
+int z_select_direct_output(struct creative_chip *chip, bool hp);
 
 static inline bool z_has_cap(const struct creative_chip *chip, u32 cap)
 {

@@ -27,6 +27,13 @@ static const struct z_pincfg zxr_pincfgs[] = {
 /* ZxR codec 2 (DBpro): 0x0c out, 0x0e in. */
 static const struct z_optical zxr_optical = { 2, 0x0c, 0, 0x0e };
 
+/* Card PCM/optical hooks, defined with the other ZxR PCM code. */
+static bool zxr_optical_available(struct creative_chip *chip);
+static int zxr_optical_setup(struct creative_chip *chip);
+static void zxr_optical_error_locked(struct creative_chip *chip, int err);
+static unsigned int zxr_xcap_idx_for_device(const struct creative_chip *chip,
+					    unsigned int device);
+
 
 /* ZxR family sequence hardware profile (C6b2). */
 static const struct z_seq_hw zxr_seq_hw = {
@@ -108,6 +115,10 @@ const struct z_pcm_profile zxr_pcm_profile = {
 	.pcm0_name = "ZxR ACM",
 	.wuh_name = "ZxR What U Hear",
 	.xcap_desc = z_xcap_desc,
+	.xcap_idx_for_device = zxr_xcap_idx_for_device,
+	.optical_available = zxr_optical_available,
+	.optical_setup = zxr_optical_setup,
+	.optical_error = zxr_optical_error_locked,
 };
 
 enum z_outfx_type {
@@ -128,7 +139,6 @@ struct z_outfx_param {
  */
 #define Z_EQ_SWITCH 0x09
 #define Z_EQ_FIRST 0x0a
-#define Z_EQ_VALUES 11
 /* Software controls above the last headphone effect request (0x19). */
 #define Z_SBX_MASTER 0x1a
 #define Z_EQ_PRESET (Z_SBX_MASTER + 1)
@@ -293,9 +303,7 @@ static const char * const zxr_eq_names[] = {
 };
 static_assert(ARRAY_SIZE(zxr_eq_names) == ARRAY_SIZE(zxr_eq_curves) + 1);
 
-static const struct {
-	s16 min, max, step;
-} zxr_outfx_ranges[] = {
+static const struct z_outfx_range zxr_outfx_ranges[] = {
 	[Z_FX_SWITCH]  = { 0, 1 },
 	[Z_FX_PERCENT] = { 0, 100 },
 	[Z_FX_MODE]    = { 0, ARRAY_SIZE(zxr_sv_modes) - 1 },
@@ -308,6 +316,28 @@ static const struct {
 	[Z_FX_REDIR_XOVER] = { Z_SPK_XOVER_MIN, Z_SPK_XOVER_MAX,
 				 Z_SPK_XOVER_STEP },
 };
+
+const struct z_outfx_tables *z_outfx_tables(const struct creative_chip *chip)
+{
+	static const struct z_outfx_tables tables = {
+		.params = zxr_outfx_params,
+		.param_count = ARRAY_SIZE(zxr_outfx_params),
+		.eq_curves = zxr_eq_curves,
+		.eq_curve_count = ARRAY_SIZE(zxr_eq_curves),
+		.eq_names = zxr_eq_names,
+		.eq_name_count = ARRAY_SIZE(zxr_eq_names),
+		.eq_scout = zxr_eq_scout,
+		.sv_modes = zxr_sv_modes,
+		.sv_mode_count = ARRAY_SIZE(zxr_sv_modes),
+		.spk_names = zxr_spk_names,
+		.spk_cfgs = zxr_spk_cfgs,
+		.spk_count = ARRAY_SIZE(zxr_spk_names),
+		.ranges = zxr_outfx_ranges,
+	};
+
+	(void)chip;
+	return &tables;
+}
 
 static int zxr_line_in_mute_get(struct snd_kcontrol *kc,
 				struct snd_ctl_elem_value *value);

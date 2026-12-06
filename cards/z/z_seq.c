@@ -16,22 +16,8 @@
 #include <sound/hda_verbs.h>
 #include "creative.h"
 #include "z.h"
-
-static void zxr_bar2_init(struct creative_chip *chip)
-{
-	static const struct { u16 offset; u32 value; } init[] = {
-		{ 0x400, 0 }, { 0x408, 0 }, { 0x40c, 0 },
-		{ 0x01c, 0x00880480 }, { 0xc0c, 0x80 },
-		{ 0xc00, 0x30 }, { 0xc04, 0 }, { 0xc0c, 0 },
-		{ 0xc0c, 3 }, { 0xc0c, 3 }, { 0xc0c, 3 },
-		{ 0xc08, 1 }, { 0xc08, 0xf1 }, { 0xc08, 1 },
-		{ 0xc08, 0xc7 }, { 0xc08, 0xc1 }, { 0xc04, 0x80 },
-	};
-	unsigned int i;
-
-	for (i = 0; i < ARRAY_SIZE(init); i++)
-		creative_ext_writel(chip, init[i].offset, init[i].value);
-}
+static int z_apply_infx(struct creative_chip *chip,
+			  const struct z_infx_state *requested, u8 binding);
 
 static int z_chip_status(struct creative_chip *chip, u32 *status)
 {
@@ -1215,5 +1201,3 @@ static int z_processed_route(struct creative_chip *chip)
 	chip->z.processed_route_ready = !err;
 	return err;
 }
-
-#include "zxr/zxr_seq.c"

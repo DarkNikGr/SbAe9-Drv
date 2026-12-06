@@ -37,7 +37,6 @@
 #define CREATIVE_OPT_STREAM_TAG	3
 #define CREATIVE_PCM_CODEC_ADDR	1	/* main codec */
 #define CREATIVE_PCM_DAC_NID	0x02	/* front DSP DAC */
-#define CREATIVE_PCM_BDL_MAX		64	/* page-split BDL entries */
 #define CREATIVE_PCM_BDL_SIZE		(CREATIVE_PCM_BDL_MAX * 16)
 
 /* playback buffer limit (preallocated per substream); also optical out and
@@ -323,7 +322,7 @@ unsigned int creative_dma_stop_all(struct creative_chip *chip)
 	return stopped;
 }
 
-static void creative_pcm_track(struct creative_chip *chip, struct snd_pcm *pcm)
+void creative_pcm_track(struct creative_chip *chip, struct snd_pcm *pcm)
 {
 	if (chip->npcms < ARRAY_SIZE(chip->pcms))
 		chip->pcms[chip->npcms++] = pcm;
@@ -652,8 +651,6 @@ static const struct snd_kcontrol_new pcm_bits_control = {
 /* both up and enables them (DIGEN, keep-alive, pin out/in), so the	  */
 /* port sends a locked, silent signal until a converter gets a stream.	  */
 /* ------------------------------------------------------------------ */
-#define CREATIVE_SPDIF_CAD		2
-#define CREATIVE_SPDIF_OUT_NID	0x05
 #define CREATIVE_SPDIF_IN_NID	0x09
 #define CREATIVE_SPDIF_IN_PIN	0x0e
 
@@ -682,7 +679,7 @@ static int creative_spdif_verb_resp(struct creative_chip *chip, unsigned int nid
 	return creative_icw_send_verb(chip, v, resp);
 }
 
-static int creative_spdif_verb(struct creative_chip *chip, unsigned int nid,
+int creative_spdif_verb(struct creative_chip *chip, unsigned int nid,
 			  unsigned int verb, unsigned int payload)
 {
 	u32 resp;
@@ -721,10 +718,9 @@ MODULE_PARM_DESC(spdif_out, "Optical out on (1, default): the separate optical P
 
 /* 0x70d, digital converter 1: b0 DigEn, b2 VCFG, b4 COPY, b5 /AUDIO
  * (non-audio). The boot replay leaves 0x15 (Windows' PCM value). */
-#define CREATIVE_SPDIF_DIG1_PCM	0x15
 #define CREATIVE_SPDIF_DIG1_NONAUDIO	0x20
 
-static int creative_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val)
+int creative_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val)
 {
 	int err = creative_spdif_verb(chip, CREATIVE_SPDIF_OUT_NID, verb, val);
 
@@ -2605,7 +2601,7 @@ static int creative_iec958_mask_get(struct snd_kcontrol *kc, struct snd_ctl_elem
 	return 0;
 }
 
-static int creative_opt_iec958_new(struct creative_chip *chip, int device)
+int creative_opt_iec958_new(struct creative_chip *chip, int device)
 {
 	struct snd_kcontrol_new kn[] = {
 		{ .iface = SNDRV_CTL_ELEM_IFACE_PCM, .device = device,
@@ -2979,15 +2975,6 @@ void creative_cap_irq(struct creative_chip *chip)
 /*     capture stream. Windows calls it "Aux" (codec 2 on MS hdaudio).  */
 /*     Pin config and pin control (0x22) come from the cold table.	  */
 /* ------------------------------------------------------------------ */
-struct creative_xcap {
-	const char	*name;
-	unsigned int	base, tag, cad, nid;
-	unsigned int	rates, rate_min, rate_max;
-	unsigned int	signal_pin;	/* codec pin whose sense says "signal", 0 none */
-	unsigned int	in_pin;		/* DBpro input pin (ZxR), 0 none */
-	bool		in_pin_amp;	/* unmute that pin's input amp */
-};
-
 static const struct creative_xcap creative_xcaps[3] = {
 	/* no 176.4 kHz: converter 0x09's rate list (param 0x0a = 0x000a05f0,
 	 * Windows' boot read, capture 2026-11-09) has 32/44.1/48/88.2/96/192 */

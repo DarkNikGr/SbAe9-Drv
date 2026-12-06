@@ -177,6 +177,21 @@ struct creative_bar_layout {
 /* ------------------------------------------------------------------ */
 /* Main driver data structure					  */
 /* ------------------------------------------------------------------ */
+/* Extra capture-device descriptor (optical in / What U Hear / RCA in). */
+struct creative_xcap {
+	const char	*name;
+	unsigned int	base, tag, cad, nid;
+	unsigned int	rates, rate_min, rate_max;
+	unsigned int	signal_pin;	/* codec pin whose sense says "signal", 0 none */
+	unsigned int	in_pin;		/* DBpro input pin (ZxR), 0 none */
+	bool		in_pin_amp;	/* unmute that pin's input amp */
+};
+
+#define CREATIVE_PCM_BDL_MAX		64	/* page-split BDL entries */
+#define CREATIVE_SPDIF_CAD		2
+#define CREATIVE_SPDIF_OUT_NID	0x05
+#define CREATIVE_SPDIF_DIG1_PCM	0x15
+
 struct creative_chip {
 	bool posted_flush, trace_owner;
 	unsigned int scp_last_pr, scp_last_st, scp_last_cnt;
@@ -614,6 +629,11 @@ unsigned int creative_dma_stop_all(struct creative_chip *chip);
 unsigned int creative_sd_stop_running(struct creative_chip *chip, const char *why);
 void creative_spdif_out_refresh(struct creative_chip *chip);
 int creative_spdif_add_controls(struct creative_chip *chip);
+void creative_pcm_track(struct creative_chip *chip, struct snd_pcm *pcm);
+int creative_spdif_verb(struct creative_chip *chip, unsigned int nid,
+			unsigned int verb, unsigned int payload);
+int creative_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val);
+int creative_opt_iec958_new(struct creative_chip *chip, int device);
 void creative_dead_work(struct work_struct *w);
 void creative_r51_reset(struct creative_chip *chip);
 

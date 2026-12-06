@@ -680,7 +680,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (clock_err)
 		err = clock_err;
 	else if (chip->z.output == Z_OUTPUT_DIRECT)
-		err = z_apply_output(chip, Z_OUTPUT_DIRECT);
+		err = z_apply_output(chip, Z_OUTPUT_DIRECT, false);
 	else
 		err = z_setup_output(chip, chip->z.output == Z_OUTPUT_SPEAKERS);
 	if (creative_dead(chip))

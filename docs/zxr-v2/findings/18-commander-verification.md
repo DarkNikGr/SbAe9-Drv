@@ -97,7 +97,7 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 | Settings: driver update, language, startup | app / OS | — | HOST / app |
 | 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
 | Global hotkeys | app | GNOME extension (Direct/Output/SBX) + Scout media-keys binding; KDE desktop actions | Shortcuts | MATCH |
-| Profile export/import/avatars | app data | JSON export/import + custom profile image | MATCH (Creative's bundled profile photos are not in the extracted package; any image can be picked) |
+| Profile add/duplicate/rename/delete/export/import/avatar | app data | profile menu: save as, duplicate, rename, delete, JSON export/import, custom image, per-output apply | MATCH (Creative's bundled photos are not in the package; any image can be picked) |
 
 ## 6. Fixes applied in this session
 
@@ -310,6 +310,10 @@ Commander screenshot (`vm/cap_mixer.png`, five rows) and 607 SBC tests OK.
 
 ## 6.10 Scope: 2014-only controls (not in the 2021 Commander)
 
+**Explicit user scope decision (2026-12-06):** only the 2021 driver and
+Sound Blaster Command are the reference; the 2014 driver/panel is not to be
+used. This is therefore a scope exclusion, not an unimplemented item.
+
 The 2021 Commander/ZxR package does not expose Reverb, PitchShift,
 Speaker EQ curves or the CenterEQ "Front Center Channel Position"; the
 ZxR package ships no `SpeakerEqConfigs`, and the captures contain no
@@ -362,7 +366,10 @@ the same function Linux-side: **SBX Profile -> ⋯ -> Choose avatar…** stores
 an image per profile (built-in or user) in `settings["avatars"]` and draws
 it aspect-filled on the card; **Clear avatar** returns to the palette art.
 It survives restarts and profile switching, and a missing file falls back
-to the art. Evidence: 610 SBC tests OK (`test_avatars.py`).
+to the art. The same menu has **Duplicate…**, which copies a built-in or
+user profile (and its avatar) under a new user name; applying a profile
+already selects its speaker/headphone variant for the current output.
+Evidence: 611 SBC tests OK (`test_avatars.py`).
 
 ## 6.13 Licensed DTS bitstream - explicitly blocked
 

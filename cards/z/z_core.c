@@ -1439,11 +1439,5 @@ static const struct snd_kcontrol_new z_capture_controls[] = {
 		.info = snd_ctl_boolean_mono_info,
 		.get = z_capture_switch_get,
 		.put = z_capture_switch_put,
-	}, {
-		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-		.name = "Rear RCA In Mute Switch",
-		.info = snd_ctl_boolean_mono_info,
-		.get = zxr_line_in_mute_get,
-		.put = zxr_line_in_mute_put,
 	},
 };

@@ -280,7 +280,6 @@ static int z_outfx_restore(struct creative_chip *chip, bool speakers);
 static int z_headphone_config(struct creative_chip *chip);
 
 #include "../z_seq.c"
-#include "zxr_fx.c"
 #include "../z_fx.c"
 
 /* Direct Stereo's own output, independent of the Output Select value. */
@@ -571,6 +570,8 @@ static int zxr_add_controls(struct creative_chip *chip)
 	for (i = 0; !err && i < ARRAY_SIZE(z_capture_controls); i++)
 		err = snd_ctl_add(chip->card,
 				  snd_ctl_new1(&z_capture_controls[i], chip));
+	err = err ?: snd_ctl_add(chip->card,
+				snd_ctl_new1(&zxr_line_in_mute_control, chip));
 	if (z_fx_infx_available(chip))
 		for (i = 0; !err && i < ARRAY_SIZE(z_infx_controls); i++)
 			err = snd_ctl_add(chip->card,

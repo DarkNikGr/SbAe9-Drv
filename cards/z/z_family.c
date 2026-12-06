@@ -3,6 +3,7 @@
 // translation unit. The ZxR file is card-local; the Z file holds the
 // remaining Z-family quirks. The family descriptor table is not bound yet.
 #include "z/z.c"
+#include "zxr/zxr_data.c"
 #include "z_cards.c"
 #include "zse/zse.c"
 #include "z_core.c"

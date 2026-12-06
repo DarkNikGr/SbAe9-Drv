@@ -5,11 +5,7 @@
 // The family engine (PCM 0 and the shared PCM callbacks) lives above this
 // include; the profile data at the bottom attaches it to the ZxR.
 
-#define ZXR_DIRECT_PCM		1
-#define ZXR_OPTICAL_PCM		4
-#define ZXR_PASSTHROUGH_PCM	5
 #define ZXR_OPTICAL_PIN		0x0c
-#define ZXR_RATE_MAX_6CH	96000
 
 static bool zxr_optical_available(struct creative_chip *chip)
 {
@@ -283,24 +279,3 @@ const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i)
 {
 	return &zxr_xcaps[i - ZXR_XCAP_OPTICAL_IN];
 }
-
-
-const struct z_pcm_profile zxr_pcm_profile = {
-	.direct_pcm = ZXR_DIRECT_PCM,
-	.optical_in_pcm = ZXR_OPTICAL_IN_PCM,
-	.optical_out_pcm = ZXR_OPTICAL_PCM,
-	.passthrough_pcm = ZXR_PASSTHROUGH_PCM,
-	.wuh_pcm = CREATIVE_XCAP_WUH + 1,
-	.pcm0_channels = 6,
-	.rate_max = 192000,
-	.rate_max_6ch = ZXR_RATE_MAX_6CH,
-	.rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
-		 SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
-	.pcm0_capture = true,
-	.main_optical = false,
-	.wuh_6ch = true,
-	.tag = "ZxR",
-	.pcm0_name = "ZxR ACM",
-	.wuh_name = "ZxR What U Hear",
-	.xcap_desc = creative_zxr_xcap_desc,
-};

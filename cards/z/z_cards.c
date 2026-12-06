@@ -11,22 +11,6 @@
 /* Z/Zx/Z SE data (z_pincfg_zbase, z_pincfg_z27, z_gpio_z,
  * z_calib_delay_z, z_optical_z) lives in cards/z/z/z.c. */
 
-/* ZxR codec-1 pin defaults (INF20:733-750). */
-static const struct z_pincfg zxr_pincfgs[] = {
-	{ 0x0b, 0x01047110 },	/* RCA front L/R */
-	{ 0x0c, 0x414510f0 },	/* disabled (no physical) */
-	{ 0x0d, 0x014510f0 },	/* enabled, no connector identified */
-	{ 0x0e, 0x41c520f0 },	/* disabled; DBpro codec 2 has optical in */
-	{ 0x0f, 0x0122711f },	/* 6.3 mm rear HP */
-	{ 0x10, 0x01017111 },	/* 3.5 mm ACM HP / Center-LFE */
-	{ 0x11, 0x01017114 },	/* 3.5 mm Rear L/R */
-	{ 0x12, 0x01a271f0 },	/* 6.3 mm Mic In */
-	{ 0x13, 0x908700f0 },	/* What U Hear */
-};
-
-/* ZxR codec 2 (DBpro): 0x0c out, 0x0e in. */
-static const struct z_optical zxr_optical = { 2, 0x0c, 0, 0x0e };
-
 #define Z_ZXR_Z_CAPS	(Z_CORE_Z_CAPS | Z_CAP_DBPRO | Z_CAP_600OHM | \
 			 Z_CAP_I2S_DAC | Z_CAP_SURROUND_RELAY | \
 			 Z_CAP_FRONT_PANEL | Z_CAP_192KSR | Z_CAP_DIRECT)
@@ -50,35 +34,6 @@ static const struct z_optical zxr_optical = { 2, 0x0c, 0, 0x0e };
 	.pmr1_snsp = 0, .pmr1_pdsns = 0, .line_out_clamp = true,		\
 }
 
-
-/* ZxR family sequence hardware profile (C6b2). */
-static const struct z_seq_hw zxr_seq_hw = {
-	.main_cad = 1, .dbpro_cad = 2,
-	.pins = {
-		[Z_SEQ_FRONT_PIN] = 0x0b,
-		[Z_SEQ_REAR_HP_PIN] = 0x0f,
-		[Z_SEQ_ACM_HP_PIN] = 0x10,
-		[Z_SEQ_CENTER_LFE_PIN] = 0x10,
-		[Z_SEQ_REAR_SURR_PIN] = 0x11,
-		[Z_SEQ_MIC_PIN] = 0x12,
-		[Z_SEQ_ADC] = 0x07,
-		[Z_SEQ_WUH_PIN] = 0x13,
-		[Z_SEQ_WUH_ADC] = 0x0a,
-		[Z_SEQ_DAC] = 0x02,
-		[Z_SEQ_DIRECT_DAC] = 0x06,
-	},
-	.streams = {
-		[Z_SEQ_PLAYBACK_STREAM] = 0x14,
-		[Z_SEQ_DIRECT_REF_STREAM] = 0x07,
-		[Z_SEQ_DSP_PLAYBACK_STREAM] = 0x0c,
-		[Z_SEQ_PLAYBACK_CP] = 0x48,
-		[Z_SEQ_RCA_SRC_CP] = 0x91,
-		[Z_SEQ_WUH_CONN] = 0x0a,
-	},
-	.rca_src_ctl = 0x18a020,
-	.src_clock_96 = 0x43, .src_clock_192 = 0x83,
-	.pmr1_pdsns = 1,
-};
 
 const struct z_card_desc z_cards[] = {
 	/* Sound Blaster Z: three PCI/codec subsystem pairs, one board. */

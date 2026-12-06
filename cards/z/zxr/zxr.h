@@ -21,6 +21,10 @@ struct z_outfx;
 #define ZXR_XCAP_LINE_IN	4
 #define ZXR_OPTICAL_IN_PCM	3
 #define ZXR_LINE_IN_PCM		6
+#define ZXR_DIRECT_PCM		1
+#define ZXR_OPTICAL_PCM		4
+#define ZXR_PASSTHROUGH_PCM	5
+#define ZXR_RATE_MAX_6CH	96000
 #define CREATIVE_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
 
 /* ZxR-only runtime state (chip->zxr); the family state is struct z_state. */

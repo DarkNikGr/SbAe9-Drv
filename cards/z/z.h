@@ -233,12 +233,20 @@ extern const unsigned int z_card_count;
 
 const struct z_card_desc *z_card_by_pci(u16 subsys);
 const struct z_card_desc *z_card_by_codec(u32 ssid);
+struct creative_board;
+struct creative_chip;
+
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 const struct z_card_desc *z_card(const struct creative_chip *chip);
 bool z_is_card(const struct creative_chip *chip, enum z_card_id id);
 
-struct creative_board;
-struct creative_chip;
+static inline bool z_has_cap(const struct creative_chip *chip, u32 cap)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && (d->z_caps & cap);
+}
+
 extern const struct creative_board creative_board_z;
 extern const struct creative_board creative_board_zx;
 extern const struct creative_board creative_board_zse;

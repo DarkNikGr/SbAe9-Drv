@@ -287,10 +287,20 @@ static int zxr_direct_output_put(struct snd_kcontrol *kc,
 
 	mutex_lock(&chip->z.mutex);
 	err = z_mixer_ready(chip);
-	if (err)
+	if (err) {
+		/* Nothing can be driven now; keep the selection for the next
+		 * Direct entry instead of failing a mixer restore.
+		 */
+		chip->zxr.direct_hp = hp;
+		err = 0;
 		goto out;
+	}
 	if (chip->z.output != Z_OUTPUT_DIRECT || !chip->z.output_valid) {
-		err = -EBUSY;
+		/* alsactl restores this control outside Direct on every boot:
+		 * store the value and let the next Direct entry use it.
+		 */
+		chip->zxr.direct_hp = hp;
+		err = 0;
 		goto out;
 	}
 	if (hp == chip->zxr.direct_hp)

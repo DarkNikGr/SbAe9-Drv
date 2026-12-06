@@ -2,9 +2,10 @@
 
 One out-of-tree Linux kernel driver for Creative's CA0132 "Sound Core3D"
 family: the **Sound Blaster AE-9**, the **Sound Blaster AE-7** (experimental,
-opt-in) and the **Sound Blaster ZxR** (experimental). The kernel's own
-`snd_hda_intel` + `snd_hda_codec_ca0132` drivers don't support these cards;
-this one does, by doing what Creative's Windows driver does, step by step.
+opt-in) and the **Sound Blaster ZxR** (experimental; the Z-family regression
+baseline). The kernel's own `snd_hda_intel` + `snd_hda_codec_ca0132` drivers
+don't support these cards; this one does, by doing what Creative's Windows
+driver does, step by step.
 
 The module is **`snd-hda-codec-creative`**: one module binds every supported
 card. Card selection and the module entry are in the root; the generic engine
@@ -17,7 +18,7 @@ is under `cards/common/`; each family and card has its own folder under
 | --- | --- | --- | --- | --- |
 | Sound Blaster AE-9 | `1102:0010` / `1102:0071` | supported | [docs/cards/AE9.md](docs/cards/AE9.md) | `cards/ae/ae9/` |
 | Sound Blaster AE-7 | `1102:0010` / `1102:0081` | experimental, opt-in | [docs/cards/AE7.md](docs/cards/AE7.md) | `cards/ae/ae7/` |
-| Sound Blaster ZxR | `1102:0012` / `1102:0033` | experimental | [docs/cards/ZxR.md](docs/cards/ZxR.md) | `cards/z/zxr/` |
+| Sound Blaster ZxR | `1102:0012` / `1102:0033` | experimental (regression baseline) | [docs/cards/ZxR.md](docs/cards/ZxR.md) | `cards/z/zxr/` |
 | Z / Zx / Z SE | `1102:0012` family | scaffolding | [docs/cards/Z.md](docs/cards/Z.md) | `cards/z/z/` |
 
 The [per-card pages](docs/cards/README.md) say what is supported, which

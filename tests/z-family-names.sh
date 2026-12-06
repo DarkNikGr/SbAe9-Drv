@@ -10,6 +10,10 @@
 # Family files are cards/z/z_*.c, cards/z/z.h and cards/z/z/z_*.c. They
 # must not carry zxr_/ZXR_ names outside comments. chip->zxr.* is the
 # allowed ZxR card state. cards/z/zxr/ is card code and is not scanned.
+# R5 renamed the family-facing creative_zxr_* API to z_*; the two remaining
+# creative_zxr_* names (pcm_init, optical_shutdown) are card-local and live
+# outside the scanned set. There is no creative_zxr_ prefix exemption: a
+# creative_zxr_ token in a family file is still a failure.
 # Direct includes of zxr internals are rejected in family files; the
 # unity-build include order file cards/z/z_family.c is the one exception
 # (05b-zxr-split-map.md).
@@ -133,7 +137,9 @@ audit_file() {
 
 		# chip->zxr.* is ZxR card state, not a family symbol. Remove
 		# it before looking for zxr_/ZXR_ tokens, so a line that also
-		# has a real family-name hit still reports it.
+		# has a real family-name hit still reports it. Do not strip
+		# creative_zxr_*: the family API is z_* after R5, so a hit
+		# here is card code that leaked into a family file.
 		gsub(/chip->zxr\./, "", out)
 
 		if (out ~ /(zxr_|ZXR_)/)

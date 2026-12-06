@@ -251,7 +251,7 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_PROFILE_Z_CAPS` |
 | `cards/z/z/z.c` | shared Z3 quirks |
-| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; ZxR-only data is in `zxr/zxr_data.c`; there is no `zxr_outfx.c`/`zxr_infx.c` |
+| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; ZxR-only data is in `zxr/zxr_data.c` |
 | `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; C5 `zse_pcm_init` → `z_pcm_init_base`; `zse_bringup`/`zse_controls_add` are `-EOPNOTSUPP`; no card |
 | `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
 | Family sequence data | C6b2 moved capture/route helpers to `cards/z/z_seq.c`, but the Z SE row still has `.seq_hw == NULL`; C6c/C8b must add Z SE pins/streams before the family paths can run |

@@ -5,16 +5,16 @@ The Z family shares the `cards/z/` folder with the ZxR:
 - `cards/z/z_family.c`: the Z-family include order.
 - `cards/z/z_cards.c`: the Z/Zx/Z SE/ZxR descriptor table.
 - `cards/z/z_core.c`, `z_seq.c`, `z_fx.c`, `z_pcm.c`, `z_dsp.c`: the shared
-  implementation (R2/R3 split; InFX and OutFX are both in `z_fx.c`).
+  implementation (the R2/R3 layout; InFX and OutFX are both in `z_fx.c`).
 - `cards/z/z/z.c` and `cards/z/z/z_route.c`: the shared Z/Zx/Z SE quirks and
   route helpers.
 - `cards/z/zxr/`: the ZxR implementation; its card-only tables and profiles
   are in `zxr_data.c`.
 - `cards/z/zse/zse.c`: the Z SE probe skeleton.
 
-There is no `cards/z/zxr/zxr_outfx.c`, `zxr_infx.c` or `zxr_dsp.c`: the
-family code is in `z_core.c`/`z_seq.c`/`z_fx.c`/`z_pcm.c`, and the ZxR
-tables and profiles are in `zxr_data.c` (the R2/R3 layout).
+The R2/R3 layout has no per-card FX/DSP implementation files: the family
+code is in `z_core.c`/`z_seq.c`/`z_fx.c`/`z_pcm.c`, and the ZxR tables and
+profiles are in `zxr_data.c`.
 
 The generic `snd-hda-codec-creative` module is the only module; Z-family
 cards use the same CORB/RIRB, PCM, DSP and start-up engine from
@@ -64,8 +64,8 @@ C6b2 moved the shared capture/mic/WUH and route helpers into
 own pin/stream data before their probes. These rows therefore remain
 descriptors only; the ZxR is the only `seq_hw` row today. In the R2/R3
 tree the family code is in `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c`,
-and the ZxR tables/profiles are in `zxr/zxr_data.c`;
-`zxr_outfx.c`/`zxr_infx.c` no longer exist.
+and the ZxR tables/profiles are in `zxr/zxr_data.c`; the per-card FX files
+were folded into that layout.
 
 The reverse-engineering workstreams that feed this table are in
 [docs/dev/reverse/](../dev/reverse/README.md); the family layer will live in

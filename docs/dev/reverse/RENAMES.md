@@ -122,9 +122,11 @@ The audit passes a family file only when every hit falls into one of these:
   and may include card `.c` files directly (`allow_include=1`). It currently
   carries `#include "zxr/zxr_core.c"`. The other family files may not.
 
-`creative_zxr_*` is **not** exempt: the scanner matches the `zxr_`
-substring, so 29 lines carrying that family API are counted today. R1 and
-R3 do not rename it; see §R5.
+`creative_zxr_*` is **not** exempt by prefix. R5 renamed the family-facing
+API to `z_*`; the two remaining identifiers (`creative_zxr_pcm_init`,
+`creative_zxr_optical_shutdown`) are card-local in `cards/z/zxr/` and
+`cards/common/creative.h`, outside the scanned set. A `creative_zxr_`
+token in a family file still fails.
 
 `#include` paths are checked separately; an allowed include is not also
 counted as a token hit.
@@ -171,18 +173,18 @@ still move the card-only uppercase macros and helpers listed above (see
 - Comments that mention `zxr_*`/`ZXR_*`.
 - The direct card include in `cards/z/z_family.c` (include-order file).
 - The descriptor `.z` pointer and `z_card()` API.
-- `creative_zxr_*` is a separate family-API naming pass (R5); it is not
-  renamed by R1/R3 but is counted by the audit until then.
+- `creative_zxr_pcm_init`/`creative_zxr_optical_shutdown` (card-local,
+  unscanned); the family-facing `creative_zxr_*` API is R5's rename.
 
 ## Implementation order
 
 R2 landed first as `b358a62`; R1 then landed as `71e446d`, taking the audit
 from 688 to 183. The R3 data half landed as `6fb1b2b`, taking it to **165**.
-The R3 **remainder** (function/helper move, descriptor row and include-order)
-is the next rename commit, then the `creative_zxr_*` decision (R5). Each
-step is its own commit; no behavior change. The audit is expected to
-**FAIL** at 165 and at 29; only the R3 remainder plus R5 (or an explicit
-audit exemption) is expected to pass.
+R5 then landed as `642498d`, taking it to **136**. The R3 **remainder**
+(function/helper move, descriptor row and include-order) is the next rename
+commit. Each step is its own commit; no behavior change. The audit is
+expected to **FAIL** at 136 now; the R3 remainder is expected to reach
+**PASS, 0**.
 
 ### R1 — family `ZXR_*` macros/enums/types → `Z_*` (applied after this basis as `71e446d`)
 
@@ -298,7 +300,7 @@ files; the audit moved from 1,364 to **688** offending lines (686 token +
 R1), and 29 `creative_zxr_*` lines. `02m-r2-rename.md` is the pre-image
 proposal; the commit is the authority.
 
-### `6fb1b2b` — R3 data applied (current)
+### `6fb1b2b` — R3 data applied
 
 R3's **data half** landed as `6fb1b2b` (`z: move ZxR data to
 cards/z/zxr/zxr_data.c (R3 data)`). It moves the ZxR pincfg/optical/seq_hw,
@@ -416,19 +418,35 @@ include-order move) plus R1. Until those land, R3's data move alone leaves
 ### R4 — final gate
 
 Build, ZxR acceptance and the audit. A clean `tests/z-family-names.sh`
-(9/9 files) additionally requires R5 (or an audit exemption): R3 data
-leaves **165**, the R3 remainder leaves the 29 `creative_zxr_*` lines, and
-R5 clears those.
+(9/9 files) requires the R3 function/include remainder: R5 (`642498d`)
+leaves **136** (134 token + 2 include), and the R3 remainder clears them
+to **PASS, 0**. R5 is naming-only and does not replace R3.
 
-### R5 — `creative_zxr_*` family API naming
+### R5 — `creative_zxr_*` family API naming (`04n-r5-creative-zxr.md`)
 
-The 11 public `creative_zxr_*` functions are declared in
-`cards/common/creative.h` and called from `cards/common/pcm.c`,
-`cards/ae/ae_fx.c`, `creative_core.c` and `cards/z/zxr/*`. Either rename
-them (e.g. `creative_z_*`) across those files, or add an explicit
-`creative_zxr_` exception to `tests/z-family-names.sh` with the same
-rationale as `chip->zxr.*`. Until one of those lands, the audit cannot
-report `PASS`. This is a naming-only pass; no card behavior changes.
+There are 18 live `creative_zxr_*` identifiers plus two stale file-name
+comments. R5 renames the 16 family-facing functions to `z_*` across
+`cards/common/creative.h`, `cards/common/pcm.c`, `cards/ae/ae_fx.c`,
+`creative_core.c`, the family `cards/z/` files and `cards/z/zxr/*`. The
+two card-only functions stay in `cards/z/zxr/`: `creative_zxr_pcm_init`
+(the `.pcm_init` ops hook) and `creative_zxr_optical_shutdown` (called only
+from `zxr_core.c`). The public monitor wrapper becomes
+`z_monitor_sync_pcm`, because `z_monitor_sync` is already the static helper
+in `z_seq.c`.
+
+The 29 audited lines come from 11 of the 16 family functions; the other
+five (`dbpro_ready`, `wake_dbpro_node`, `line_in_prepare/restore`,
+`xcap_desc`) are called only from `cards/common/pcm.c`, so they are
+renamed for API consistency but do not change the audit count. The two
+stale comments (`creative_zxr_core.c`, `creative_zxr_infx.c`) are fixed to
+`zxr_core.c`/`zxr_data.c`; comments are not hits. No prefix exemption is
+added to `tests/z-family-names.sh`: a `creative_zxr_` hit in a family file
+is still a failure.
+
+R5 landed as `642498d`. At that commit the audit is **FAIL, 136** = 134
+token + 2 include; `PASS` needs the full R3 remainder as well. This is a
+naming-only pass; no card behavior changes. See
+`01s-audit-after-r5.md` for the measured per-file split.
 
 ## How to run
 
@@ -444,11 +462,11 @@ tests/z-family-names.sh ; echo "exit=$?"
 
 At commit `b358a62` (R2 applied): **FAIL**, exit 1, **688**
 offending lines (686 token + 2 include). Observed intermediate results:
-**183** after R1 (`71e446d`, 181 token + 2 include) and **165** after the
-R3 data move (`6fb1b2b`, 163 token + 2 include). Expected next: **29**
-after the R3 remainder. `PASS` needs R5 or an explicit `creative_zxr_`
-exemption. Do not treat those intermediate results as regressions.
+**183** after R1 (`71e446d`, 181 token + 2 include), **165** after the
+R3 data move (`6fb1b2b`, 163 token + 2 include) and **136** after R5
+(`642498d`, 134 token + 2 include). Expected next: **PASS, 0** after the
+R3 function/include remainder. Do not treat those intermediate results as
+regressions.
 
-The current source basis is `6fb1b2b` (R3 data, audit **165**); R3's
-function half and the include-order move are the next rename commit, then
-R5.
+The current source basis is `642498d` (R5, audit **136**); R3's function
+half and the include-order move are the next rename commit.

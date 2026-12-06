@@ -28,7 +28,8 @@ card. The driver is split by family and by card:
   probe skeleton. `cards/z/zx/` is still a planned card dir for the Zx ACM.
 - After R2/R3 the ZxR-only tables and profiles live in
   `cards/z/zxr/zxr_data.c`; the generic InFX/OutFX code lives in
-  `cards/z/z_fx.c`. There is no `zxr_outfx.c`, `zxr_infx.c` or `zxr_dsp.c`.
+  `cards/z/z_fx.c`, and the firmware/DSP policy in `cards/z/z_dsp.c`. The
+  old per-card `zxr_*` implementation files are gone.
 
 The build is a unity build: family and card `.c` files are included by the
 generic object they extend, so static helpers stay static. Every file under

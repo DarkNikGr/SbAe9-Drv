@@ -45,8 +45,8 @@ tree.
   descriptors, and `z_core.c`, `z_seq.c`, `z_fx.c`, `z_pcm.c` and `z_dsp.c`
   hold the shared family implementation. `z_fx.c` is the InFX/OutFX code;
   `cards/z/z/z.c` has the shared Z/Zx/Z SE quirks.
-- After R2/R3 there is no `cards/z/zxr/zxr_outfx.c`, `zxr_infx.c` or
-  `zxr_dsp.c`.
+- The per-card FX/DSP implementation files were folded into the shared
+  `z_fx.c`/`z_dsp.c` and the ZxR data file.
 - `cards/common/`: the generic engine.
 
 ## Docs

@@ -29,7 +29,7 @@ under `cards/<family>/`, and each card under `cards/<family>/<card>/`.
 | `cards/ae/ae9/` | AE-9 only: `ae9_core.c`, `ae9_bringup.c`, `ae9_post.c`, `ae9_out.c`, `ae9_tail.c`, `ae9_i2c.c`, `ae9.h` |
 | `cards/ae/ae7/` | AE-7 only: `ae7_core.c`, `ae7_fx.c`, `ae7_pcm.c`, `ae7_run.c`, `ae7_seq.c`, `ae7.h`, `ae7_state.h` |
 | `cards/z/` | Z family: `z_family.c` (include order), `z_cards.c`, `z.h`, and the shared `z_core.c`, `z_pcm.c`, `z_seq.c`, `z_fx.c`, `z_dsp.c` for ZxR / Z / Zx / Z SE |
-| `cards/z/zxr/` | ZxR only: `zxr_core.c`, `zxr_pcm.c`, `zxr_seq.c`, `zxr_data.c`, `zxr.h`. R2/R3 removed `zxr_dsp.c`, `zxr_infx.c` and `zxr_outfx.c` |
+| `cards/z/zxr/` | ZxR only: `zxr_core.c`, `zxr_pcm.c`, `zxr_seq.c`, `zxr_data.c`, `zxr.h`. C2-C4 moved the per-card FX/DSP code to `z_dsp.c`/`z_fx.c` and R3 moved the ZxR data to `zxr_data.c` |
 | `cards/z/z/` | Z / Zx / Z SE family quirks (scaffolding): `z.c`, `z_route.c` |
 | `cards/z/zse/` | Z SE probe skeleton (scaffolding): `zse.c`; `cards/z/zx/` is still planned |
 | `docs/cards/` | per-card user documentation |

@@ -231,7 +231,7 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZX`, `0x0025`, `11020025`, `SB-Zx`, `Z_PROFILE_Z_CAPS` plus `Z_CAP_FRONT_PANEL` |
 | `cards/z/z/z.c` | shared Z3 quirks; no Zx-specific ACM code yet |
-| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; there is no `zxr_outfx.c`/`zxr_infx.c` |
+| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; the ZxR tables/profiles are in `zxr/zxr_data.c` |
 | `cards/z/zx/zx.c` | **planned**; ACM/front-panel/jack quirks |
 | `cards/z/zx/` | **not created** |
 | Family sequence data | absent after C6b2: the Zx row has `.seq_hw == NULL`; C6c/C8b cover Z SE first, and Zx needs its own pins/streams before family routes can run |

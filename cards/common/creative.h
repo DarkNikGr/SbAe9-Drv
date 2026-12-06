@@ -313,6 +313,10 @@ struct creative_chip {
 		unsigned int	n_lost;		/* the signal went: restarted as silence */
 		unsigned int	n_stopped;	/* stream stopped moving with a signal */
 		const struct creative_xcap *cfg;	/* its descriptor at creation */
+
+/* What U Hear: extra capture slot 1, HDA input descriptor 2. */
+#define CREATIVE_XCAP_WUH 1
+#define CREATIVE_WUH_STREAM_IDX 2
 	} xcap[CREATIVE_XCAP_SLOTS];
 	unsigned int		mic_boost;	/* node 0x12 input amp, 10 dB steps */
 	unsigned int		mic_level;	/* 0..99 = mute, -89..+9 dB (default 99) */

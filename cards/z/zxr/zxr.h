@@ -12,10 +12,6 @@ struct zxr_outfx;
 #define ZXR_CAPTURE_TAG 2
 #define ZXR_WUH_ADC 0x0a
 
-/* What U Hear: extra capture slot 1, HDA input descriptor 2. */
-#define CREATIVE_XCAP_WUH 1
-#define CREATIVE_WUH_STREAM_IDX 2
-
 /* ZxR DBpro capture: TOSLINK in on input descriptor 1 (BAR0+0xa0) and the
  * RCA line-in on input descriptor 3 (BAR0+0xe0). The latter needs a fourth
  * input descriptor: on a controller with only three it would overlap the

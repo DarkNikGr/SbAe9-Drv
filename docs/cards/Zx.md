@@ -159,11 +159,67 @@ Tests: [z-family-config.sh](../../tests/z-family-config.sh) and
 [z-family-controls.sh](../../tests/z-family-controls.sh) (both skip until a
 bound Z-family card is present).
 
+## Opt-in hand-over (after Z support lands)
+
+The driver in this tree still refuses `0x0025`; it does not advertise the
+`z_family` option. The helper therefore refuses and changes nothing, and the
+in-tree `snd_hda_intel` + `ca0132` path keeps the card. It never unloads,
+unbinds or blacklists that driver.
+
+```sh
+scripts/z/z-enable --card zx --dry-run   # read-only; says the real run would refuse
+scripts/z/z-enable --status
+
+# after a driver build with z_family support is installed
+sudo scripts/z/z-enable --card zx
+sudo reboot
+scripts/z/z-enable --status
+```
+
+`--card zx` writes only subsystem `0x0025` into the generated
+`/etc/udev/rules.d/00-z-override.rules` and
+`/etc/modprobe.d/ae0-z-override.conf` (which also sets
+`options snd-hda-codec-creative z_family=1`). It also installs the shared
+`89-z-pipewire.rules`, `creative-z.conf` and `creative-z-output.conf` if they
+are missing. The ACM does not change the current shared PCM/profile map, so
+there is no Zx-specific profile yet.
+
+Rollback:
+
+```sh
+sudo scripts/z/z-enable --disable
+sudo reboot
+```
+
+`--disable` removes the generated hand-over; shared package/dkms files stay
+when they were already installed. It does not touch the running card.
+Enable refuses without `z_family` support, when another unrelated
+`install snd_hda_intel` line would win, or when an AE-9/AE-7 is present (one
+Creative card per PC). An AE-9/AE-7 fallback for an absent card is ignored;
+a ZxR fallback is compatible because the generated line also marks `0x0033`.
+
+After reboot, check the driver/override, `ACP_PROFILE_SET` and the profile:
+
+```sh
+BDF=$(lspci -D -d 1102:0012 | awk '$3 ~ /0025/ {print $1; exit}')
+cat /sys/bus/pci/devices/$BDF/driver_override
+readlink /sys/bus/pci/devices/$BDF/driver
+udevadm info --query=property --path=/sys/class/sound/cardN | grep ACP_PROFILE_SET
+pactl list cards short
+pactl list cards | grep -E 'Name:|Active Profile:|analog-stereo|analog-surround-51'
+tests/z-family-config.sh
+tests/z-family-controls.sh
+tests/z-family-smoke.sh
+```
+
+Full opt-in notes, the file table and rollback: [Z.md](Z.md#opt-in-hand-over-after-z-support-lands)
+and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-opt-in).
+
 ## Code / status
 
 | Item | Current state |
 | --- | --- |
-| `z_cards.c` descriptor | present: `Z_CARD_ZX`, `0x0025`, `11020025`, `SB-Zx`, `Z_SUBFAMILY_Z_CAPS` plus `Z_CAP_FRONT_PANEL` |
+| `z_cards.c` descriptor | present: `Z_CARD_ZX`, `0x0025`, `11020025`, `SB-Zx`, `Z_PROFILE_Z_CAPS` plus `Z_CAP_FRONT_PANEL` |
 | `cards/z/z/z.c` | shared Z3 quirks; no Zx-specific ACM code yet |
 | `cards/z/zx/zx.c` | **planned**; ACM/front-panel/jack quirks |
 | `cards/z/zx/` | **not created** |

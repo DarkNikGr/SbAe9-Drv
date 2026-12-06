@@ -10,7 +10,7 @@ packages (COPR, PPA, .deb) do all of this for you; see the
 3. [Hand the card to this driver](#3-hand-the-card-to-this-driver)
 4. [PipeWire profiles](#4-pipewire-profiles-stereo-and-51)
 5. [DDL bridge (optional)](#5-ddl-bridge-optional)
-6. [Testing a new build](#testing-a-new-build)
+6. [Testing a new build](#6-testing-a-new-build)
 
 Reboot after setup. A full power-off (PSU off) is the safest first start.
 
@@ -167,6 +167,86 @@ The udev rule matches by IDs, so moving the card only needs a re-run.
 - The override files find the card by its IDs, in any slot.
 - The module must load from the root filesystem (after `/lib/firmware` is
   available), which is what the dracut omit is for.
+
+### Sound Blaster Z, Zx and Z SE (opt-in)
+
+All three are PCI `1102:0012` and are selected by subsystem ID: Z
+`0023/0024/0027`, Zx `0025`, Z SE `0028`. They need a driver build that
+advertises the `z_family` option. The current 0.13.x tree does **not**, so
+the opt-in helper refuses and the in-tree `snd_hda_intel` + `ca0132` path
+keeps the card. Do not copy `config/z/z/00-z-override.rules` to `/etc` by
+hand: it covers all five IDs.
+
+`scripts/dkms-install.sh` already stages the Z files under
+`/usr/share/creative-ae9/z/` and installs the shared `89-z-pipewire.rules`,
+`creative-z.conf` and `creative-z-output.conf`. Those are guarded by
+`DRIVERS=="snd-hda-codec-creative"` and are inert without the hand-over.
+The override itself stays inactive.
+
+Once the installed module shows a `z_family` line in
+`modinfo -F parm snd-hda-codec-creative`:
+
+```sh
+# read-only preview (the current tree prints that enable would refuse)
+scripts/z/z-enable --card zx --dry-run
+scripts/z/z-enable --status
+
+# choose one: z, zx or zse
+sudo scripts/z/z-enable --card zx
+sudo reboot
+scripts/z/z-enable --status
+```
+
+The helper writes:
+
+- `/etc/udev/rules.d/00-z-override.rules` - generated, only the selected
+  subsystem(s);
+- `/etc/modprobe.d/ae0-z-override.conf` - generated
+  `options snd-hda-codec-creative z_family=1` and `install snd_hda_intel`
+  fallback for the same IDs (it also marks the ZxR `0033` when
+  `ae0-zxr-override.conf` is active);
+- `/etc/udev/rules.d/89-z-pipewire.rules` plus the shared profile set and
+  output path, if they are missing;
+- `/var/lib/creative-ae9/z-enable.files`, the rollback manifest.
+
+Enable refuses if `z_family` is absent, if another unrelated
+`install snd_hda_intel` line would win, or if an AE-9/AE-7 is present (one
+Creative card per PC is supported). A packaged AE-9/AE-7 fallback for a card
+that is not in the PC is ignored; a ZxR fallback is compatible because the
+generated line also marks `0x0033`. modprobe runs only the first matching
+install line, so do not force two unrelated ones together.
+
+After reboot, check the hand-over and the profile:
+
+```sh
+BDF=$(lspci -D -d 1102:0012 | awk '$3 ~ /002[34578]/ {print $1; exit}')
+cat /sys/bus/pci/devices/$BDF/driver_override
+readlink /sys/bus/pci/devices/$BDF/driver
+udevadm info --query=property --path=/sys/class/sound/cardN | grep ACP_PROFILE_SET
+pactl list cards short
+pactl list cards | grep -E 'Name:|Active Profile:|analog-stereo|analog-surround-51'
+pactl set-card-profile <card-name> output:analog-stereo+input:analog-stereo
+tests/z-family-config.sh
+tests/z-family-controls.sh
+tests/z-family-smoke.sh
+```
+
+Rollback:
+
+```sh
+sudo scripts/z/z-enable --disable
+sudo reboot
+```
+
+`--disable` removes the generated override and fallback, and the shared 89
+rule/profile only when this helper installed them. It does not unbind the
+running card or blacklist the in-tree driver; the next boot returns the card
+to `snd_hda_intel` + `ca0132`. For Z SE (`0028`, a 2020 ID), an older
+in-tree `ca0132` may not bind the card after rollback.
+
+Card-specific details: [Z](cards/Z.md#opt-in-hand-over-after-z-support-lands),
+[Zx](cards/Zx.md#opt-in-hand-over-after-z-support-lands),
+[Z SE](cards/ZSE.md#opt-in-hand-over-after-z-support-lands).
 
 ### The Sound Blaster AE-7 (experimental)
 

@@ -2,8 +2,10 @@
 
 Status: **scaffolding**. The Z SE is the 2020-new Z3-family card (Z / Zx /
 Z SE); it has no ACM and adds the 33-file SpeakerEq model list and 11
-microphone-EQ presets. It is not yet bound by `snd-hda-codec-creative`; do not
-treat the current tree as Z SE support.
+microphone-EQ presets. A build-only `cards/z/zse/zse.c` skeleton exists
+(ops stubs return `-EOPNOTSUPP`), but it is not bound by
+`snd-hda-codec-creative`; do not treat the current tree as Z SE support.
+Readiness: [READINESS.md](../dev/reverse/READINESS.md).
 
 Sources: [02-command](../dev/reverse/02-command.md),
 [02b controls](../dev/reverse/02b-z-controls.md),
@@ -171,17 +173,77 @@ Tests: [z-family-config.sh](../../tests/z-family-config.sh) and
 [z-family-controls.sh](../../tests/z-family-controls.sh); both skip until a
 bound Z-family card is present.
 
+## Opt-in hand-over (after Z support lands)
+
+The driver in this tree still refuses `0x0028`; it does not advertise the
+`z_family` option. The helper refuses and changes nothing, and the in-tree
+`snd_hda_intel` + `ca0132` path keeps the card. It never unloads, unbinds or
+blacklists that driver.
+
+```sh
+scripts/z/z-enable --card zse --dry-run   # read-only; says the real run would refuse
+scripts/z/z-enable --status
+
+# after a driver build with z_family support is installed
+sudo scripts/z/z-enable --card zse
+sudo reboot
+scripts/z/z-enable --status
+```
+
+`--card zse` writes only subsystem `0x0028` into the generated
+`/etc/udev/rules.d/00-z-override.rules` and
+`/etc/modprobe.d/ae0-z-override.conf` (which also sets
+`options snd-hda-codec-creative z_family=1`). It also installs the shared
+`89-z-pipewire.rules`, `creative-z.conf` and `creative-z-output.conf` if they
+are missing. No Z SE-only profile is installed: `SpeakerEqConfigs` and
+`VoiceEq` are Command app data, not PipeWire mappings.
+
+Rollback:
+
+```sh
+sudo scripts/z/z-enable --disable
+sudo reboot
+```
+
+`--disable` removes the generated hand-over; shared package/dkms files stay
+when they were already installed. It does not touch the running card.
+Enable refuses without `z_family` support, when another unrelated
+`install snd_hda_intel` line would win, or when an AE-9/AE-7 is present (one
+Creative card per PC). An AE-9/AE-7 fallback for an absent card is ignored;
+a ZxR fallback is compatible because the generated line also marks `0x0033`.
+
+Z SE is a 2020 codec ID: an older in-tree `ca0132` may not bind `0x0028`
+after rollback, so the card can be left without a driver on an old kernel.
+The helper does not work around that by blacklisting or force-unbinding.
+
+After reboot, check the driver/override, `ACP_PROFILE_SET` and the profile:
+
+```sh
+BDF=$(lspci -D -d 1102:0012 | awk '$3 ~ /0028/ {print $1; exit}')
+cat /sys/bus/pci/devices/$BDF/driver_override
+readlink /sys/bus/pci/devices/$BDF/driver
+udevadm info --query=property --path=/sys/class/sound/cardN | grep ACP_PROFILE_SET
+pactl list cards short
+pactl list cards | grep -E 'Name:|Active Profile:|analog-stereo|analog-surround-51'
+tests/z-family-config.sh
+tests/z-family-controls.sh
+tests/z-family-smoke.sh
+```
+
+Full opt-in notes, the file table and rollback: [Z.md](Z.md#opt-in-hand-over-after-z-support-lands)
+and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-opt-in).
+
 ## Code / status
 
 | Item | Current state |
 | --- | --- |
-| `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_SUBFAMILY_Z_CAPS` |
+| `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_PROFILE_Z_CAPS` |
 | `cards/z/z/z.c` | shared Z3 quirks |
-| `cards/z/zse/zse.c` | **planned**; model/SpeakerEq quirks |
-| `cards/z/zse/` | **not created** |
+| `cards/z/zse/zse.c` | **present, build-only**: ops stubs return `-EOPNOTSUPP`; no root path |
+| `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
 | Probe/bring-up | not bound; current non-ZxR path is the AE path |
 | PCM/FX/capture | family code not yet wired for Z SE |
-| Tests | smoke/controls/config scripts exist; Z SE card not available here |
+| Tests | smoke/controls/config scripts exist; probe script SKIPs without a Z SE card; no Z SE card available here |
 
 The descriptor is in `cards/z/z_cards.c`; the family include order is
 `cards/z/z_family.c`. The current probe still uses `creative_is_zxr()` and

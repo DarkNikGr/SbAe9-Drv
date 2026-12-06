@@ -51,4 +51,89 @@ A quick check for any Z-family card:
 tests/z-family-smoke.sh
 ```
 
+## Opt-in hand-over (after Z support lands)
+
+The Z/Zx/Z SE files in `config/z/z/` are staged, but the driver in this tree
+does **not** advertise the `z_family` module option yet. Until it does, keep
+the in-tree `snd_hda_intel` + `ca0132` fallback: the helper below refuses,
+changes nothing and never unloads, unbinds or blacklists that driver.
+
+Use the helper from the source tree (it is not installed by
+`scripts/dkms-install.sh` yet):
+
+```sh
+# read-only preview; this tree prints that the real command would refuse
+scripts/z/z-enable --card z --dry-run
+scripts/z/z-enable --status
+
+# after a driver build with z_family support is installed
+sudo scripts/z/z-enable --card z
+sudo reboot
+scripts/z/z-enable --status
+```
+
+`--card z` writes only the Z subsystems (`0x0023`, `0x0024`, `0x0027`).
+`--card zx` writes `0x0025`; `--card zse` writes `0x0028`. Do not copy the
+family-wide `config/z/z/00-z-override.rules` by hand: it covers all five IDs.
+
+### What enable writes
+
+| File | Contents |
+| --- | --- |
+| `/etc/udev/rules.d/00-z-override.rules` | generated `driver_override` rule for the selected subsystem(s) only |
+| `/etc/modprobe.d/ae0-z-override.conf` | generated `options snd-hda-codec-creative z_family=1` and `install snd_hda_intel` fallback for the same IDs; includes `0x0033` only when `ae0-zxr-override.conf` is active |
+| `/etc/udev/rules.d/89-z-pipewire.rules` | shared copy; guarded by `DRIVERS=="snd-hda-codec-creative"` |
+| `/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf` | shared ACP profile set |
+| `/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf` | shared output path (Master only) |
+
+A manifest at `/var/lib/creative-ae9/z-enable.files` records what the helper
+installed. The shared 89 rule and profile set are left in place by
+`--disable` when `dkms-install.sh` or a package already installed them; they
+are inert without the override.
+
+Safety rules:
+
+- Enable refuses if `modinfo -F parm snd-hda-codec-creative` has no
+  `z_family` line, or if another unrelated `install snd_hda_intel` line
+  would win. A packaged AE-9/AE-7 fallback is ignored while that card is
+  absent; if an AE-9 or AE-7 is in the PC, one Creative card per PC is the
+  supported setup, so it refuses. A ZxR fallback is compatible: the
+  generated line also marks `0x0033`.
+- The new rule applies at the next boot; the helper does not hand over the
+  running card.
+- For Z SE (`0x0028`) the stock fallback is less certain: it is a 2020 ID,
+  so an older in-tree `ca0132` may not bind it after rollback.
+
+### Test after reboot
+
+```sh
+BDF=$(lspci -D -d 1102:0012 | awk '$3 ~ /002[34578]/ {print $1; exit}')
+cat /sys/bus/pci/devices/$BDF/driver_override
+readlink /sys/bus/pci/devices/$BDF/driver
+udevadm info --query=property --path=/sys/class/sound/cardN |
+  grep ACP_PROFILE_SET
+pactl list cards short
+pactl list cards | grep -E 'Name:|Active Profile:|analog-stereo|analog-surround-51'
+tests/z-family-config.sh
+tests/z-family-controls.sh
+tests/z-family-smoke.sh
+```
+
+### Rollback
+
+```sh
+sudo scripts/z/z-enable --disable
+sudo reboot
+```
+
+`--disable` removes the generated override and fallback, and the shared
+files only when this helper installed them. It does not unbind the running
+card or blacklist `snd_hda_intel`; the next boot returns the card to the
+stock path. Use `--card z` with `--disable` only to guard against removing a
+different card's active opt-in.
+
+The hardware map, profile set and remaining unknowns are in
+[02c](../dev/reverse/02c-z-alsa-map.md) and
+[05f](../dev/reverse/05f-z-config-plan.md).
+
 Back to the [card index](README.md) · [README](../../README.md)

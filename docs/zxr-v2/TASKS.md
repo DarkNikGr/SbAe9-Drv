@@ -392,3 +392,17 @@ Licensed DDL/DTS and ASIO/ALchemy/EAX stay explicit exclusions.
 |---|---|---|---|
 | S | SBC Master mute toggle | SBC `zxr-v2` | ses_db6d2c14effeWq8hnOhqnLiWVj |
 | M | AudioMon muted indicator | AudioMon `zxr-v2` | ses_db6d2b224ffeSHM926e62XoJOR |
+
+## Wave 9 results and final gates (2026-12-06)
+
+- SBC `dffd6ea` Master mute toggle (593 tests), AudioMon `1d47bd5` muted
+  indicator (149 tests); both pushed.
+- Master Playback Switch: 18/18; DBpro rates: 14/0/4 (source lock pending);
+  6ch 88.2/96k: closed.
+- `tests/zxr-acceptance.sh --with-hardware --release-pipewire`:
+  Steps 12 PASS, Checks **287 PASS / 0 FAIL / 14 SKIP**.
+- `tests/zxr-testsuite.sh --with-reload --strict-parity`:
+  **79 PASS / 0 FAIL / 3 SKIP**.
+- Final parity buckets: **19 closed / 9 mandated / 6 residual**.
+  Remaining items need a Windows SCP/boot trace, a licensed encoder, a
+  receiver, or a matching DBpro source; no known default-path audio loss.

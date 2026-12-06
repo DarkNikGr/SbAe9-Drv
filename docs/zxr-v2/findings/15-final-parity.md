@@ -19,9 +19,9 @@ The objective was "100% like Windows". At this commit:
 
 | Bucket | Count | Meaning |
 | --- | ---: | --- |
-| Closed | **18** | Implemented, with a committed test and/or captured hardware output. |
+| Closed | **19** | Implemented, with a committed test and/or captured hardware output. |
 | Open — mandated evidence items | **9** | Cannot be closed with the evidence in hand; listed in §4.1. |
-| Open — residual verification/cleanup | **7** | Real but narrower than the nine; listed in §4.2. |
+| Open — residual verification/cleanup | **6** | Real but narrower than the nine; listed in §4.2. |
 | Excluded from the denominator | 6 | Windows APIs/branding/hardware that are not ZxR behaviors; §5. |
 
 There is **no known audio-loss or crash gap** on the default path. The
@@ -29,6 +29,14 @@ default firmware (`ctefx.bin`) and the processed/Direct routes are the
 verified configuration. The one high-risk area is the **opt-in** Windows
 firmware audio ABI, which is isolated behind `zxr_winfw=1` and does not
 affect the default.
+
+Final wave 8/9 update (2026-12-06): R2 (6ch 88.2/96k) is **closed** by a
+hardware rate check; **Master Playback Switch** and profile Mic EQ/polarity
+are implemented (SBC `dffd6ea`/`f5c445f`, AudioMon `1d47bd5`); DBpro rates
+(44.1/48/88.2/96) are implemented and advertised, with the matching-source
+lock still pending (O8). Final gates: acceptance **287 PASS / 0 FAIL / 14
+SKIP**, strict suite **79 PASS / 0 FAIL / 3 SKIP**. Buckets are now
+**19 closed / 9 mandated / 6 residual**.
 
 The headline "every feature the hardware has" is met for the closed rows.
 Literal "100% like Windows" cannot be claimed until the nine mandated items

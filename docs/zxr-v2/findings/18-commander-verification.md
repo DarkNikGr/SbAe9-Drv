@@ -226,6 +226,39 @@ Removed from earlier attempts after re-checking the captures:
 Remaining non-default behaviour is opt-in and off by default:
 `zxr_winfw` (Windows firmware ABI) and `zxr_dsp_volume` (0x32 master path).
 
+## 6.5 Board identification (no config needed)
+
+Creative's 2014 and 2020 `ctHda.inf` map the whole Z-family PCI subsystem
+set (`0x0010`, `0x0023`, `0x0024`, `0x0025`, `0x0027`, `0x0028`, `0x0033`)
+to the same Sound Blaster Z driver.  The board is decided by the **codec**
+subsystem ID, exactly as the in-tree `ca0132.c` does it:
+
+```
+SND_PCI_QUIRK(0x1102, 0x0010, "Sound Blaster Z", QUIRK_SBZ)
+SND_PCI_QUIRK(0x1102, 0x0033, "Sound Blaster ZxR", QUIRK_SBZ)
+...
+sbz_detect_quirk(): 0x11020033 -> ZxR, 0x1102003f -> DBpro, else Z
+```
+
+`0x0010` is reused by several boards (pci.ids lists it for an Audigy Fx;
+the 2014 INF calls it Recon3D, the 2020 INF Sound Blaster Z), so it cannot
+identify a ZxR by itself.  The driver now claims the Z family and lets
+`zxr_identify()` confirm the codec (`0x11020033` + `0x1102003f`); `zxr=BDF`
+is only an optional slot restriction, so no per-slot configuration is
+needed for the ZxR.
+
+## 6.6 Commander preset/profile import
+
+The Commander package ships **35 ten-band EQ presets** with separate
+Speaker/Headphone curves and **25 SBX profiles** (24 menu entries plus
+`BaseProfile`).  Both are byte-identical in the ZxR, AE5, AE5Plus, AE7,
+AE9, AE9PE, Z, ZSE and Zx packages (verified with a per-file comparison);
+only the USB G6/X3 packages differ.  They are imported into the SBC
+(`sbcommand/commander_data.py`, generated from `trace/COMMANDER-RE.md`):
+the EQ picker applies the actual curve via `set_eq_db`, profiles carry
+`fx`/`fx_hp`, and `card.apply()` selects the headphone set on that output.
+SBC tests: 594 OK.
+
 ## 7. Remaining gaps (evidence-backed)
 
 1. **Master/Mic mixer path** — `0x32/02..04` and `0x37/01..03` (see §4).

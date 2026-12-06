@@ -1,21 +1,34 @@
-# ZxR: Windows firmware experiment (opt-in)
+# ZxR: Windows firmware experiment (historical)
 
-The ZxR driver normally loads `/lib/firmware/ctefx.bin` (`dcf71cab…`), the
-linux-firmware image. Windows' ZxR driver loads a different pair taken from
-`ctHda.sys`: the 655436-byte main image `90ba1de2…` plus the 432-byte row-1
-overlay `ecc0740b…`, then runs a MASTERCONTROL handshake. This document
-describes the opt-in experiment that loads the Windows pair, how to extract
-and verify it, and how to roll back.
+> **Historical record.** The `zxr_winfw` and `zxr_winfw_abi` module options
+> described here have been **removed from the current tree**.
+> `modinfo -p snd-hda-codec-creative` no longer lists them, and the
+> extractor (`scripts/z/zxr/zxr-extract-win-firmware.py`) and companion
+> test (`tests/zxr-v7-fwabi.sh`) are **not present** either. The commands
+> below are kept as a record of the experiment, not as current
+> instructions. The ZxR always loads the linux-firmware `ctefx.bin` path
+> now, and remains the Z-family regression baseline.
 
-It is **off by default** and has **not been tested on hardware yet**. The
-default path is unchanged.
+The ZxR driver loads `/lib/firmware/ctefx.bin` (`dcf71cab…`), the
+linux-firmware image. Windows' ZxR driver loads a different pair taken
+from `ctHda.sys`: the 655436-byte main image `90ba1de2…` plus the
+432-byte row-1 overlay `ecc0740b…`, then runs a MASTERCONTROL handshake.
+This document records the removed opt-in experiment that loaded the
+Windows pair, how it was extracted and verified, and how rollback worked.
+It is kept for the evidence trail.
+
+The experiment was **off by default**. The last live test (2026-12-06)
+still produced silence, and the code was removed because it added no
+capability over `ctefx.bin` and needed non-redistributable files. The
+default `ctefx.bin` path was unchanged throughout. The current firmware
+policy is in `cards/z/z_dsp.c`.
 
 Evidence: [findings/04-firmware.md](zxr-v2/findings/04-firmware.md) and
 [findings/11-firmware-selector.md](zxr-v2/findings/11-firmware-selector.md).
 
 ## What is different
 
-| | default (`ctefx.bin`) | experiment (`zxr_winfw=1`) |
+| | default (`ctefx.bin`) | experiment (`zxr_winfw=1`, removed) |
 |---|---|---|
 | main image | `dcf71cab…f1440c9f`, 655436 B | `90ba1de2…7287e86`, 655436 B |
 | boot overlay | none | `ecc0740b…712dfe1c`, 432 B, FLS row 1 |
@@ -28,17 +41,19 @@ Evidence: [findings/04-firmware.md](zxr-v2/findings/04-firmware.md) and
 
 The last three rows are the wave-7 ABI steps from
 [findings/14-win-firmware-routing.md](zxr-v2/findings/14-win-firmware-routing.md).
-`zxr_winfw_abi` defaults to 1 (Windows behaviour) and can be set to 0 on the
-module line to return to the earlier image+handshake-only experiment.
+`zxr_winfw_abi` defaulted to 1 (Windows behaviour) and could be set to 0
+on the module line to return to the earlier image+handshake-only
+experiment. Neither option exists in the current module.
 
 The overlay writes 78 words to XRAM `0xb7b10` and the jump table at
 `0x3f3a0`; neither is present in the main image. The main image's `0x80020`
 data section differs substantially from `ctefx.bin` (13.9 % of words equal),
-which is why this is an experiment, not a parity fix.
+which is why this was an experiment, not a parity fix.
 
-## Windows ABI order (wave 7, `zxr_winfw=1`)
+## Windows ABI order (historical, wave 7)
 
-With `zxr_winfw_abi=1` (the default) the bring-up is:
+This is what the removed experiment did with `zxr_winfw_abi=1`; none of
+it is reachable in the current module.
 
 ```
 DSP_INIT, 0x40004 = 0, FLS main image, run
@@ -53,25 +68,32 @@ playback prepare: 0x18b008 read, write | 0x08, write & ~0x08
 playback stop/close: 0x18b008 read, write & ~0x08
 ```
 
-`zxr_winfw_abi=0` removes the three `0x18b008` lines, the two post-load
-defaults and the write-only unmute; the image and handshake stay the same.
+`zxr_winfw_abi=0` removed the three `0x18b008` lines, the two post-load
+defaults and the write-only unmute; the image and handshake stayed the
+same.
 
-## Risk
+## Risk (historical)
 
 * The main image swap changes the DSP's `0x80020` data area. Audio may sound
   different or break.
 * The overlay is a real code/jump-table patch. A wrong row or a failed
   halfway transfer can arm DSP DMA and leave the card silent until a power
   cycle. The selector report records this failure class for the AE-9 path.
-* The handshake has 2 s timeouts. On failure the driver logs, frees the DMA
-  channel and falls back to `ctefx.bin`; if `card_hung` is set it does not
-  start another transfer.
-* Do this on one card, with no playback/recording stream running, and keep
+* The handshake has 2 s timeouts. On failure the driver logged, freed the
+  DMA channel and fell back to `ctefx.bin`; if `card_hung` was set it did
+  not start another transfer.
+* This ran on one card, with no playback/recording stream running, and kept
   the machine's power switch reachable.
 
-Do not make this the default. Do not ship the extracted blobs in the repo.
+The experiment was never made the default, and the extracted blobs were
+never shipped in the repo.
 
-## Extract from your own driver
+## Extract from your own driver (historical)
+
+The extractor used by the experiment is **not in this tree**. The commands
+below are the historical ones; in the current checkout they fail because
+the file does not exist. Use them only with an old checkout that still has
+`scripts/z/zxr/zxr-extract-win-firmware.py`.
 
 The 2020 package (`SBZxRDriverInstaller.exe`, driver 6.0.102.0074) has
 `ctHda.sys` at:
@@ -82,21 +104,21 @@ release/SBZxRDriverInstaller_x/pf/Creative/Sound Blaster Z Series Driver/
 sha256 6171afae64edf4af1a526820439f4dc17414fbdb53b1d8c3543baade77b99c4a
 ```
 
-Run the extractor from the driver source tree:
+At the time, the extractor was run from the driver source tree:
 
 ```
 sudo scripts/z/zxr/zxr-extract-win-firmware.py /path/to/ctHda.sys
 ```
 
-It walks every FLS chain, matches both images by size, segment layout and
-SHA-256, prints the offsets and writes:
+It walked every FLS chain, matched both images by size, segment layout and
+SHA-256, printed the offsets and wrote:
 
 ```
 /lib/firmware/creative-zxr/ctefx-win.bin            655436 B
 /lib/firmware/creative-zxr/ctefx-win-overlay.bin       432 B
 ```
 
-A dry run (no write) and a custom directory work too:
+A dry run (no write) and a custom directory worked too:
 
 ```
 scripts/z/zxr/zxr-extract-win-firmware.py --dry-run /path/to/ctHda.sys
@@ -110,44 +132,51 @@ Expected images:
 ecc0740bde7ead2be16526edb9d6089ca6413c672679ceeb33b0f13b712dfe1c  ctefx-win-overlay.bin
 ```
 
-Verify the written files and the segment headers:
+To verify the written files and the segment headers, the historical check
+was:
 
 ```
 sha256sum /lib/firmware/creative-zxr/ctefx-win.bin \
           /lib/firmware/creative-zxr/ctefx-win-overlay.bin
+# Historical: the current module has no zxr_winfw parameter, so this
+# grep prints nothing (and exits 1).
 modinfo -p snd-hda-codec-creative | grep zxr_winfw
 ```
 
-A different layout-matching build is refused unless `--force` is given; it is
-untested.
+A different layout-matching build was refused unless `--force` was given;
+it was untested.
 
-## Enable the experiment
+## Enable the experiment (historical)
 
-Load the module (or reboot) with `zxr_winfw=1`. One-shot:
+Do **not** use these lines on the current tree: they name options that are
+no longer module parameters, so `modprobe` logs an unknown-parameter
+warning. They record how the experiment was enabled at the time.
+
+At the time, the module or a reboot was loaded with `zxr_winfw=1`. One-shot:
 
 ```
 sudo modprobe -r snd-hda-codec-creative
 sudo modprobe snd-hda-codec-creative zxr_winfw=1
 ```
 
-`zxr_winfw_abi` defaults to 1, so this runs the Windows ABI steps too. To
+`zxr_winfw_abi` defaulted to 1, so this ran the Windows ABI steps too. To
 keep only the image and handshake (the earlier experiment, or to isolate a
-regressing ABI step), add `zxr_winfw_abi=0`:
+regressing ABI step), `zxr_winfw_abi=0` was added:
 
 ```
 sudo modprobe snd-hda-codec-creative zxr_winfw=1 zxr_winfw_abi=0
 ```
 
-Persistent (keep the file so rollback is one edit):
+Persistent (keeping the file so rollback was one edit):
 
 ```
 echo 'options snd-hda-codec-creative zxr_winfw=1' |
     sudo tee /etc/modprobe.d/zxr-win-firmware.conf
 ```
 
-The options are read at load only (`0444`, not writable at runtime).
+The options were read at load only (`0444`, not writable at runtime).
 
-Expected kernel log on success (the three `winfw-abi` lines appear only
+Expected kernel log on success (the three `winfw-abi` lines appeared only
 with `zxr_winfw_abi=1`; the playback lines after the first stream):
 
 ```
@@ -165,7 +194,7 @@ ZxR winfw-abi: playback start 0x18b008 pulse ...
 ZxR winfw-abi: playback stop 0x18b008 ... (bit 3 clear)
 ```
 
-On a missing file or a failed handshake it logs why and then loads the
+On a missing file or a failed handshake it logged why and then loaded the
 default image:
 
 ```
@@ -179,7 +208,11 @@ Informational readback (not a gate; Windows ZxR does not poll it):
 0x3f3b4 = 0x04000086
 ```
 
-## Rollback
+## Rollback (historical)
+
+With the option removed, a current reload already takes the default
+`ctefx.bin` path. These were the rollback steps while the experiment
+existed:
 
 1. Stop audio.
 2. Remove the option (or set it to 0) and reload:
@@ -192,41 +225,47 @@ Informational readback (not a gate; Windows ZxR does not poll it):
 4. If the card is reported hung (`card_hung` in `dmesg`, bus mastering
    disabled), only a power cycle is guaranteed to restore it.
 
-Rollback does not require removing the extracted files: they are ignored
-while `zxr_winfw` is 0.
+Rollback did not require removing the extracted files: they were ignored
+while `zxr_winfw` was 0.
 
-## Still needs a live test
+## What the experiment never established
 
-No module was loaded for this change. The code compiles and the extractor was
-run against the 2020 driver, but the following are unproven:
+The experiment was removed before these were established:
 
 * that the Windows main image plus this overlay brings the ZxR up on Linux;
 * that `0x0b` carries row 1 on the real board (the selector report says the
   loader writes the row index, 1; the brief's "0x0b = 0" is not what
   `11-firmware-selector.md` §4.1/§8.3 documents);
-* whether the wave-7 ABI steps are the missing piece: compare
+* whether the wave-7 ABI steps were the missing piece: compare
   `zxr_winfw=1 zxr_winfw_abi=1`, `zxr_winfw=1 zxr_winfw_abi=0` and
   `zxr_winfw=0` with the same 1 kHz playback + What U Hear capture;
 * audio after the patch: loopback/capture at 44.1/48/96/192 kHz, SBX/EQ/Scout
   toggles, headphone/speaker relays, suspend/resume, ten cold boots.
 
-`tests/zxr-v7-fwabi.sh` is the read-only companion: it SKIPs unless the
-running module has `zxr_winfw=1`, checks the log for the exact ABI lines and
-prints the manual playback/capture and A/B-recovery steps.
+The removed companion test, `tests/zxr-v7-fwabi.sh`, was the read-only
+check: it SKIPped unless the running module had `zxr_winfw=1`, checked the
+log for the exact ABI lines and printed the manual playback/capture and
+A/B-recovery steps. It is not part of the current tree.
 
-## Files
+## Files (current locations)
 
-* `creative_zxr_dsp.c` — options, Windows load path, ZxR handshake, fallback.
-* `creative_zxr_seq.c` — `0x18b008` hold helpers, post-load defaults, the
-  forced write-only unmute.
-* `creative_zxr_core.c` — ABI lifecycle at DSP bring-up, playback start and
-  stop.
-* `creative_ae9_dsp.c` — `dspxfr_image_chan()` so the overlay can use the
-  channel allocated with `0x0a`; the existing callers still pass 0.
-* `scripts/z/zxr/zxr-extract-win-firmware.py` — the extractor.
-* `tests/zxr-v7-fwabi.sh` — read-only ABI/log test and manual A/B notes.
+The experiment lived in the old per-card files, which no longer exist. The
+current files that contain the surviving code and data are:
 
-## Live result (2026-12-06, this machine)
+* `cards/z/z_dsp.c` — firmware/DSP policy; the Windows-firmware branch has
+  been removed.
+* `cards/z/zxr/zxr_seq.c` — ZxR sequence helpers.
+* `cards/z/zxr/zxr_core.c` — ZxR core.
+* `cards/z/zxr/zxr_pcm.c` — ZxR PCM devices.
+* `cards/z/z_fx.c` — shared InFX/OutFX code, with the ZxR profile data in
+  `cards/z/zxr/zxr_data.c`.
+* `cards/common/dsp.c` — shared DSP engine, including
+  `dspxfr_image_chan()`.
+* Extractor `scripts/z/zxr/zxr-extract-win-firmware.py` — **removed**,
+  not in this tree.
+* Test `tests/zxr-v7-fwabi.sh` — **removed**, not in this tree.
+
+## Live result (2026-12-06, this machine; historical)
 
 `insmod ... zxr_winfw=1` loaded the Windows pair and completed the handshake:
 
@@ -239,24 +278,25 @@ DSP ready (Windows ctefx-win.bin + ctefx-win-overlay.bin, 0x40004 = 1)
 
 The card registered and the control surface worked, but a 1 kHz stereo
 playback produced **silence** on the What U Hear capture (RMS 0) while the
-same test with the default `ctefx.bin` gives a strong signal (RMS 167833105).
-The Windows image is therefore not a drop-in replacement: the Linux DSP
-routing/command programming does not match that firmware's ABI.
+same test with the default `ctefx.bin` gave a strong signal (RMS 167833105).
+The Windows image was therefore not a drop-in replacement: the Linux DSP
+routing/command programming did not match that firmware's ABI.
 
-Decision: `zxr_winfw` stays **default 0** and is documented as an
-experiment. Closing this gap needs a Windows DSP-command trace to port the
-routing/effect command set, not just the image and handshake.
+At the time the decision was that `zxr_winfw` stayed **default 0** and was
+documented as an experiment. Closing this gap needed a Windows DSP-command
+trace to port the routing/effect command set, not just the image and
+handshake. The option has since been removed.
 
-## Wave 7 status
+## Wave 7 status (historical)
 
-The three ABI steps in this document are compiled but not yet run on
-hardware. The silence result above still describes `zxr_winfw_abi=0` and the
-pre-wave-7 build. Use `tests/zxr-v7-fwabi.sh` for the read-only log check
-and the manual 1 kHz playback + What U Hear A/B; the pass criterion is a
-non-zero capture RMS with `zxr_winfw=1 zxr_winfw_abi=1`, measured against
-both `zxr_winfw_abi=0` and `zxr_winfw=0` on the same card and file.
+The three ABI steps in this document were compiled but never validated on
+hardware. The silence result above still describes `zxr_winfw_abi=0` and
+the pre-wave-7 build. The removed test was to be used for the read-only log
+check and the manual 1 kHz playback + What U Hear A/B; the pass criterion
+was a non-zero capture RMS with `zxr_winfw=1 zxr_winfw_abi=1`, measured
+against both `zxr_winfw_abi=0` and `zxr_winfw=0` on the same card and file.
 
-## ABI experiment result (2026-12-06)
+## ABI experiment result (2026-12-06; historical)
 
 With `zxr_winfw=1 zxr_winfw_abi=1`, the driver applied the report's three
 differences:
@@ -270,7 +310,15 @@ playback start/stop 0x18b008 pulses
 
 The card still produced **silence** on the What U Hear capture (RMS 0) while
 the default `ctefx.bin` path immediately after gave RMS 161826489. The ABI
-steps are not sufficient: the Windows image still diverges in its boot/router
-state. Closing this needs a Windows boot/SCP trace (or porting the full
-Windows init/tail sequence), not more blind writes. `zxr_winfw` remains
-default 0; `zxr_winfw_abi` only applies with it.
+steps were not sufficient: the Windows image still diverged in its
+boot/router state. Closing this needed a Windows boot/SCP trace (or porting
+the full Windows init/tail sequence), not more blind writes. The
+experiment has since been removed.
+
+## Current status
+
+The ZxR always loads the linux-firmware `ctefx.bin` path and is the
+Z-family regression baseline. The Z, Zx and Z SE paths remain scaffolding:
+only the Z SE (`0028`) probe skeleton is present, Z/Zx are still refused,
+and nothing in this document implies support for those cards or for the
+Windows image.

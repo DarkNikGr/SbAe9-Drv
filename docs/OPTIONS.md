@@ -108,8 +108,10 @@ head-unit poll, volume display and knob.
   not hand the card over. `ae9-z-enable --card z|zx|zse` writes
   `options snd-hda-codec-creative z_family=1` together with the PCI
   override. In the current bring-up only the Z SE (`0028`) probe path is
-  opened; Z/Zx remain refused. This does not bind a ZxR (it is always
-  accepted) and is ignored by the AE-9/AE-7.
+  opened; Z/Zx remain refused. This is scaffolding, not Z/Zx/Z SE
+  support. The ZxR is always accepted, is unaffected by `z_family`, and
+  remains the Z-family regression baseline; the option is ignored by the
+  AE-9/AE-7.
 
 - `z_probe_ready` (0, read-only bitmask): the Z-family cards
   whose probe completed and created PCM 0 plus the Master controls. Bits:
@@ -126,21 +128,12 @@ and [Z.md](cards/Z.md#opt-in-hand-over-after-z-support-lands).
 
 ### Sound Blaster ZxR (experimental)
 
-- `zxr_winfw` (0): load the exact firmware pair the Windows ZxR driver embeds
-  in `ctHda.sys` (main image + 432-byte row-1 overlay) and run its
-  MASTERCONTROL handshake, instead of the default `ctefx.bin`. Off by
-  default; the experiment, extraction, verification and rollback are in
-  [ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md). The default path is
-  unchanged. It is read at load only.
-
-- `zxr_winfw_abi` (1): with `zxr_winfw=1`, also run the Windows boot/stream
-  ABI steps from findings 14: the `0x18b008` bit-3 hold pulse at DSP and
-  playback start and a clear at stop, the post-load defaults
-  `0x96/0x3c = 0` and `0x31/0 = 0x40000000`, and the forced
-  `0x96/0x3a = 0` unmute without the AE-9 GET readback. 1 = the Windows
-  behaviour (default); 0 = image and handshake only, the earlier
-  experiment, if an ABI step regresses. Ignored when `zxr_winfw=0`. It is
-  read at load only. `tests/zxr-v7-fwabi.sh` checks the live result.
+The ZxR runs the default `ctefx.bin` path and has no card-specific module
+option. It remains the Z-family regression baseline. The former
+`zxr_winfw`/`zxr_winfw_abi` Windows-firmware experiment has been removed
+(see [Removed from the current tree](#removed-from-the-current-tree) and
+[ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md), which is kept as its
+historical record).
 
 ## For the card's PCIe bridge
 
@@ -289,3 +282,14 @@ your convenience.
   `codec_probe_delay_ms` (200 ms), `resume_tries` (3 bring-up attempts),
   `resume_delay_ms` (2 s between them), `dsp_switch_ms` (a fresh stream
   plays direct for 3 s before it moves to the DSP).
+
+## Removed from the current tree
+
+These options were removed after the experiments that used them:
+
+- `zxr_winfw`, `zxr_winfw_abi`: the opt-in ZxR Windows-firmware experiment.
+  The ZxR always loads the linux-firmware `ctefx.bin` path now, so neither
+  name is a module parameter and an old line naming one gets an
+  "unknown parameter" warning. The experiment, its extractor and its test
+  are recorded as historical in
+  [ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md).

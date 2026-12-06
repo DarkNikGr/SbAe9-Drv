@@ -259,6 +259,20 @@ the EQ picker applies the actual curve via `set_eq_db`, profiles carry
 `fx`/`fx_hp`, and `card.apply()` selects the headphone set on that output.
 SBC tests: 594 OK.
 
+## 6.7 Per-output X-Bass (captured, pending)
+
+Windows keeps separate X-Bass values per output in the same block:
+
+| Output | 0x96/17 crossover | 0x96/18 switch | 0x96/19 strength |
+|---|---|---|---|
+| Speakers | 80 Hz | 0 | 0.1 |
+| Headphones | 80 Hz | 1 | 0.5 |
+
+Our driver still has one global pair (`FX Bass ...`); the headphone route
+writes the 8-channel block and `0x96/15=0` but reuses the global X-Bass.
+Swapping the two sets on the output transition is the remaining step; the
+values above are the exact payloads from the Windows capture.
+
 ## 7. Remaining gaps (evidence-backed)
 
 1. **Master/Mic mixer path** — `0x32/02..04` and `0x37/01..03` (see §4).

@@ -244,12 +244,19 @@ static int zxr_identify(struct creative_chip *chip)
 static int zxr_set_dac_volume(struct creative_chip *chip, u8 nid,
 			      const u8 volume[2])
 {
+	u8 mute = chip->zxr_muted ? AC_AMP_MUTE : 0;
 	int err;
 
+	/*
+	 * Master Playback Switch is the DAC amp mute bit on the two channels,
+	 * not a DSP request: the gain word keeps the stored Master volume so
+	 * unmuting restores the same level without a volume round-trip.
+	 */
 	err = zxr_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
-			AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | volume[0]);
+			AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | mute | volume[0]);
 	return err ?: zxr_write(chip, nid, AC_VERB_SET_AMP_GAIN_MUTE,
-				AC_AMP_SET_OUTPUT | AC_AMP_SET_RIGHT | volume[1]);
+				AC_AMP_SET_OUTPUT | AC_AMP_SET_RIGHT | mute |
+				volume[1]);
 }
 
 static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
@@ -346,6 +353,64 @@ static const struct snd_kcontrol_new zxr_master_volume = {
 	.get = zxr_volume_get,
 	.put = zxr_volume_put,
 	.tlv.p = zxr_volume_tlv,
+};
+
+/*
+ * Windows has a Master Playback switch next to the volume (the panel's
+ * Mixer page). It is the DAC amp mute, the same SET_AMP_GAIN_MUTE path the
+ * volume uses, not a DSP mute (0x96/0x3a has separate speaker-tune
+ * semantics). The stored volume is never changed, so a route change or a
+ * resume can re-send it and unmuting returns to the same level.
+ */
+static int zxr_master_switch_get(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	/* ALSA Playback Switch: 1 = on (unmuted), 0 = off (muted). */
+	value->value.integer.value[0] = !chip->zxr_muted;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_master_switch_put(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	bool on = !!value->value.integer.value[0];
+	bool was_muted;
+	bool changed;
+	int err;
+
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_mixer_ready(chip);
+	if (err)
+		goto out;
+	was_muted = chip->zxr_muted;
+	changed = was_muted != !on;
+	chip->zxr_muted = !on;
+	err = zxr_set_volume(chip, chip->zxr_volume);
+	if (err) {
+		/* A partial write can leave one DAC muted: put the old state
+		 * back before reporting the failure.
+		 */
+		chip->zxr_muted = was_muted;
+		zxr_set_volume(chip, chip->zxr_volume);
+	} else {
+		err = changed;
+	}
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_master_switch = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Master Playback Switch",
+	.info = snd_ctl_boolean_mono_info,
+	.get = zxr_master_switch_get,
+	.put = zxr_master_switch_put,
 };
 
 static int zxr_gpio_command(struct creative_chip *chip, u16 command)
@@ -1469,7 +1534,15 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	if (err)
 		return err;
 	/* Read-only presence last, so existing mixer IDs do not move. */
-	return snd_ctl_add(chip->card, snd_ctl_new1(&zxr_headphone_jack, chip));
+	err = snd_ctl_add(chip->card, snd_ctl_new1(&zxr_headphone_jack, chip));
+	if (err)
+		return err;
+	/*
+	 * Master Playback Switch is registered after every existing control
+	 * (including Headphone Jack), so no mixer ID moves. Its DAC amp mute
+	 * is applied by zxr_set_volume() on output changes and bring-up.
+	 */
+	return snd_ctl_add(chip->card, snd_ctl_new1(&zxr_master_switch, chip));
 }
 
 static int zxr_headphone_gain_get(struct snd_kcontrol *kc,
@@ -1916,6 +1989,10 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (!chip->card) {
 		chip->zxr_volume[0] = ZXR_VOLUME_DEFAULT;
 		chip->zxr_volume[1] = ZXR_VOLUME_DEFAULT;
+		/* Windows starts with the Master switch on; the value is kept
+		 * across suspend so bring-up re-applies the same mute state.
+		 */
+		chip->zxr_muted = false;
 		/*
 		 * Windows VolumeSettings: Mic1Topo_Volume=+3 dB and
 		 * Mic1Topo_Boost=+30 dB. Capture Volume is 1 dB/step with

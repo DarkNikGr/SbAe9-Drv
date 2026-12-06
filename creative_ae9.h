@@ -721,7 +721,9 @@ struct creative_chip {
 	bool			zxr_hp_load_requested; /* under zxr_mutex */
 	struct snd_kcontrol	*zxr_hp_gain_ctl;
 	/* Runtime that was live in Direct when the output changed; its
-	 * >96 kHz re-prepare is refused once so the app reopens at 96 kHz. */
+	 * >96 kHz re-prepare is refused once so the app reopens at 96 kHz.
+	 * Cleared on refusal, close, hw_free and a successful hw_params or
+	 * prepare, so it cannot outlive the configuration it describes. */
 	struct snd_pcm_runtime	*zxr_reneg_runtime; /* under zxr_mutex */
 	/* Read-only, debounced ACM headphone-jack presence (pin sense 0xf09),
 	 * exposed as "Headphone Jack" and debugfs "jack". This never changes

@@ -1,6 +1,6 @@
 # Sound Blaster Z SE
 
-Status: **scaffolding**. The Z SE is the newest Z3-family card (Z / Zx /
+Status: **scaffolding**. The Z SE is the 2020-new Z3-family card (Z / Zx /
 Z SE); it has no ACM and adds the 33-file SpeakerEq model list and 11
 microphone-EQ presets. It is not yet bound by `snd-hda-codec-creative`; do not
 treat the current tree as Z SE support.
@@ -125,10 +125,10 @@ detect is confirmed.
 | ---: | --- | --- | --- |
 | 0 | `Sound Blaster Z SE` | playback + capture | 2/6 ch; 44.1/48/88.2/96; 192 kHz for 2 ch and 6-ch ≤96 kHz are targets `[?]`; mic capture |
 | 1 | — | — | Direct Stereo reserved for ZxR |
-| 2 | `Sound Blaster Z SE What U Hear` | capture | 48 kHz, S32, 2/6 ch; `what_u_hear_51` only when 6-ch WUH exists, else `what_u_hear` |
+| 2 | `Sound Blaster Z SE What U Hear` | capture | 48 kHz, S32; the current `creative-z.conf` maps only the 2-ch `what_u_hear`; a 6-ch `what_u_hear_51` is not present until 6-ch WUH is proven |
 | 3 | `Sound Blaster Z SE Optical In` | capture | main-codec S/PDIF, 44.1–96 kHz |
 | 4 | `Sound Blaster Z SE Optical Out` | playback | main-codec S/PDIF, 44.1–96 kHz, IEC958 |
-| 5 | `Sound Blaster Z SE Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]` |
+| 5 | `Sound Blaster Z SE Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]`; not mapped in current `creative-z.conf` |
 | 6 | — | — | DBpro RCA only; absent |
 
 No `ZxR ACM`, no DBpro PCM 3/4/5/6 naming, no PCM 1. See
@@ -136,29 +136,32 @@ No `ZxR ACM`, no DBpro PCM 3/4/5/6 naming, no PCM 1. See
 
 ## Config
 
-Shared Z3 profile set (planned `config/z/z/`, install paths in 02c §4):
+Shared Z3 profile set is present in `config/z/z/` (install paths in 02c §4):
 
 ```text
 /usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
 /usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
 ```
 
-Udev sound-card match for Z SE:
+Shared udev sound-card match in `config/z/z/89-z-pipewire.rules`:
 
 ```udev
 SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*",
 ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012",
-ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x0028",
+ATTRS{subsystem_vendor}=="0x1102",
+ATTRS{subsystem_device}=="0x002[34578]",
 DRIVERS=="snd-hda-codec-creative",
-ENV{ID_MODEL_FROM_DATABASE}="Sound Blaster Z SE",
 ENV{ACP_PROFILE_SET}="creative-z.conf"
 ```
 
-The source is `config/z/z/89-z-pipewire.rules` (planned). The PCI override
-is `config/z/z/00-z-override.rules` (planned), subsystem `0x0028`; **keep it
-inactive** until the driver id table/`z_family` opt-in accepts Z SE,
-otherwise the card is detached from `snd_hda_intel` and refused by the
-current probe.
+The shared range covers Z SE `0x0028` (and Z `0023/0024/0027`, Zx `0x0025`).
+It does **not** set `ID_MODEL_FROM_DATABASE`; the model comes from the
+`Card Model` control/hwdb. The PCI override is
+`config/z/z/00-z-override.rules` (present, but **inactive**): it uses the
+same range and `ATTR{driver_override}="snd-hda-codec-creative"` plus
+`drivers_probe`. Do not install it until the driver id table/`z_family`
+opt-in accepts Z SE, otherwise the card is detached from `snd_hda_intel` and
+refused by the current probe.
 
 The shared `creative-z.conf`/`creative-z-output.conf` must not contain
 `line_in`, `rear_rca`, PCM 6 or `ZxR`/`DBpro` names. The output path maps

@@ -112,10 +112,10 @@ and is only valid there if rear-jack detect is confirmed.
 | ---: | --- | --- | --- |
 | 0 | `Sound Blaster Zx` | playback + capture | 2/6 ch; 44.1/48/88.2/96; 192 kHz for 2 ch and 6-ch ≤96 kHz are targets `[?]`; ACM/mic capture |
 | 1 | — | — | Direct Stereo reserved for ZxR |
-| 2 | `Sound Blaster Zx What U Hear` | capture | 48 kHz, S32, 2/6 ch; `what_u_hear_51` only when 6-ch WUH exists, else `what_u_hear` |
+| 2 | `Sound Blaster Zx What U Hear` | capture | 48 kHz, S32; the current `creative-z.conf` maps only the 2-ch `what_u_hear`; a 6-ch `what_u_hear_51` is not present until 6-ch WUH is proven |
 | 3 | `Sound Blaster Zx Optical In` | capture | main-codec S/PDIF, 44.1–96 kHz |
 | 4 | `Sound Blaster Zx Optical Out` | playback | main-codec S/PDIF, 44.1–96 kHz, IEC958 |
-| 5 | `Sound Blaster Zx Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]` |
+| 5 | `Sound Blaster Zx Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]`; not mapped in current `creative-z.conf` |
 | 6 | — | — | DBpro RCA only; absent |
 
 No `ZxR ACM`, no DBpro PCM 3/4/5/6 naming, and no PCM 1. See
@@ -123,30 +123,32 @@ No `ZxR ACM`, no DBpro PCM 3/4/5/6 naming, and no PCM 1. See
 
 ## Config
 
-Shared Z3 profile set (planned `config/z/z/`, install paths in 02c §4):
+Shared Z3 profile set is present in `config/z/z/` (install paths in 02c §4):
 
 ```text
 /usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
 /usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
 ```
 
-Udev sound-card match for Zx:
+Shared udev sound-card match in `config/z/z/89-z-pipewire.rules`:
 
 ```udev
 SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*",
 ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012",
-ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x0025",
+ATTRS{subsystem_vendor}=="0x1102",
+ATTRS{subsystem_device}=="0x002[34578]",
 DRIVERS=="snd-hda-codec-creative",
-ENV{ID_MODEL_FROM_DATABASE}="Sound Blaster Zx",
 ENV{ACP_PROFILE_SET}="creative-z.conf"
 ```
 
-The source file is `config/z/z/89-z-pipewire.rules` (planned). The
-corresponding PCI override is `config/z/z/00-z-override.rules` (planned):
-`SUBSYSTEM=="pci"`, `ATTR{driver_override}="snd-hda-codec-creative"`,
-`drivers_probe`, subsystem `0x0025`. **Keep it inactive** until the driver id
-table/`z_family` opt-in accepts Zx, or the card will be detached from
-`snd_hda_intel` and refused by the current probe.
+The shared range covers Zx `0x0025` (and Z `0023/0024/0027`, Z SE `0x0028`).
+It does **not** set `ID_MODEL_FROM_DATABASE`; the model name comes from the
+`Card Model` control/hwdb. The corresponding PCI override is
+`config/z/z/00-z-override.rules` (present, but **inactive**): it uses the
+same range and `ATTR{driver_override}="snd-hda-codec-creative"` plus
+`drivers_probe`. Do not install it until the driver id table/`z_family`
+opt-in accepts Zx, or the card will be detached from `snd_hda_intel` and
+refused by the current probe.
 
 `creative-z.conf` is shared with Z/Z SE; it has no `line_in`/`rear_rca`
 mapping and uses main-codec optical PCM 3/4. `creative-z-output.conf` maps only

@@ -1,20 +1,22 @@
 # 01g — family/card type-verb split patch
 
 Workstream 1g. Apply-checkable patch for the step planned in
-[01f](01f-family-type-verbs.md), against `e9139c0` (C3 tree). **No source
-edits were made**: the patch was generated against `/tmp` copies of the six
-files and checked with `git apply --check`.
+[01f](01f-family-type-verbs.md), against the `e9139c0` source tree (current
+HEAD `9a27ec8` adds docs only). **No source edits were made**: the patch was
+generated against `/tmp` copies of the six files and checked with
+`git apply --check`.
 
 Patch properties:
 
 - Files: 1 new (`cards/z/z_seq.c`), 5 modified.
-- `git apply --check /tmp/01g.patch` against `e9139c0`: **clean**.
+- `git apply --check /tmp/01g.patch` against the current tree: **clean**.
 - CAD-1 behavior unchanged: same 37/20 tables, same pre-CORB point, same
   `Z: codec-type ...` log.
 - DBpro 248 is **not** in this patch. It belongs to C8 (`05g` §C8 owns
   bring-up/board ops); the patch adds the precise stub/hook only (§3).
 - `type_verbs` is kept, now defined in the family file.
-- Not compiled here (source untouched); the build gate is §4.
+- Build-checked in a `/tmp` copy: `make ... modules` exit 0, **0 warnings**
+  (Fedora 7.3.6 headers); the source tree itself was untouched.
 
 ---
 
@@ -156,7 +158,6 @@ Patch properties:
 +	int err;
 +
 +	BUILD_BUG_ON(ARRAY_SIZE(z_type_verbs) != 37);
-+	BUILD_BUG_ON(z_type_verbs[0] >> 28 != Z_MAIN_CAD);
 +
 +	if (!z_type_verbs_enable)
 +		return 0;
@@ -189,7 +190,8 @@ Patch properties:
 +
 +	switch (ssid) {
 +	case Z_CODEC_SUBSYS_ZXR:
-+		if (!card_verbs || card_n != 20)
++		if (!card_verbs || card_n != 20 ||
++		    (card_verbs[0] >> 28) != Z_MAIN_CAD)
 +			return -EINVAL;
 +		verbs = card_verbs;
 +		n = card_n;
@@ -397,7 +399,7 @@ Patch properties:
  static const u32 zxr_type_verbs[] = {
  	/* 0x04410: CAD1 nid 0x15, 0x70d = 0x09 (shared with Zx) */
  	0x11570d09,
-@@ -666,88 +581,18 @@
+@@ -666,88 +581,17 @@
  	0x11570a00,
  };
  
@@ -405,7 +407,6 @@ Patch properties:
 -module_param_named(type_verbs, z_type_verbs_enable, bool, 0444);
 -MODULE_PARM_DESC(type_verbs, "Send the ctHDb CAD-1 codec-type init (default 1)");
 +static_assert(ARRAY_SIZE(zxr_type_verbs) == 20);
-+static_assert((zxr_type_verbs[0] >> 28) == ZXR_MAIN_CAD);
  
 -static int z_send_type_verbs(struct creative_chip *chip)
 +/*
@@ -506,7 +507,10 @@ sed -n '/^```diff$/,/^```$/p' 01g-family-type-verbs-patch.md | \
 git apply --check /tmp/01g.patch
 ```
 
-Reported result in this workstream: **clean** (no output, exit 0).
+Reported result in this workstream: **clean** (no output, exit 0). The same
+patch built cleanly in `/tmp/zxr-01g-build` (copy + `patch -p1`, then
+`make -C /lib/modules/$(uname -r)/build M=$PWD modules -j4`): exit 0, no
+warnings, `modinfo` lists `type_verbs` and no `dbpro_init` (C8).
 
 ---
 
@@ -518,7 +522,8 @@ Reported result in this workstream: **clean** (no output, exit 0).
 - Owns `z_send_type_verbs(chip, card_verbs, card_n)`:
   - `type_verbs` gate, family gate, CAD-1 bit, vendor `1102:0011`, SSID read
     (`AC_PAR_SUBSYSTEM_ID` with the nid-1 fallback);
-  - SSID `0x11020033` uses the passed card table (must be 20 entries);
+  - SSID `0x11020033` uses the passed card table (20 entries, first dword CAD
+    1 checked at runtime);
   - SSIDs `0x11020023/24/25/27/28` use the family table;
   - sends via `z_icw_send_table()` (`creative_icw_send_verb()`, BAR+0x60) and
     does the post-table vendor read gate;
@@ -528,8 +533,8 @@ Reported result in this workstream: **clean** (no output, exit 0).
 
 ### 2.2 `cards/z/zxr/zxr_seq.c`
 
-- Keeps only `zxr_type_verbs[20]` (card-only) with two `static_assert`s
-  (20 entries, first dword CAD 1).
+- Keeps only `zxr_type_verbs[20]` (card-only) with a `static_assert` on the
+  size (20 entries); the family sender checks the first dword's CAD at runtime.
 - Removes the family table, the old `z_send_type_verbs()` and the
   `type_verbs` parameter.
 - Adds the C8 stub:
@@ -616,9 +621,10 @@ git apply --check /tmp/01g.patch && git apply /tmp/01g.patch
 make -C /lib/modules/$(uname -r)/build M=$PWD modules
 ```
 
-Expect no new warnings. `modinfo snd-hda-codec-creative.ko` still lists
-`type_verbs` (same name; now defined in `z_seq.c`). No `dbpro_init` parameter
-yet (C8).
+Verified in the /tmp copy: exit 0, **0 warnings**;
+`modinfo snd-hda-codec-creative.ko` lists
+`type_verbs:Send the ctHDb CAD-1 codec-type init (default 1)`. No `dbpro_init`
+parameter yet (C8).
 
 ### 4.2 ZxR acceptance
 
@@ -685,8 +691,8 @@ disables the CAD-1 table without rebuilding.
 
 ## 6. Unknowns
 
-- The patch is apply-checked, not compiled in this workstream. The build gate
-  is §4.1.
+- The patch is apply-checked and built in a /tmp copy, not in the source tree;
+  hardware is still required for the ZxR acceptance gate (§4.2).
 - The DBpro body is deliberately absent; C8's table and gates are not
   exercised here.
 - `zxr_identify()` still refuses Z/Zx/Z SE, so the first Z probe remains a

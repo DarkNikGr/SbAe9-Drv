@@ -529,7 +529,8 @@ make -s -C /lib/modules/$(uname -r)/build M=$PWD modules   # rc=0
 Result:
 
 * `git apply --check` on clean `e9139c0`: **rc 0**;
-* build: **rc 0**, `snd-hda-codec-creative.ko` **9,126,072 B**;
+* build: **rc 0**, `snd-hda-codec-creative.ko` ~**9.12 MB**
+  (9,126,072–9,126,096 B depending on the build-id);
 * `W=1` build: **rc 0**; the only warning is the pre-existing
   `cards/ae/ae9/ae9_core.c:593` format-truncation warning, none in
   `cards/z/`.

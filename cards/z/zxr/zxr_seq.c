@@ -498,7 +498,6 @@ static int zxr_require_group_d0(struct creative_chip *chip)
 
 static int zxr_wake_codec(struct creative_chip *chip)
 {
-	bool wait = zxr_d0_wait && !chip->card;
 	int err;
 
 	zxr_log_codec_power(chip, "before-d0", false);
@@ -506,9 +505,6 @@ static int zxr_wake_codec(struct creative_chip *chip)
 	if (err)
 		return err;
 
-	/* The Windows warm-start trace waits after waking codec 1. */
-	if (wait)
-		msleep(2000);
 	return 0;
 }
 

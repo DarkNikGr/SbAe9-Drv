@@ -35,7 +35,7 @@
 #include "creative.h"
 
 MODULE_AUTHOR("3xHelix");
-MODULE_DESCRIPTION(CREATIVE_AE9_DRV_DESC);
+MODULE_DESCRIPTION(CREATIVE_DRV_DESC);
 MODULE_LICENSE("GPL");
 MODULE_VERSION(CREATIVE_DRV_VERSION);
 
@@ -5450,7 +5450,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	}
 
 	ret = pcim_iomap_regions(pdev, BIT(layout->hda_bar) | BIT(layout->ext_bar),
-				 CREATIVE_AE9_DRV_NAME);
+				 CREATIVE_DRV_NAME);
 	if (ret < 0) {
 		dev_err(&pdev->dev, "BAR mapping failed: %d\n", ret);
 		return ret;
@@ -5582,7 +5582,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	}
 
 	strscpy(chip->card->driver, ae9_is_zxr(chip) ? "SB-ZxR" :
-		CREATIVE_AE9_DRV_NAME,
+		CREATIVE_DRV_NAME,
 		sizeof(chip->card->driver));
 	/* the board ae9_board_lookup() let through (an AE-7 only with ae7=1) */
 	strscpy(chip->card->shortname, chip->board->name, sizeof(chip->card->shortname));
@@ -5624,7 +5624,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	 * interrupts, so a failure is fatal; sync_irq lets ALSA synchronise
 	 * with the handler when a stream closes */
 	ret = devm_request_irq(&pdev->dev, pdev->irq, creative_ae9_irq_handler,
-			       IRQF_SHARED, CREATIVE_AE9_DRV_NAME, chip);
+			       IRQF_SHARED, CREATIVE_DRV_NAME, chip);
 	if (ret < 0) {
 		dev_err(chip->dev, "IRQ %d request failed: %d\n", pdev->irq, ret);
 		goto err_card;
@@ -6218,7 +6218,7 @@ static DEFINE_SIMPLE_DEV_PM_OPS(creative_ae9_pm, creative_ae9_suspend,
 				creative_ae9_resume);
 
 static struct pci_driver creative_ae9_driver = {
-	.name		= CREATIVE_AE9_DRV_NAME,
+	.name		= CREATIVE_DRV_NAME,
 	.id_table	= creative_ae9_pci_tbl,
 	.probe		= creative_ae9_probe,
 	.remove		= creative_ae9_remove,

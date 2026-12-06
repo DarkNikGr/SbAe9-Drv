@@ -11,8 +11,8 @@
  * Reference: docs/history/Creative.md, ae9_mmio_capture.txt
  */
 
-#ifndef __CREATIVE_AE9_H
-#define __CREATIVE_AE9_H
+#ifndef __CREATIVE_H
+#define __CREATIVE_H
 
 #include <linux/types.h>
 #include <linux/io.h>
@@ -61,9 +61,9 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define writew(v, a)	ae9_writew((v), (a))
 #define writel(v, a)	ae9_writel((v), (a))
 
-#define CREATIVE_AE9_DRV_NAME		"snd-hda-codec-creative"
+#define CREATIVE_DRV_NAME		"snd-hda-codec-creative"
 #define CREATIVE_DRV_VERSION	"0.14.0-zxr"
-#define CREATIVE_AE9_DRV_DESC		"Creative Sound Blaster AE-9 (and AE-7, experimental) HDA controller"
+#define CREATIVE_DRV_DESC		"Creative Sound Blaster CA0132 HDA controller"
 
 #define ZXR_CAPTURE_TAG 2
 #define ZXR_WUH_ADC 0x0a
@@ -1189,4 +1189,4 @@ static inline void ae9_writeb_flush(struct creative_chip *chip, u8 v, void __iom
 		(void)readb(a);
 }
 
-#endif /* __CREATIVE_AE9_H */
+#endif /* __CREATIVE_H */

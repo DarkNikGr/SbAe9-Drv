@@ -66,11 +66,6 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_LINE_IN_PIN_ON	(AC_PINCTL_IN_EN | AC_PINCTL_VREF_80)
 #define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
 
-static bool zxr_d0_wait;
-module_param(zxr_d0_wait, bool, 0444);
-MODULE_PARM_DESC(zxr_d0_wait,
-		 "ZxR: wait 2000 ms after D0 on initial probe (diagnostic)");
-
 /*
  * Windows routes the Mixer/Playback "Speakers" slider through the DSP
  * (module 0x32, requests 2/3/4, float dB) and keeps the DAC amp at unity.
@@ -82,12 +77,6 @@ module_param(zxr_dsp_volume, bool, 0644);
 MODULE_PARM_DESC(zxr_dsp_volume,
 		 "ZxR: Master volume through the DSP 0x32 block like Windows (default: DAC amp)");
 
-/* Diagnostic for the DAC-amp vs DSP-volume A/B: log the gain the Master
- * value maps to and read the three DAC amps back from the codec. */
-static bool zxr_volume_debug;
-module_param(zxr_volume_debug, bool, 0644);
-MODULE_PARM_DESC(zxr_volume_debug,
-		 "ZxR: log the applied Master gain and the DAC amp readback");
 static int zxr_dsp_spk_volume(struct creative_chip *chip,
 			      const u8 volume[2]);
 
@@ -287,55 +276,15 @@ static int zxr_set_dac_volume(struct creative_chip *chip, u8 nid,
 				volume[1]);
 }
 
-static void zxr_volume_dump(struct creative_chip *chip, const char *when,
-			    const u8 volume[2])
-{
-	static const u8 nids[] = { ZXR_DAC, ZXR_ACM_PIN_DAC, ZXR_REAR_DAC };
-	unsigned int i;
-
-	if (!zxr_volume_debug)
-		return;
-	dev_info(chip->dev,
-		 "ZxR volume %s: mode=%s raw=%u,%u muted=%d dsp_db=%+d,%+d\n",
-		 when, zxr_dsp_volume ? "dsp" : "dac", volume[0], volume[1],
-		 chip->zxr_muted, (int)volume[0] - ZXR_VOLUME_MAX,
-		 (int)volume[1] - ZXR_VOLUME_MAX);
-	for (i = 0; i < ARRAY_SIZE(nids); i++) {
-		u32 left = U32_MAX, right = U32_MAX;
-		int err;
-
-		err = zxr_read(chip, ZXR_MAIN_CAD, nids[i],
-			       AC_VERB_GET_AMP_GAIN_MUTE,
-			       AC_AMP_GET_OUTPUT | AC_AMP_GET_LEFT, &left);
-		err = err ?: zxr_read(chip, ZXR_MAIN_CAD, nids[i],
-				      AC_VERB_GET_AMP_GAIN_MUTE,
-				      AC_AMP_GET_OUTPUT | AC_AMP_GET_RIGHT,
-				      &right);
-		if (err)
-			dev_info(chip->dev, "ZxR volume %s: nid %02x read %d\n",
-				 when, nids[i], err);
-		else
-			dev_info(chip->dev,
-				 "ZxR volume %s: nid %02x amp L=%#x R=%#x\n",
-				 when, nids[i], left, right);
-	}
-}
-
 static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 {
 	int err;
 
-	zxr_volume_dump(chip, "before", volume);
 	if (zxr_dsp_volume) {
 		u8 unity[2] = { ZXR_VOLUME_MAX, ZXR_VOLUME_MAX };
 
 		/* Windows: DSP 0x32 does the attenuation, DAC amp stays 0 dB. */
 		err = zxr_dsp_spk_volume(chip, volume);
-		if (!err && zxr_volume_debug)
-			dev_info(chip->dev,
-				 "ZxR volume dsp 0x32: /02=0 /03=%+d dB /04=%+d dB (sent)\n",
-				 (int)volume[0] - ZXR_VOLUME_MAX,
-				 (int)volume[1] - ZXR_VOLUME_MAX);
 		err = err ?: zxr_set_dac_volume(chip, ZXR_DAC, unity);
 		err = err ?: zxr_set_dac_volume(chip, ZXR_ACM_PIN_DAC, unity);
 		if (err)
@@ -344,8 +293,6 @@ static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 		if (err)
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: rear DAC volume not applied (%d)\n", err);
-		else
-			zxr_volume_dump(chip, "after", volume);
 		return 0;
 	}
 
@@ -361,8 +308,6 @@ static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 	if (err)
 		dev_warn_ratelimited(chip->dev,
 				     "ZxR: rear DAC volume not applied (%d)\n", err);
-	else
-		zxr_volume_dump(chip, "after", volume);
 	return 0;
 }
 

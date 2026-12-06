@@ -329,8 +329,8 @@ they are deliberately not exposed rather than guessed (see `14-miceq.md`
 
 ## 6.11 Hardware A/B: Master volume, DAC amp vs DSP 0x32
 
-Measured on the ZxR with `zxr_volume_debug=1` (reads the DAC amps back with
-`GET_AMP_GAIN_MUTE`) and Master set to 60/90 (= -30/0 dB). What U Hear is
+Measured on the ZxR with a temporary debug readback (reads the DAC amps
+back with `GET_AMP_GAIN_MUTE`; removed after the A/B) and Master set to 60/90 (= -30/0 dB). What U Hear is
 tapped before the DSP/DAC gain, so the loopback cannot show the final level;
 the register readback is the measurement.
 
@@ -356,8 +356,7 @@ ZxR volume after: nid 04 amp L=0x5a R=0x5a
 ```
 
 So the Windows path and the DAC path are equivalent at the same slider
-position. `zxr_volume_debug` (default off) keeps the readback available for
-future diagnostics. The default remains the DAC path because Direct Stereo
+position. The default remains the DAC path because Direct Stereo
 is a DSP bypass; the option remains opt-in.
 
 ## 6.12 Profile avatars

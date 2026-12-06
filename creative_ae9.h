@@ -731,7 +731,8 @@ struct creative_chip {
 	 * panel enables its opt-in HeadphoneMuteSpeaker policy. */
 	bool			zxr_jack_present; /* under zxr_mutex */
 	bool			zxr_jack_valid; /* under zxr_mutex */
-	unsigned long		zxr_jack_sampled; /* jiffies, under zxr_mutex */
+	struct delayed_work	zxr_jack_work; /* polls the ACM jack, notifies */
+	struct snd_kcontrol	*zxr_jack_ctl;
 	u8			zxr_capture_volume[2];
 	u8			zxr_mic_boost;
 	bool			zxr_capture_enabled;

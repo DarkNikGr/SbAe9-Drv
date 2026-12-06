@@ -30,9 +30,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
   bypasses the processed DACs, so the switch mutes its analog pin too
   (`Direct Output`'s ACM `0x10` or front RCA `0x0b`); the PipeWire output
   path maps the Master switch to mute, so Direct is covered as well. The
-  control is registered after every existing control, so no mixer ID
-  moved. `tests/zxr-v8-master.sh` covers the mixer contract, the stable
-  IDs and mute/volume independence.
+  control is registered after every existing control, so adding it moved
+  no mixer ID. `tests/zxr-v8-master.sh` covers the mixer contract, the
+  stable IDs and mute/volume independence.
 
 - **Wave 7 adds the three Windows firmware ABI steps under
   `zxr_winfw=1`.** The `0x18b008` bit-3 stream-engine hold is pulsed
@@ -121,15 +121,21 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
 - **What U Hear records six channels for a 5.1 encoder.** PCM 2 now takes
   2 or 6 channels at 48 kHz / `S32_LE`. Six channels are FL FR FC LFE RL
-  RR in the Windows order and use the 12 KiB period; the existing stereo
-  source keeps the 4 KiB period. The 5.1 duplex profile exposes "What U
-  Hear 5.1", while the stereo profiles keep the two-channel source.
+  RR in the Windows order and use the same page-sized period as the
+  stereo source (at most 4 KiB; a period is split into 4 KiB BDL entries);
+  a 6-channel S32 frame is 24 bytes, so the old 12 KiB workaround is
+  gone. The 5.1 duplex profile exposes "What U Hear 5.1", while the
+  stereo profiles keep the two-channel source.
   `tests/zxr-v3-wuh.sh` checks the contract without writing anything.
 - **Direct Output switches Headphones/Speakers inside Direct.** A new
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps
   running. SBC's output radios use it while Direct is on, so changing
-  output no longer means leaving Direct.
+  output no longer means leaving Direct. It is registered immediately
+  after `Output Select`, so it moved the mixer numids of the controls
+  that followed it at that time (Mic Monitor, speaker tuning); Headphone
+  Jack and Master Playback Switch were appended later. Match saved mixer
+  state by name, not by number.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving

@@ -43,8 +43,9 @@ MODULE_INFO(zxr_revision, "22");
 /*
  * Pin-sense bit 31 is the HDA presence-detect bit. The ACM jack is sampled
  * three times 10 ms apart and the majority is reported, so a single noisy
- * read cannot flip the read-only "Headphone Jack" control. Results are
- * cached for 250 ms because a control getter must not sleep on every poll.
+ * read cannot flip the read-only "Headphone Jack" control. A delayed work
+ * polls it every 250 ms and notifies the control on a change, so the
+ * getter only reads the cache and never sleeps under zxr_mutex.
  */
 #define ZXR_PIN_SENSE_PRESENT	BIT(31)
 #define ZXR_JACK_PIN		ZXR_ACM_HP_PIN
@@ -609,24 +610,39 @@ static int zxr_jack_sample_locked(struct creative_chip *chip, u8 nid,
 	return 0;
 }
 
-/* Cached ACM-jack presence for the read-only mixer control. */
-static int zxr_jack_present_locked(struct creative_chip *chip, bool *present)
+/*
+ * Poll the ACM jack outside the control path, so a mixer get does not hold
+ * zxr_mutex for the 20 ms debounce and a change reaches user space as an
+ * ALSA notify. Cancelled at shutdown, when dsp_done is already clear.
+ */
+static void zxr_jack_work(struct work_struct *work)
 {
+	struct creative_chip *chip = container_of(to_delayed_work(work),
+						  struct creative_chip,
+						  zxr_jack_work);
+	bool present = false;
 	int err;
 
-	if (chip->zxr_jack_valid &&
-	    time_before(jiffies, chip->zxr_jack_sampled +
-				 msecs_to_jiffies(ZXR_JACK_CACHE_MS))) {
-		*present = chip->zxr_jack_present;
-		return 0;
-	}
-	err = zxr_jack_sample_locked(chip, ZXR_JACK_PIN, NULL, present);
+	mutex_lock(&chip->zxr_mutex);
+	if (!READ_ONCE(chip->dsp_done) || READ_ONCE(chip->suspended) ||
+	    READ_ONCE(chip->unloading) || creative_ae9_dead(chip) ||
+	    !chip->corb_buf)
+		goto out;
+	err = zxr_jack_sample_locked(chip, ZXR_JACK_PIN, NULL, &present);
 	if (err)
-		return err;
-	chip->zxr_jack_present = *present;
+		goto out;
+	if (chip->zxr_jack_valid && present != chip->zxr_jack_present &&
+	    chip->card && chip->zxr_jack_ctl)
+		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
+			       &chip->zxr_jack_ctl->id);
+	chip->zxr_jack_present = present;
 	chip->zxr_jack_valid = true;
-	chip->zxr_jack_sampled = jiffies;
-	return 0;
+out:
+	if (READ_ONCE(chip->dsp_done) && !READ_ONCE(chip->suspended) &&
+	    !READ_ONCE(chip->unloading))
+		queue_delayed_work(chip->wq, &chip->zxr_jack_work,
+				   msecs_to_jiffies(ZXR_JACK_CACHE_MS));
+	mutex_unlock(&chip->zxr_mutex);
 }
 
 /* The PCM trigger runs in atomic context. Never hold this lock across HDA I/O. */
@@ -1123,7 +1139,7 @@ static int zxr_dbg_jack_show(struct seq_file *m, void *unused)
 		seq_puts(m, "jack: not readable now (suspended, gone or not up)\n");
 		goto out;
 	}
-	seq_printf(m, "debounce: %u samples, %u ms apart, cache %u ms\n",
+	seq_printf(m, "debounce: %u samples, %u ms apart, poll %u ms\n",
 		   ZXR_JACK_SAMPLES, ZXR_JACK_SAMPLE_US / 1000,
 		   ZXR_JACK_CACHE_MS);
 	for (i = 0; i < ARRAY_SIZE(pins); i++) {
@@ -1138,9 +1154,14 @@ static int zxr_dbg_jack_show(struct seq_file *m, void *unused)
 			continue;
 		}
 		if (pins[i].nid == ZXR_JACK_PIN) {
+			if (chip->zxr_jack_valid &&
+			    present != chip->zxr_jack_present &&
+			    chip->card && chip->zxr_jack_ctl)
+				snd_ctl_notify(chip->card,
+					       SNDRV_CTL_EVENT_MASK_VALUE,
+					       &chip->zxr_jack_ctl->id);
 			chip->zxr_jack_present = present;
 			chip->zxr_jack_valid = true;
-			chip->zxr_jack_sampled = jiffies;
 		}
 		seq_printf(m, "%s (nid 0x%02x): sense 0x%08x, present: %s\n",
 			   pins[i].label, pins[i].nid, sense,
@@ -1462,42 +1483,20 @@ static const struct snd_kcontrol_new zxr_output = {
  * Read-only headphone-jack presence. This is the Windows default behaviour:
  * report the pin-sense state without changing Output Select, DAC2PORT or any
  * relay. Windows' auto-mute is an opt-in control-panel policy
- * (HeadphoneMuteSpeaker), not something the INF enables.
+ * (HeadphoneMuteSpeaker), not something the INF enables. zxr_jack_work()
+ * samples and notifies; a get only copies the cached answer and never
+ * sleeps under zxr_mutex. An unknown jack reads as not present.
  */
 static int zxr_jack_get(struct snd_kcontrol *kc,
 			struct snd_ctl_elem_value *value)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	bool present = false;
-	int err;
 
 	mutex_lock(&chip->zxr_mutex);
-	if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading)) {
-		err = -ENODEV;
-		goto out;
-	}
-	err = zxr_mixer_ready(chip);
-	if (!err) {
-		err = zxr_jack_present_locked(chip, &present);
-		if (err) {
-			/* A transient verb failure must not make the read-only
-			 * control unreadable; fall back to the last sample. */
-			if (!chip->zxr_jack_valid)
-				goto out;
-			present = chip->zxr_jack_present;
-			err = 0;
-		}
-	} else {
-		/* Keep the last known answer across suspend; no sample is
-		 * possible while the codec is not up. An unknown jack reads
-		 * as not present rather than making the control unreadable. */
-		present = chip->zxr_jack_valid && chip->zxr_jack_present;
-		err = 0;
-	}
-	value->value.integer.value[0] = present;
-out:
+	value->value.integer.value[0] =
+		chip->zxr_jack_valid && chip->zxr_jack_present;
 	mutex_unlock(&chip->zxr_mutex);
-	return err;
+	return 0;
 }
 
 static const struct snd_kcontrol_new zxr_headphone_jack = {
@@ -1624,11 +1623,16 @@ static int zxr_monitor_level_put(struct snd_kcontrol *kc,
 	if (chip->zxr_monitor) {
 		err = zxr_monitor_apply(chip, true);
 		if (err) {
+			int apply_err = err;
+
 			chip->zxr_monitor_level = old;
 			/* Re-apply the previous level; a failure there switches
-			 * the monitor off and notifies its control.
+			 * the monitor off and notifies its control. Keep the
+			 * original error for the caller: the restore must not
+			 * stand in for the failed level change.
 			 */
 			zxr_monitor_sync(chip);
+			err = apply_err;
 			goto out;
 		}
 	}
@@ -1667,10 +1671,12 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	err = zxr_add_speaker_controls(chip);
 	if (err)
 		return err;
-	/* Read-only presence last, so existing mixer IDs do not move. */
-	err = snd_ctl_add(chip->card, snd_ctl_new1(&zxr_headphone_jack, chip));
+	/* Read-only presence late, so existing mixer IDs do not move. */
+	kc = snd_ctl_new1(&zxr_headphone_jack, chip);
+	err = snd_ctl_add(chip->card, kc);
 	if (err)
 		return err;
+	chip->zxr_jack_ctl = kc;
 	/*
 	 * Master Playback Switch is registered after every existing control
 	 * (including Headphone Jack), so no mixer ID moves. Its DAC amp mute
@@ -2121,6 +2127,7 @@ static int zxr_bringup(struct creative_chip *chip)
 
 	mutex_lock(&chip->zxr_mutex);
 	if (!chip->card) {
+		INIT_DELAYED_WORK(&chip->zxr_jack_work, zxr_jack_work);
 		chip->zxr_volume[0] = ZXR_VOLUME_DEFAULT;
 		chip->zxr_volume[1] = ZXR_VOLUME_DEFAULT;
 		/* Windows starts with the Master switch on; the value is kept
@@ -2156,7 +2163,6 @@ static int zxr_bringup(struct creative_chip *chip)
 	zxr_route_valid(chip, false);
 	zxr_output_valid(chip, false);
 	chip->zxr_jack_valid = false;
-	chip->zxr_jack_sampled = 0;
 	chip->zxr_capture_primed = false;
 	chip->zxr_line_in_prepared = false;
 	chip->zxr_capture_diag_done = false;
@@ -2266,6 +2272,8 @@ static int zxr_bringup(struct creative_chip *chip)
 		goto out;
 	WRITE_ONCE(chip->dsp_done, 1);
 	WRITE_ONCE(chip->suspended, false);
+	/* Sample the ACM jack now and keep polling so changes notify. */
+	queue_delayed_work(chip->wq, &chip->zxr_jack_work, 0);
 	/* The bring-up reset the DSP: put a requested hardware monitor back. */
 	zxr_monitor_sync(chip);
 	dev_info(chip->dev, "ZxR: %s, microphone %s\n",
@@ -2293,7 +2301,6 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	mutex_lock(&chip->zxr_mutex);
 	zxr_output_valid(chip, false);
 	chip->zxr_jack_valid = false;
-	chip->zxr_jack_sampled = 0;
 	/* Never leave the internal mic loopbacks armed across suspend or
 	 * unload; the requested switch state is restored on the next bring-up. */
 	if (READ_ONCE(chip->dsp_done) && !creative_ae9_dead(chip)) {
@@ -2368,6 +2375,8 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		dev_warn(chip->dev, "ZxR: controller reset timed out (%d)\n", err);
 	dev_info(chip->dev, "ZxR: %s, bus mastering disabled\n", why);
 	mutex_unlock(&chip->zxr_mutex);
+	/* dsp_done is clear, so the poll cannot sample or re-arm itself. */
+	cancel_delayed_work_sync(&chip->zxr_jack_work);
 }
 
 static const struct ae9_board_ops zxr_ops = {

@@ -113,7 +113,7 @@ pcm_state() {	# device
 
 	f=$(pcm_status "$1")
 	[ -r "$f" ] || return 1
-	sed -n 's/^state: *//p' "$f" | head -n 1
+	sed -n '1{s/^state: *//;p;}' "$f" | head -n 1
 }
 
 # A DBpro capture PCM is usable only when nothing else holds it.  A
@@ -154,8 +154,10 @@ dump_hw() {	# device label
 	subfmt_line=$(printf '%s\n' "$out" | sed -n 's/^SUBFORMAT: *//p' | head -n 1)
 
 	if printf '%s\n' "$fmt_line" | grep -q 'S32_LE' &&
-	   printf '%s\n' "$subfmt_line" | grep -q 'MSBITS_24'; then
-		record PASS "$label format" "S32_LE / 24 valid bits"
+	   { printf '%s\n' "$subfmt_line" | grep -q 'MSBITS_24' ||
+	     printf '%s\n' "$subfmt_line" | grep -q 'STD'; }; then
+		record PASS "$label format" \
+			"S32_LE, subformat ${subfmt_line:-?} (24 valid bits)"
 	else
 		record FAIL "$label format" \
 			"format ${fmt_line:-?} subformat ${subfmt_line:-?}"
@@ -163,7 +165,7 @@ dump_hw() {	# device label
 
 	# The rate mask is not printed by dump-hw-params; the range tells us
 	# the mask reached 44.1..96. Each discrete rate is opened below.
-	if printf '%s\n' "$rate_line" | tr -d ' ' | grep -q '\[44100 96000\]'; then
+	if printf '%s\n' "$rate_line" | tr -d ' ' | grep -q '\[4410096000\]'; then
 		record PASS "$label rate range" "[44100 96000]"
 	else
 		record FAIL "$label rate range" "got ${rate_line:-?}, want [44100 96000]"

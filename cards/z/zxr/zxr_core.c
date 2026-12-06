@@ -583,7 +583,7 @@ static int zxr_apply_infx(struct creative_chip *chip,
 static int zxr_outfx_restore(struct creative_chip *chip, bool speakers);
 static int zxr_headphone_config(struct creative_chip *chip);
 
-#include "zxr_seq.c"
+#include "../z_seq.c"
 #include "zxr_fx.c"
 #include "../z_fx.c"
 

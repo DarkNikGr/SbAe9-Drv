@@ -3,84 +3,6 @@
 // Copyright (c) 2011 Creative Technology Ltd. (original CA0132 code)
 // Included by creative_zxr_core.c for its CORB verb helpers.
 
-static void zxr_bar2_init(struct creative_chip *chip)
-{
-	static const struct { u16 offset; u32 value; } init[] = {
-		{ 0x400, 0 }, { 0x408, 0 }, { 0x40c, 0 },
-		{ 0x01c, 0x00880480 }, { 0xc0c, 0x80 },
-		{ 0xc00, 0x30 }, { 0xc04, 0 }, { 0xc0c, 0 },
-		{ 0xc0c, 3 }, { 0xc0c, 3 }, { 0xc0c, 3 },
-		{ 0xc08, 1 }, { 0xc08, 0xf1 }, { 0xc08, 1 },
-		{ 0xc08, 0xc7 }, { 0xc08, 0xc1 }, { 0xc04, 0x80 },
-	};
-	unsigned int i;
-
-	for (i = 0; i < ARRAY_SIZE(init); i++)
-		creative_ext_writel(chip, init[i].offset, init[i].value);
-}
-
-static int zxr_chip_status(struct creative_chip *chip, u32 *status)
-{
-	return zxr_read(chip, ZXR_MAIN_CAD, WIDGET_CHIP_CTRL,
-			VENDOR_CHIPIO_STATUS, 0, status);
-}
-
-static int zxr_param(struct creative_chip *chip, u8 id, u8 val)
-{
-	u32 status;
-	int err, io_err;
-
-	if (id < 32 && val < 8)
-		return zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_SET,
-				     (val << 5) | id);
-
-	err = read_poll_timeout(zxr_chip_status, io_err, io_err || !status,
-				1000, 100000, false, chip, &status);
-	if (err || io_err)
-		return err ?: io_err;
-	err = zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_EX_ID_SET, id);
-	if (err)
-		return err;
-	return zxr_chip_verb(chip, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, val);
-}
-
-static int zxr_rate(struct creative_chip *chip, u8 connection, u8 rate)
-{
-	int err = zxr_param(chip, CONTROL_PARAM_CONN_POINT_ID, connection);
-
-	return err ?: zxr_param(chip, CONTROL_PARAM_CONN_POINT_SR, rate);
-}
-
-static int zxr_8051_write(struct creative_chip *chip, u16 addr,
-			  u16 write_verb, u8 value)
-{
-	int err;
-
-	err = zxr_chip_verb(chip, VENDOR_CHIPIO_8051_ADDRESS_LOW, addr & 0xff);
-	if (!err)
-		err = zxr_chip_verb(chip, VENDOR_CHIPIO_8051_ADDRESS_HIGH,
-				    addr >> 8);
-	return err ?: zxr_chip_verb(chip, write_verb, value);
-}
-
-static int zxr_pll(struct creative_chip *chip, u8 reg, u8 val)
-{
-	return zxr_8051_write(chip, reg, VENDOR_CHIPIO_PLL_PMU_WRITE, val);
-}
-
-static int zxr_set_output_pin(struct creative_chip *chip, u8 nid, u16 mode)
-{
-	u32 ctl;
-	int err;
-
-	err = zxr_write(chip, nid, AC_VERB_SET_PIN_WIDGET_CONTROL, mode);
-	err = err ?: zxr_read(chip, ZXR_MAIN_CAD, nid,
-			      AC_VERB_GET_PIN_WIDGET_CONTROL, 0, &ctl);
-	if (err)
-		return err;
-	return (ctl & (AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN)) == mode ? 0 : -EIO;
-}
-
 static int zxr_mute_pins(struct creative_chip *chip)
 {
 	static const u8 pins[] = { ZXR_ACM_HP_PIN, ZXR_REAR_HP_PIN,
@@ -110,45 +32,6 @@ static void zxr_force_amps_off(struct creative_chip *chip)
 	zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
 }
 
-/* ca0132_init_verbs0/1 as used by QUIRK_ZXR, before the firmware. */
-static int zxr_init_verbs(struct creative_chip *chip)
-{
-	static const struct { u16 verb; u8 value; } init[] = {
-		{ 0x70d, 0xf0 }, { 0x70e, 0xfe }, { 0x707, 0x75 },
-		{ 0x707, 0xd3 }, { 0x707, 0x09 }, { 0x707, 0x53 },
-		{ 0x707, 0xd4 }, { 0x707, 0xef }, { 0x707, 0x75 },
-		{ 0x707, 0xd3 }, { 0x707, 0x09 }, { 0x707, 0x02 },
-		{ 0x707, 0x37 }, { 0x707, 0x78 }, { 0x53c, 0xce },
-		{ 0x575, 0xc9 }, { 0x53d, 0xce }, { 0x5b7, 0xc9 },
-		{ 0x70d, 0xe8 }, { 0x70e, 0xfe }, { 0x707, 0x02 },
-		{ 0x707, 0x68 }, { 0x707, 0x62 }, { 0x53a, 0xce },
-		{ 0x546, 0xc9 }, { 0x53b, 0xce }, { 0x5e8, 0xc9 },
-		{ 0x70d, 0x20 }, { 0x70e, 0x19 }, { 0x707, 0x00 },
-		{ 0x539, 0xce }, { 0x546, 0xc9 }, { 0x70d, 0xb7 },
-		{ 0x70e, 0x09 }, { 0x707, 0x10 }, { 0x70d, 0xaf },
-		{ 0x70e, 0x09 }, { 0x707, 0x01 }, { 0x707, 0x05 },
-		{ 0x70d, 0x73 }, { 0x70e, 0x09 }, { 0x707, 0x14 },
-		{ 0x6ff, 0xc4 },
-	};
-	unsigned int i;
-	int err;
-
-	for (i = 0; i < ARRAY_SIZE(init); i++) {
-		err = zxr_chip_verb(chip, init[i].verb, init[i].value);
-		if (err)
-			return err;
-	}
-	return 0;
-}
-
-/*
- * ZxR pin configuration defaults from ctHda.inf [PinConfig.AddReg],
- * PinConfig\11020033 (byte-for-byte identical in the 2014 and 2020
- * packages). Windows applies these through ctHda!0x80dc (HDA verbs
- * 0x71c..0x71f) for every node; Linux used to leave the codec/BIOS
- * defaults, so pins 0x0c/0x0e (which the ZxR marks "no physical
- * connection") kept jack-detect-capable defaults.
- */
 static const struct {
 	u8 nid;
 	u32 cfg;
@@ -197,46 +80,6 @@ static int zxr_set_pin_configs(struct creative_chip *chip)
 				 zxr_pin_configs[i].nid, got,
 				 zxr_pin_configs[i].cfg);
 		}
-	}
-	return 0;
-}
-
-static int zxr_set_clocks(struct creative_chip *chip)
-{
-	static const struct { u8 reg, value; } pll[] = {
-		{ 0x43, 0x08 }, { 0x40, 0x0c }, { 0x41, 0x0b },
-		{ 0x42, 0x07 }, { 0x45, 0x0d },
-		/* chipio_enable_clocks() just before loading the DSP. */
-		{ 0x00, 0xff }, { 0x05, 0x0b }, { 0x06, 0xff },
-	};
-	unsigned int i;
-	int err;
-
-	err = creative_dsp_chipio_write(chip, 0x189000, 0x1f100);
-	if (err)
-		return err;
-	msleep(50);
-	err = creative_dsp_chipio_write(chip, 0x18900c, 0x1f100);
-	if (err)
-		return err;
-	msleep(50);
-	/* Keep the ASI routing set by the driver (zxr_pre_dsp_setup). */
-	err = zxr_8051_write(chip, 0xfa92, VENDOR_CHIPIO_8051_DATA_WRITE, 0x22);
-	err = err ?: zxr_pll(chip, 0x51, 0x98);
-	err = err ?: zxr_chip_verb(chip, 0x725, 0x82);
-	err = err ?: zxr_param(chip, CONTROL_PARAM_ASI, 3);
-	err = err ?: creative_dsp_chipio_write(chip, 0x18902c, 0);
-	if (err)
-		return err;
-	msleep(50);
-	err = creative_dsp_chipio_write(chip, 0x18902c, 3);
-	if (err)
-		return err;
-	msleep(50);
-	for (i = 0; i < ARRAY_SIZE(pll); i++) {
-		err = zxr_pll(chip, pll[i].reg, pll[i].value);
-		if (err)
-			return err;
 	}
 	return 0;
 }

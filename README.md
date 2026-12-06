@@ -1,13 +1,28 @@
-# Creative Sound Blaster AE-9 — Linux Driver (WIP)
+# Creative Sound Blaster CA0132 — Linux Driver (AE-9 / AE-7 / ZxR)
 
-Sound Blaster AE-9 Linux support: 100% of the features, 100 % of the Audio Control Module's, and some things Linux has that Windows doesn't. :)
-
-An out-of-tree Linux kernel driver for the **Creative Sound Blaster AE-9**
-(CA0132 "Sound Core3D" DSP + its detachable ACM head unit). The kernel's own
-`snd_hda_intel` + `snd_hda_codec_ca0132` drivers don't support this card;
+One out-of-tree Linux kernel driver for Creative's CA0132 "Sound Core3D"
+family: the **Sound Blaster AE-9**, the **Sound Blaster AE-7** (experimental,
+opt-in) and the **Sound Blaster ZxR** (experimental). The kernel's own
+`snd_hda_intel` + `snd_hda_codec_ca0132` drivers don't support these cards;
 this one does, by doing what Creative's Windows driver does, step by step.
-Since v0.13.0 it also runs the **Sound Blaster AE-7**, experimental and
-opt-in.
+
+The module is **`snd-hda-codec-creative`**: one module binds every supported
+card. Card selection and the module entry are in the root; the generic engine
+is under `cards/common/`; each family and card has its own folder under
+`cards/`.
+
+## Cards
+
+| Card | PCI (device / subsystem) | Status | Card doc | Code |
+| --- | --- | --- | --- | --- |
+| Sound Blaster AE-9 | `1102:0010` / `1102:0071` | supported | [docs/cards/AE9.md](docs/cards/AE9.md) | `cards/ae/ae9/` |
+| Sound Blaster AE-7 | `1102:0010` / `1102:0081` | experimental, opt-in | [docs/cards/AE7.md](docs/cards/AE7.md) | `cards/ae/ae7/` |
+| Sound Blaster ZxR | `1102:0012` / `1102:0033` | experimental | [docs/cards/ZxR.md](docs/cards/ZxR.md) | `cards/z/zxr/` |
+| Z / Zx / Z SE | `1102:0012` family | scaffolding | [docs/cards/Z.md](docs/cards/Z.md) | `cards/z/z/` |
+
+The [per-card pages](docs/cards/README.md) say what is supported, which
+controls are card-specific, and which folder holds the code. The shared
+engine is in `cards/common/`.
 
 **Latest: v0.14.0** (2026-12-04) · [Changelog](CHANGELOG.md) ·
 [Releases](https://github.com/3xHelix/SbAe9-Drv/releases) ·
@@ -282,8 +297,9 @@ Known issues and more help: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
 
 ## More docs
 
+- [docs/cards/README.md](docs/cards/README.md): per-card pages (AE-9, AE-7, ZxR, Z family).
 - [docs/USING.md](docs/USING.md): every feature and control.
-- [docs/AE7.md](docs/AE7.md): the Sound Blaster AE-7 (experimental).
+- [docs/AE7.md](docs/AE7.md): the Sound Blaster AE-7 in depth.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): quick fixes, reporting a problem, known issues.
 - [docs/INSTALL-FROM-SOURCE.md](docs/INSTALL-FROM-SOURCE.md): DKMS/source install, manual firmware, testing a build.
 - [docs/OPTIONS.md](docs/OPTIONS.md): module options.

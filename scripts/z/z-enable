@@ -1,0 +1,543 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 3xHelix
+# z-enable: opt-in hand-over for the Sound Blaster Z family.
+#
+#   sudo scripts/z/z-enable --card zx
+#       hand the Zx (PCI 1102:0012, subsystem 1102:0025) to
+#       snd-hda-codec-creative from the next boot
+#   sudo scripts/z/z-enable --card zx --dry-run
+#       print what would be installed, change nothing
+#   scripts/z/z-enable --status
+#       what is installed, whether the driver advertises z_family support,
+#       and which driver owns each Z / Zx / Z SE in the PC
+#   sudo scripts/z/z-enable --disable
+#       remove the hand-over and generated fallback, then reboot
+#   sudo scripts/z/z-enable --card zx --disable
+#       the same, but only while the active opt-in is the Zx
+#
+# --card accepts z (subsystems 0023/0024/0027), zx (0025) or zse (0028).
+# Enable needs --card; disable and status work without one.
+#
+# Safety: enable refuses unless the installed snd-hda-codec-creative module
+# advertises the z_family option. Until then the in-tree snd_hda_intel +
+# ca0132 fallback keeps the card, and this helper changes nothing. It never
+# unloads, unbinds or blacklists snd_hda_intel/ca0132, and it does not hand
+# over the running card: the new rule applies at the next boot.
+#
+# Files written by enable (only the selected subsystem in the two generated
+# files; the profile set and 89 rule are shared):
+#   /etc/udev/rules.d/00-z-override.rules        generated, selected IDs
+#   /etc/modprobe.d/ae0-z-override.conf         generated, selected IDs
+#   /etc/udev/rules.d/89-z-pipewire.rules        shared source copy
+#   /usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+#   /usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
+# The shared files are left in place by --disable if the package or
+# dkms-install.sh already installed them; they are guarded by DRIVERS== and
+# are inert without the override. The generated pair is always removed.
+set -euo pipefail
+
+# For tests only: Z_ENABLE_ROOT=<dir> works on a fake root (<dir>/etc,
+# <dir>/sys/bus/pci/devices, ...), needs no root and runs no udevadm.
+ROOT=${Z_ENABLE_ROOT:-}
+if [ -n "$ROOT" ]; then
+	case $ROOT in /*) ;; *) echo "Z_ENABLE_ROOT must be an absolute path" >&2; exit 2 ;; esac
+	if [ "$ROOT" = / ] || [ ! -d "$ROOT" ]; then
+		echo "Z_ENABLE_ROOT: not a test directory: $ROOT" >&2; exit 2
+	fi
+fi
+
+ME=z-enable
+MOD=snd-hda-codec-creative
+SYSMOD=$ROOT/sys/module/snd_hda_codec_creative
+
+OPT_RULES=/etc/udev/rules.d/00-z-override.rules
+PW_RULES=/etc/udev/rules.d/89-z-pipewire.rules
+MODPROBE=/etc/modprobe.d/ae0-z-override.conf
+ZXR_MODPROBE=/etc/modprobe.d/ae0-zxr-override.conf
+PROFILE=/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+OUTPUT=/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
+MANIFEST=/var/lib/creative-ae9/z-enable.files
+
+ACTION= CARD= DRY=0 CHANGED=0 PUT_TMP=""
+
+usage() {
+	cat <<'EOF'
+Usage:
+  sudo z-enable --card z|zx|zse [--dry-run]
+  z-enable --status [--card z|zx|zse]
+  sudo z-enable --disable [--card z|zx|zse]
+
+  --card z      Z: PCI 1102:0012, subsystems 0023, 0024 and 0027
+  --card zx     Zx: PCI 1102:0012, subsystem 0025
+  --card zse    Z SE: PCI 1102:0012, subsystem 0028
+  --dry-run     print what would be done; change nothing
+  --disable     roll back the opt-in (reboot to return to the stock driver)
+  --status      read-only: installed files, driver support, cards in the PC
+  -h, --help    this text
+
+Enable refuses unless the installed snd-hda-codec-creative module advertises
+the z_family option. It never unloads, unbinds or blacklists the in-tree
+snd_hda_intel/ca0132 fallback.
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	--card)
+		[ "$#" -ge 2 ] || { echo "$ME: --card needs z, zx or zse" >&2; exit 2; }
+		CARD=$2; shift 2 ;;
+	--card=*)
+		CARD=${1#*=}; shift ;;
+	--disable) ACTION=disable; shift ;;
+	--status) ACTION=status; shift ;;
+	--dry-run|-n) DRY=1; shift ;;
+	-h|--help) usage; exit 0 ;;
+	*) echo "$ME: unknown option: $1 (see --help)" >&2; exit 2 ;;
+	esac
+done
+
+case $CARD in
+""|z|zx|zse) ;;
+*) echo "$ME: --card must be z, zx or zse, not '$CARD'" >&2; exit 2 ;;
+esac
+if [ -z "$ACTION" ]; then
+	if [ -n "$CARD" ]; then ACTION=enable
+	else usage >&2; exit 2; fi
+fi
+if [ "$ACTION" = enable ] && [ -z "$CARD" ]; then
+	echo "$ME: enable needs --card z, zx or zse (see --help)" >&2; exit 2
+fi
+if [ "$ACTION" = status ]; then DRY=1; fi
+
+need_root() {
+	[ -n "$ROOT" ] && return 0
+	[ "$DRY" = 1 ] && return 0
+	[ "$(id -u)" = 0 ] || { echo "$ME: needs root: sudo $ME $*" >&2; exit 1; }
+}
+
+# The subsystems written into the selected card's override and fallback.
+card_subsystems() {
+	case $1 in
+	z) echo "0x0023 0x0024 0x0027" ;;
+	zx) echo "0x0025" ;;
+	zse) echo "0x0028" ;;
+	esac
+}
+card_model() {
+	case $1 in
+	z) echo "Sound Blaster Z" ;;
+	zx) echo "Sound Blaster Zx" ;;
+	zse) echo "Sound Blaster Z SE" ;;
+	esac
+}
+model_for_sub() {
+	case $1 in
+	0x0023|0x0024|0x0027) echo "Sound Blaster Z" ;;
+	0x0025) echo "Sound Blaster Zx" ;;
+	0x0028) echo "Sound Blaster Z SE" ;;
+	*) echo "Z family" ;;
+	esac
+}
+subsystem_in_card() {
+	local sub=$1 id
+	for id in $(card_subsystems "$2"); do
+		[ "$sub" = "$id" ] && return 0
+	done
+	return 1
+}
+
+# The installed module must advertise the z_family option. That is the
+# driver's opt-in contract: without it, a driver_override would detach the
+# card from snd_hda_intel and the probe would still refuse it.
+driver_support() {
+	if [ -e "$SYSMOD/parameters/z_family" ]; then
+		return 0
+	fi
+	[ -n "$ROOT" ] && return 1
+	command -v modinfo >/dev/null 2>&1 || return 1
+	modinfo -F parm "$MOD" 2>/dev/null | grep -q '^z_family:'
+}
+
+# The Z / Zx / Z SE cards in the PC, one per line, field-separated by '|':
+# "<bdf>|<subsystem>|<model>|<driver or ->|<driver_override or (null)>"
+z_cards() {
+	local d v dev sub drv ovr
+	for d in "$ROOT"/sys/bus/pci/devices/*; do
+		[ -r "$d/vendor" ] || continue
+		v=$(cat "$d/vendor" 2>/dev/null) || continue
+		dev=$(cat "$d/device" 2>/dev/null) || continue
+		[ "$v" = 0x1102 ] && [ "$dev" = 0x0012 ] || continue
+		sub=$(cat "$d/subsystem_device" 2>/dev/null) || continue
+		case $sub in
+		0x0023|0x0024|0x0027|0x0025|0x0028) ;;
+		*) continue ;;
+		esac
+		drv=-
+		[ -L "$d/driver" ] && drv=$(basename "$(readlink "$d/driver")")
+		ovr=$(cat "$d/driver_override" 2>/dev/null || true)
+		[ -n "$ovr" ] || ovr="(null)"
+		echo "${d##*/}|$sub|$(model_for_sub "$sub")|$drv|$ovr"
+	done
+	return 0
+}
+
+# Where the packaged opt-in files are, or config/z/z/ in a source tree.
+src_dir() {
+	local d here
+	here=$(cd "$(dirname "$0")" && pwd)
+	for d in "$ROOT/usr/share/creative-ae9/z" "$ROOT/usr/local/share/creative-ae9/z" "$here/../../config/z/z"; do
+		if [ -f "$d/89-z-pipewire.rules" ] && [ -f "$d/creative-z.conf" ] \
+		   && [ -f "$d/creative-z-output.conf" ]; then
+			(cd "$d" && pwd)
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Are there other "install snd_hda_intel" lines that would win or be lost?
+# ae0-zxr-override.conf is compatible: the generated fallback below marks
+# the ZxR (0033) too, and ae0-z-override.conf is read before it.
+other_install_lines() {
+	local d f
+	for d in etc run usr/local/lib usr/lib lib; do
+		[ -L "$ROOT/$d" ] && continue
+		[ -d "$ROOT/$d/modprobe.d" ] || continue
+		for f in "$ROOT/$d"/modprobe.d/*.conf; do
+			[ -f "$f" ] || continue
+			case ${f#"$ROOT"} in
+			"$MODPROBE"|"$ZXR_MODPROBE") continue ;;
+			esac
+			if grep -Eq '^[[:space:]]*install[[:space:]]+snd[-_]hda[-_]intel([[:space:]]|$)' "$f"; then
+				echo "${f#"$ROOT"}: $(grep -E '^[[:space:]]*install[[:space:]]+snd[-_]hda[-_]intel' "$f" | head -n 1)"
+			fi
+		done
+	done
+	return 0
+}
+zxr_fallback() {
+	[ -f "$ROOT$ZXR_MODPROBE" ] &&
+		grep -Eq '^[[:space:]]*install[[:space:]]+snd[-_]hda[-_]intel([[:space:]]|$)' "$ROOT$ZXR_MODPROBE"
+}
+
+gen_override() {
+	local id model subs
+	model=$(card_model "$CARD")
+	subs=$(card_subsystems "$CARD")
+	cat <<EOF
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Generated by $ME for the $model; do not edit (run --disable instead).
+# Hands only the selected card's PCI subsystem(s) to snd-hda-codec-creative.
+# The installed driver must advertise z_family support; $ME checks that
+# before writing this file.
+EOF
+	for id in $subs; do
+		printf 'ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0012", ATTR{subsystem_device}=="%s", ATTR{driver_override}="snd-hda-codec-creative", RUN+="/bin/sh -c '\''echo $kernel > /sys/bus/pci/drivers_probe'\''"\n' "$id"
+	done
+}
+
+gen_modprobe() {
+	local ids pat id zxr=""
+	ids=$(card_subsystems "$CARD")
+	if zxr_fallback; then zxr=" 0x0033"; fi
+	pat=""
+	for id in $ids$zxr; do
+		pat=${pat:+$pat|}$id
+	done
+	cat <<EOF
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Generated by $ME for the $(card_model "$CARD").
+#
+# Fallback for 00-z-override.rules: if snd_hda_intel loads before udev has
+# seen the card, mark only the selected subsystem(s) first. modprobe uses
+# the first "install snd_hda_intel" line it reads; $ME refuses to write this
+# line when another unrelated install line is present. The ZxR (0033) is
+# included only while ae0-zxr-override.conf is active, so that file's own
+# install line would not be lost.
+EOF
+	printf 'install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ -r "$d/vendor" ] || continue; [ "$(cat "$d/vendor")" = 0x1102 ] || continue; [ "$(cat "$d/device")" = 0x0012 ] || continue; case "$(cat "$d/subsystem_device")" in %s) echo snd-hda-codec-creative > "$d/driver_override" ;; esac; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS\n' "$pat"
+}
+
+udev_reload() {
+	if [ -n "$ROOT" ]; then echo "  (test root: udevadm control --reload skipped)"; return 0; fi
+	if [ "$DRY" = 1 ]; then echo "  would run: udevadm control --reload"; return 0; fi
+	if ! udevadm control --reload 2>/dev/null; then
+		echo "$ME: couldn't reload udev's rules (udevadm control --reload); they apply after a reboot anyway" >&2
+	fi
+}
+
+hash_file() {
+	local f=$1
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$f" | cut -d' ' -f1
+	elif command -v sha1sum >/dev/null 2>&1; then
+		sha1sum "$f" | cut -d' ' -f1
+	elif command -v md5sum >/dev/null 2>&1; then
+		md5sum "$f" | cut -d' ' -f1
+	else
+		cksum "$f" | tr ' ' '-'
+	fi
+}
+
+# put <generator> <destination>: write one generated file unless unchanged
+put() {
+	local gen=$1 dst=$2 tmp
+	if [ -f "$ROOT$dst" ] && "$gen" | cmp -s - "$ROOT$dst"; then
+		echo "  = $dst (already installed)"
+		return 0
+	fi
+	if [ "$DRY" = 1 ]; then
+		echo "  would write $dst"
+		return 0
+	fi
+	mkdir -p "$ROOT${dst%/*}"
+	PUT_TMP=$ROOT$dst.new.$$
+	"$gen" > "$PUT_TMP"
+	chmod 644 "$PUT_TMP"
+	mv -fT -- "$PUT_TMP" "$ROOT$dst"
+	PUT_TMP=""
+	echo "  installed $dst"
+	CHANGED=1
+}
+
+# inst <source> <destination>: returns 0 when it wrote the file, 1 when an
+# identical copy was already there (so --disable leaves that shared file).
+inst() {
+	local src=$1 dst=$2
+	if [ -f "$ROOT$dst" ] && cmp -s "$src" "$ROOT$dst"; then
+		echo "  = $dst (already installed)"
+		return 1
+	fi
+	if [ "$DRY" = 1 ]; then
+		echo "  would install $dst"
+		return 0
+	fi
+	install -D -m 644 "$src" "$ROOT$dst"
+	echo "  installed $dst"
+	CHANGED=1
+	return 0
+}
+
+write_manifest() {
+	local card=$1 f
+	shift
+	if [ "$DRY" = 1 ]; then
+		echo "  would record $MANIFEST"
+		return 0
+	fi
+	mkdir -p "$ROOT${MANIFEST%/*}"
+	PUT_TMP=$ROOT$MANIFEST.new.$$
+	{
+		echo "# $ME card=$card"
+		for f in "$@"; do
+			[ -f "$ROOT$f" ] || continue
+			case " ${OWNED_FILES[*]} " in
+			*" $f "*) printf 'owned %s %s\n' "$(hash_file "$ROOT$f")" "$f" ;;
+			*) printf 'seen %s\n' "$f" ;;
+			esac
+		done
+	} > "$PUT_TMP"
+	chmod 644 "$PUT_TMP"
+	mv -fT -- "$PUT_TMP" "$ROOT$MANIFEST"
+	PUT_TMP=""
+	echo "  recorded $MANIFEST"
+}
+
+manifest_card() {
+	[ -r "$ROOT$MANIFEST" ] || return 0
+	sed -n '1s/^# '"$ME"' card=//p' "$ROOT$MANIFEST"
+}
+
+managed_state() {
+	local f=$1
+	if [ ! -e "$ROOT$f" ]; then echo "missing"; return 0; fi
+	if [ -r "$ROOT$MANIFEST" ] && grep -qE '^owned [^ ]+ '"${f//./\\.}"'$' "$ROOT$MANIFEST"; then
+		echo "installed (managed by $ME)"
+	else
+		echo "installed"
+	fi
+}
+
+do_status() {
+	local src="" card="" cards line bdf sub model drv ovr sup
+	src=$(src_dir) || src=""
+	echo "Z-family opt-in:"
+	if [ -n "$src" ]; then echo "  source files: $src"
+	else echo "  source files: NOT FOUND (install the package or run from the source tree)"; fi
+	sup=no
+	if driver_support; then sup=yes; fi
+	echo "  $MOD z_family support: $sup"
+	if [ "$sup" = no ]; then
+		echo "    enable refuses; the in-tree snd_hda_intel + ca0132 fallback keeps the card"
+	fi
+	card=$(manifest_card)
+	echo "  active opt-in: ${card:-not recorded}"
+	for line in "$OPT_RULES" "$MODPROBE" "$PW_RULES" "$PROFILE" "$OUTPUT"; do
+		echo "    $(managed_state "$line"): $line"
+	done
+	echo "  cards in this PC:"
+	cards=$(z_cards)
+	if [ -z "$cards" ]; then
+		echo "    none (PCI 1102:0012, subsystem 0023/0024/0025/0027/0028)"
+	else
+		while read -r bdf sub model drv ovr; do
+			case $drv in
+			"$MOD") drv="$MOD (this driver)" ;;
+			snd_hda_intel) drv="snd_hda_intel (in-tree)" ;;
+			-) drv="none" ;;
+			esac
+			echo "    $bdf  $sub  $model  driver: $drv  driver_override: $ovr"
+		done <<< "$cards"
+	fi
+	if [ -n "$card" ]; then
+		echo "  rollback: sudo $ME --disable, then reboot"
+	fi
+	case $card in
+	zse) echo "  note: Z SE (0028) is a 2020 ID; an older in-tree ca0132 may not bind it after rollback" ;;
+	esac
+	return 0
+}
+
+do_enable() {
+	local src subs model f cards other
+	need_root --card "$CARD"
+	src=$(src_dir) || { echo "$ME: the Z config files aren't installed (looked for /usr/share/creative-ae9/z/ and config/z/z/): reinstall or run from the source tree" >&2; exit 1; }
+	subs=$(card_subsystems "$CARD")
+	model=$(card_model "$CARD")
+
+	if ! driver_support; then
+		if [ "$DRY" = 1 ]; then
+			echo "$ME: dry run only: the installed $MOD does not advertise z_family support;" >&2
+			echo "the real command would refuse and change nothing." >&2
+		else
+			cat >&2 <<MSG
+$ME: refusing: the installed $MOD does not advertise the z_family option.
+Nothing was changed. The in-tree snd_hda_intel + ca0132 fallback still owns
+the card. Install a driver build with Z-family support first; see
+docs/cards/Z.md and docs/INSTALL-FROM-SOURCE.md.
+MSG
+			exit 1
+		fi
+	fi
+
+	other=$(other_install_lines)
+	if [ -n "$other" ]; then
+		if [ "$DRY" = 1 ]; then
+			echo "$ME: dry run only: another \"install snd_hda_intel\" line would be replaced or would win:" >&2
+			while read -r f; do echo "  $f" >&2; done <<< "$other"
+			echo "the real command would refuse; consolidate to one fallback first." >&2
+		else
+			echo "$ME: refusing: another \"install snd_hda_intel\" line is active:" >&2
+			while read -r f; do echo "  $f" >&2; done <<< "$other"
+			echo "modprobe runs only the first matching install line. Consolidate the AE/Z/ZxR fallback into one file, then run this again." >&2
+			exit 1
+		fi
+	fi
+
+	echo "Z-family opt-in for the $model (subsystem(s): $subs):"
+	if zxr_fallback; then
+		echo "  note: ae0-zxr-override.conf is active; the generated fallback also marks 0x0033"
+	fi
+	OWNED_FILES=()
+	put gen_override "$OPT_RULES" && OWNED_FILES+=("$OPT_RULES")
+	put gen_modprobe "$MODPROBE" && OWNED_FILES+=("$MODPROBE")
+	# put always returns 0; generated files are ours even when unchanged.
+	case " ${OWNED_FILES[*]} " in *" $OPT_RULES "*) ;; *) OWNED_FILES+=("$OPT_RULES") ;; esac
+	case " ${OWNED_FILES[*]} " in *" $MODPROBE "*) ;; *) OWNED_FILES+=("$MODPROBE") ;; esac
+	if inst "$src/89-z-pipewire.rules" "$PW_RULES"; then OWNED_FILES+=("$PW_RULES"); fi
+	if inst "$src/creative-z.conf" "$PROFILE"; then OWNED_FILES+=("$PROFILE"); fi
+	if inst "$src/creative-z-output.conf" "$OUTPUT"; then OWNED_FILES+=("$OUTPUT"); fi
+	write_manifest "$CARD" "$OPT_RULES" "$MODPROBE" "$PW_RULES" "$PROFILE" "$OUTPUT"
+	udev_reload
+
+	cards=$(z_cards)
+	if [ -z "$cards" ]; then
+		echo "note: no matching Z-family card is visible; the files are installed for one you fit later." >&2
+	elif ! printf '%s\n' "$cards" | awk -v s="$subs" 'BEGIN { n = split(s, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 } ok[$2] { found = 1 } END { exit !found }'; then
+		echo "note: no $model is visible now; the files are installed anyway." >&2
+	fi
+	echo "From the next boot $model uses $MOD. Reboot, then check: $ME --status"
+	echo "(Rollback: sudo $ME --disable, then reboot.)"
+}
+
+do_disable() {
+	local mcard kind h f src="" had_manifest=0
+	need_root --disable
+	if [ -e "$ROOT$MANIFEST" ]; then
+		had_manifest=1
+		mcard=$(manifest_card)
+		if [ -n "$CARD" ] && [ -n "$mcard" ] && [ "$CARD" != "$mcard" ]; then
+			echo "$ME: refusing: the recorded opt-in is '$mcard', not '$CARD'." >&2
+			echo "Run --disable without --card to remove it, or use the matching card." >&2
+			exit 1
+		fi
+	fi
+	src=$(src_dir) || src=""
+	echo "Z-family opt-in rollback:"
+	if [ "$had_manifest" = 1 ]; then
+		while read -r kind h f; do
+			case $kind in
+			owned)
+				if [ ! -e "$ROOT$f" ]; then
+					echo "  not present: $f"
+				elif [ "$(hash_file "$ROOT$f")" != "$h" ]; then
+					echo "  left (changed since install): $f"
+				else
+					if [ "$DRY" = 1 ]; then echo "  would remove $f"
+					else rm -f -- "$ROOT$f"; echo "  removed $f"; CHANGED=1; fi
+				fi ;;
+			seen)
+				echo "  kept (shared package config): $f" ;;
+			esac
+		done < <(grep -v '^#' "$ROOT$MANIFEST")
+		if [ "$DRY" = 1 ]; then
+			echo "  would remove $MANIFEST"
+		else
+			rm -f -- "$ROOT$MANIFEST"
+			echo "  removed $MANIFEST"
+		fi
+	else
+		# No manifest: remove only the generated pair, and a shared file
+		# only when it is byte-identical to the source copy.
+		for f in "$OPT_RULES" "$MODPROBE"; do
+			if [ ! -e "$ROOT$f" ]; then echo "  not present: $f"
+			elif grep -q "Generated by $ME" "$ROOT$f" 2>/dev/null; then
+				if [ "$DRY" = 1 ]; then echo "  would remove $f"
+				else rm -f -- "$ROOT$f"; echo "  removed $f"; CHANGED=1; fi
+			else
+				echo "  left (not this helper's): $f"
+			fi
+		done
+		for f in "$PW_RULES" "$PROFILE" "$OUTPUT"; do
+			[ -e "$ROOT$f" ] || { echo "  not present: $f"; continue; }
+			case $f in
+			"$PW_RULES") if [ -n "$src" ] && cmp -s "$src/89-z-pipewire.rules" "$ROOT$f"; then
+					if [ "$DRY" = 1 ]; then echo "  would remove $f"
+					else rm -f -- "$ROOT$f"; echo "  removed $f"; CHANGED=1; fi
+				else echo "  left (no manifest; not byte-identical to the source): $f"; fi ;;
+			"$PROFILE") if [ -n "$src" ] && cmp -s "$src/creative-z.conf" "$ROOT$f"; then
+					if [ "$DRY" = 1 ]; then echo "  would remove $f"
+					else rm -f -- "$ROOT$f"; echo "  removed $f"; CHANGED=1; fi
+				else echo "  left (no manifest; not byte-identical to the source): $f"; fi ;;
+			"$OUTPUT") if [ -n "$src" ] && cmp -s "$src/creative-z-output.conf" "$ROOT$f"; then
+					if [ "$DRY" = 1 ]; then echo "  would remove $f"
+					else rm -f -- "$ROOT$f"; echo "  removed $f"; CHANGED=1; fi
+				else echo "  left (no manifest; not byte-identical to the source): $f"; fi ;;
+			esac
+		done
+	fi
+	if [ "$CHANGED" = 1 ]; then udev_reload; fi
+	echo "Rollback recorded. Reboot to hand the card back to snd_hda_intel + ca0132."
+	echo "The script never unbinds or blacklists the in-tree driver."
+	case ${CARD:-$mcard} in
+	zse) echo "Note: Z SE (0028) is a 2020 ID; an older in-tree ca0132 may not bind it." ;;
+	esac
+}
+
+trap '[ -z "$PUT_TMP" ] || rm -f -- "$PUT_TMP"' EXIT
+case $ACTION in
+enable) do_enable ;;
+disable) do_disable ;;
+status) do_status ;;
+esac

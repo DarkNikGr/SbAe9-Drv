@@ -5,5 +5,6 @@
 #include "z/z.c"
 #include "z_cards.c"
 #include "zse/zse.c"
+#include "z_core.c"
 #include "zxr/zxr_core.c"
 #include "z/z_route.c"

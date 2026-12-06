@@ -339,3 +339,14 @@ and the polarity payload still need one Windows SCP trace (documented).
 Firmware ABI report: explicit ZxR route matches Linux; the remaining
 differences are `0x18b008` bit-3 hold release, missing `0x96/0x3c = 0` and
 `0x31/0 = 0x40000000`, and a possible stuck `0x96/0x3a`.
+
+## Wave 7 — final parity consolidation
+
+| # | Work | Output | State |
+|---|---|---|---|
+| M | Definitive parity status vs "100% like Windows": closed/open rows, verification evidence, definition of done | `findings/15-final-parity.md`; `08` marked superseded; README updated | done |
+
+Result: **18 closed, 9 open mandated evidence items, 7 residual
+verification/cleanup items**, plus the explicit exclusions. No code,
+hardware, module or mixer action was taken; docs only. The default
+(`ctefx.bin`, `zxr_winfw=0`) is unchanged.

@@ -17,11 +17,14 @@
 #       the same, but only while the active opt-in is the Zx
 #
 # --card accepts z (subsystems 0023/0024/0027), zx (0025) or zse (0028).
-# Enable needs --card; disable and status work without one.
+# Enable needs --card; disable and status work without one. The installer
+# and the packages put this script in the PATH as ae9-z-enable.
 #
 # Safety: enable refuses unless the installed snd-hda-codec-creative module
-# advertises the z_family option. Until then the in-tree snd_hda_intel +
-# ca0132 fallback keeps the card, and this helper changes nothing. It also
+# advertises the z_family option AND the selected card has completed a real
+# probe (z_probe_ready bit set after PCM0 + Master controls registration).
+# Until then the in-tree snd_hda_intel + ca0132 fallback keeps the card, and
+# this helper changes nothing. It also
 # refuses when an AE-9/AE-7 is in the PC (one Creative card per PC) or when
 # another unrelated install snd_hda_intel line would win. It never unloads,
 # unbinds or blacklists snd_hda_intel/ca0132, and it does not hand over the
@@ -52,6 +55,7 @@ fi
 ME=z-enable
 MOD=snd-hda-codec-creative
 SYSMOD=$ROOT/sys/module/snd_hda_codec_creative
+PROBE_READY=$SYSMOD/parameters/z_probe_ready
 
 OPT_RULES=/etc/udev/rules.d/00-z-override.rules
 PW_RULES=/etc/udev/rules.d/89-z-pipewire.rules
@@ -79,9 +83,11 @@ Usage:
   -h, --help    this text
 
 Enable refuses unless the installed snd-hda-codec-creative module advertises
-the z_family option, when an AE-9/AE-7 is in the PC, or when another
-unrelated install snd_hda_intel line would win. It never unloads, unbinds or
-blacklists the in-tree snd_hda_intel/ca0132 fallback.
+z_family AND z_probe_ready has the selected card's bit set, when an AE-9/AE-7
+is in the PC, or when another unrelated install snd_hda_intel line would win.
+z_probe_ready is set only after a real probe created PCM0 and the Master
+controls. It never unloads, unbinds or blacklists the in-tree
+snd_hda_intel/ca0132 fallback.
 EOF
 }
 
@@ -160,6 +166,46 @@ driver_support() {
 	[ -n "$ROOT" ] && return 1
 	command -v modinfo >/dev/null 2>&1 || return 1
 	modinfo -F parm "$MOD" 2>/dev/null | grep -q '^z_family:'
+}
+
+# z_probe_ready is a uint bitmask of enum z_card_id:
+#   BIT(0)=Z, BIT(1)=Zx, BIT(2)=Z SE.
+# It is set by the driver only after a successful probe created PCM0 and the
+# Master controls. A missing parameter or a clear bit means "do not enable".
+card_bit() {
+	case $1 in
+	z) echo 0 ;;
+	zx) echo 1 ;;
+	zse) echo 2 ;;
+	*) echo "" ;;
+	esac
+}
+probe_ready_value() {
+	[ -r "$PROBE_READY" ] || return 1
+	cat "$PROBE_READY" 2>/dev/null
+}
+probe_ready_card() {
+	local bit val
+	bit=$(card_bit "$1")
+	[ -n "$bit" ] || return 1
+	val=$(probe_ready_value) || return 1
+	case $val in
+	''|*[!0-9]*) return 1 ;;
+	esac
+	[ $((val & (1 << bit))) -ne 0 ]
+}
+probe_ready_state() {
+	local val z zx zse
+	if ! val=$(probe_ready_value); then
+		echo "not exposed"
+		return 0
+	fi
+	case $val in *[!0-9]*) echo "invalid ($val)"; return 0 ;; esac
+	z=no; zx=no; zse=no
+	[ $((val & 1)) -ne 0 ] && z=yes
+	[ $((val & 2)) -ne 0 ] && zx=yes
+	[ $((val & 4)) -ne 0 ] && zse=yes
+	echo "value $val (z=$z zx=$zx zse=$zse)"
 }
 
 # The Z / Zx / Z SE cards in the PC, one per line, field-separated by '|':
@@ -418,8 +464,16 @@ do_status() {
 	sup=no
 	if driver_support; then sup=yes; fi
 	echo "  $MOD z_family support: $sup"
+	echo "  $MOD z_probe_ready: $(probe_ready_state)"
 	if [ "$sup" = no ]; then
 		echo "    enable refuses; the in-tree snd_hda_intel + ca0132 fallback keeps the card"
+	fi
+	if probe_ready_value >/dev/null 2>&1; then
+		if ! probe_ready_card zse; then
+			echo "    Z SE probe-ready: no (C8b/C8c pending; run the S1 manual probe first)"
+		fi
+	else
+		echo "    Z SE probe-ready: no (parameter absent; driver build predates C8b/C8c)"
 	fi
 	card=$(manifest_card)
 	echo "  active opt-in: ${card:-not recorded}"
@@ -474,6 +528,23 @@ $ME: refusing: the installed $MOD does not advertise the z_family option.
 Nothing was changed. The in-tree snd_hda_intel + ca0132 fallback still owns
 the card. Install a driver build with Z-family support first; see
 docs/cards/Z.md and docs/INSTALL-FROM-SOURCE.md.
+MSG
+			exit 1
+		fi
+	fi
+
+	if ! probe_ready_card "$CARD"; then
+		if [ "$DRY" = 1 ]; then
+			echo "$ME: dry run only: $(card_model "$CARD") has no successful probe yet;" >&2
+			echo "z_probe_ready bit is not set (PCM0 + Master controls not created)." >&2
+			echo "the real command would refuse; run the S1 manual probe first." >&2
+			blocked=1
+		else
+			cat >&2 <<MSG
+$ME: refusing: $(card_model "$CARD") has no successful probe in the running module.
+z_probe_ready does not have the selected card's bit set. The probe must create
+PCM0 and the Master controls first; see docs/dev/reverse/05m-zse-matrix.md S1.
+Nothing was changed. The in-tree snd_hda_intel + ca0132 fallback still owns the card.
 MSG
 			exit 1
 		fi

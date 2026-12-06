@@ -49,6 +49,14 @@ install -Dm644 "$SRC/config/ae/ae7/89-ae7-pipewire.rules" "$R/usr/lib/udev/rules
 install -Dm644 "$SRC/config/ae/ae7/creative-ae7.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf"
 install -Dm644 "$SRC/config/ae/ae7/00-ae7-override.rules" "$R/usr/share/creative-ae9/ae7/00-ae7-override.rules"
 install -Dm644 "$SRC/config/ae/ae7/ae7-override.conf" "$R/usr/share/creative-ae9/ae7/ae7-override.conf"
+# the Sound Blaster Z family (opt-in): active PipeWire rule/profile, staged
+# override and helper; ae9-z-enable copies the selected override to /etc
+install -Dm644 "$SRC/config/z/z/89-z-pipewire.rules" "$R/usr/lib/udev/rules.d/89-z-pipewire.rules"
+install -Dm644 "$SRC/config/z/z/creative-z.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf"
+install -Dm644 "$SRC/config/z/z/creative-z-output.conf" "$R/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf"
+for f in 00-z-override.rules 89-z-pipewire.rules creative-z.conf creative-z-output.conf README.md; do
+	install -Dm644 "$SRC/config/z/z/$f" "$R/usr/share/creative-ae9/z/$f"
+done
 install -Dm644 "$SRC/config/ae/ae9/50-ae9-safe-volume.conf" "$R/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf"
 # WirePlumber 0.4 (Ubuntu 24.04, Debian 12) reads Lua, not the .conf; 0.5
 # warns about a .lua: the postinst links it into main.lua.d for 0.4 only
@@ -62,6 +70,7 @@ install -Dm755 "$SRC/scripts/ae/ae9/ae9-optical-passthrough" "$R/usr/bin/ae9-opt
 install -Dm755 "$SRC/scripts/ae/ae9/ae9-reload.sh" "$R/usr/bin/ae9-reload"
 install -Dm755 "$SRC/scripts/ae/ae9/ae9-hp-profile" "$R/usr/bin/ae9-hp-profile"
 install -Dm755 "$SRC/scripts/ae/ae7/ae7-enable" "$R/usr/bin/ae9-ae7-enable"
+install -Dm755 "$SRC/scripts/z/z-enable" "$R/usr/bin/ae9-z-enable"
 install -d "$R/usr/share/creative-ae9/examples"
 install -m 644 "$SRC"/extract_firmware.py "$SRC"/extract_overlay.py "$SRC"/extract_hpeq.py "$R/usr/share/creative-ae9/"
 for f in ae9-options.conf 60-ae9-headroom.conf 61-ae9-names.conf ae9-optical-in.conf ae9-what-u-hear.conf ae9-rear-rca-in.conf ae9-clean-mic.conf; do
@@ -117,7 +126,8 @@ Description: Creative Sound Blaster AE-9 driver (DKMS)
  to 384 kHz, 5.1, SBX/DSP effects and EQ, speaker setup, headphone profiles,
  recording, optical in and out, What U Hear and the ACM head unit. Both card
  versions (IDT and ASMedia bridge). Sound Blaster AE-7 support
- (experimental, opt-in: ae9-ae7-enable).
+ (experimental, opt-in: ae9-ae7-enable). Sound Blaster Z / Zx / Z SE
+ support is staged for the opt-in ae9-z-enable helper.
  .
  DKMS builds the module for every installed kernel with headers. The DSP
  firmware is Creative's and not included: run ae9-get-firmware with
@@ -172,6 +182,11 @@ case "\$1" in
 remove|upgrade|deconfigure)
 	dkms remove -m $MOD -v $VER --all >/dev/null 2>&1 || true ;;
 esac
+# removal, not upgrade, with the Z-family opt-in on: turn it off so the
+# generated /etc files do not name a driver that is being removed.
+if [ "\$1" = remove ] && { [ -e /etc/modprobe.d/ae0-z-override.conf ] || [ -e /etc/udev/rules.d/00-z-override.rules ]; }; then
+	/usr/bin/ae9-z-enable --disable || true
+fi
 # removal, not upgrade, with the AE-7 opt-in on: turn it off. An AE-7 not
 # behind a Tsi381 bridge (ASMedia: the in-tree driver hangs it), or one not
 # visible right now, is parked; a Tsi381 one goes back to the in-tree driver.

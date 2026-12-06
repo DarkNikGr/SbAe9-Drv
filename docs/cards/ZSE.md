@@ -178,13 +178,16 @@ bound Z-family card is present.
 The module advertises `z_family` (C8a), but the Z SE probe is not complete:
 with `z_family=1` and a `0028` driver_override, the probe selects
 `creative_board_zse` and reaches `zse_bringup()`, which still returns
-`-EOPNOTSUPP`. No ALSA card/PCM is created. Do **not** enable the hand-over
-yet; the current `z-enable` guard only checks that the option exists.
+`-EOPNOTSUPP`. No ALSA card/PCM is created. `z-enable` also requires
+`z_probe_ready`; this build exposes it, but the Z SE probe has not set bit 4
+yet, so real enable refuses. Do **not** add a bypass.
+`scripts/dkms-install.sh` installs the helper as `ae9-z-enable` in
+`/usr/local/bin`; the source path below works from a checkout.
 
 ```sh
-scripts/z/z-enable --status          # reports z_family support; safe
-scripts/z/z-enable --card zse --dry-run
-# enable only after C8b/C8c and S1/S2 pass:
+scripts/z/z-enable --status          # z_family=yes; Z SE probe-ready: no
+scripts/z/z-enable --card zse --dry-run  # reports refusal
+# enable only after the probe sets z_probe_ready and S1/S2 pass:
 # sudo scripts/z/z-enable --card zse
 ```
 

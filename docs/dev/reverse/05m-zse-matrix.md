@@ -56,6 +56,9 @@ kernel WARN. SKIP: no Z SE present.
 
 Preconditions: C5–C8 applied; `z_family` exists; Z SE ops call the family
 helpers; no id_table entry; `config/z/z/00-z-override.rules` inactive.
+`z-enable` additionally requires the `z_probe_ready` Z SE bit (05q), which
+S1 itself sets after PCM0/Master registration; for the first probe use the
+manual override below, not the helper.
 
 ```sh
 sudo modprobe -r snd-hda-codec-creative

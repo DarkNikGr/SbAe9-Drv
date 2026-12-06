@@ -22,7 +22,7 @@ descriptor, a plan, a stub or a clean build is not support.
 | C6b1 seq helpers | `9303988` | stream/SCP/monitor/InFX helpers in `z_seq.c` |
 | C7a core verbs/volume | `1399292` | `cards/z/z_core.c` verbs + master volume/switch |
 | C8a opt-in/select | `4622b3a` | `z_family`, Z SE board selection, codec path |
-| z-enable helper | `fe412d2` | opt-in helper; status works |
+| z-enable helper | `fe412d2` + 05q | opt-in helper; requires `z_probe_ready`; refuses current build |
 | Z SE skeleton | `da45c0f` (updated C8a) | ops stubs return `-EOPNOTSUPP` |
 | Probe test | `279c109` (`5n`) | `tests/z-family-probe.sh` |
 
@@ -59,7 +59,7 @@ Zx adds the ACM/front-panel bundle. ZxR retains DBpro/I2S/600 Ω/Direct.
 | Capture/WUH | implemented | blocked | blocked | blocked |
 | Optical/DDL | implemented (DBpro) | pending (main) | pending (main) | pending (main) |
 | Suspend/reload | implemented for ZxR | blocked | blocked | blocked |
-| Config/udev | ZxR active wiring | source dormant | source dormant | source dormant; z-enable works but unsafe |
+| Config/udev | ZxR active wiring | source dormant | source dormant | source dormant; z-enable refuses until `z_probe_ready` |
 | Probe test | smoke PASS | probe SKIP | probe SKIP | probe SKIP |
 
 ## 4. Exact remaining steps
@@ -98,14 +98,16 @@ AudioMon.
      CORB → identify → `z_load_firmware` → Z SE pin config → stop),
      `zse_pcm_init` → `z_pcm_init_base` (PCM 0 only),
      `zse_controls_add` → `z_master_controls_add`.
+   - Add `z_probe_ready` and set the Z SE bit after `snd_card_register()`
+     succeeds (05q one-line proposal).
    - No DBpro/optical/capture/Direct/FX.
    - Gate: S1 (05m) with a Z SE card: override + `z_family=1`, codec
-     `11020028`, PCM 0 48 kHz, Master volume/mute, no AE controls.
+     `11020028`, PCM 0 48 kHz, Master volume/mute, no AE controls, and
+     `z_probe_ready & 4 != 0`.
 5. **C8c — probe hardening and opt-in safety**
    - Codec-SSID mismatch returns `-ENODEV` before `snd_card_new`; no AE
-     fallback; IRQ/debugfs policy for the minimal card; `z-enable` must
-     refuse until a probe-readiness marker/version exists, not merely
-     because `z_family` is advertised.
+     fallback; IRQ/debugfs policy for the minimal card; keep the
+     `z_probe_ready` guard (05q) and its fake-root test.
    - Gate: S1 + S2 (10 reloads/suspend), ZxR acceptance, probe script
      PASS; then docs can move Z SE from scaffolding to experimental.
 
@@ -148,8 +150,9 @@ AudioMon.
 | Smoke | `tests/z-family-smoke.sh` | PASS on installed ZxR: 74 controls, 48 kHz playback, capture PCM 0, 4 capture devices |
 | Controls checker | `tests/z-family-controls.sh` | SKIP 77: no Z/Zx/Z SE card |
 | Config checker | `tests/z-family-config.sh` | SKIP 77: no Z/Zx/Z SE card |
-| Opt-in status | `scripts/z/z-enable --status` | `z_family support: yes`; no active opt-in; no Z/Zx/Z SE card |
-| Opt-in dry-run | `scripts/z/z-enable --card zse --dry-run` | refuses here because an AE-9 fallback file would win; a Z-only machine would proceed |
+| Opt-in status | `scripts/z/z-enable --status` | `z_family support: yes`; `z_probe_ready: not exposed`; Z SE probe-ready: no; no active opt-in |
+| Opt-in dry-run | `scripts/z/z-enable --card zse --dry-run` | refuses: `z_probe_ready` bit absent (and an AE-9 fallback would win here) |
+| Guard test | `tests/z-enable-guard.sh` | PASS: 9 checks, 0 fail (fake root) |
 | ZxR acceptance | `tests/zxr-acceptance.sh` | not rerun; last recorded 288 PASS at `9b484f9` |
 | Z SE override | code path | selects board, `zse_bringup` returns `-EOPNOTSUPP`; no card |
 
@@ -180,10 +183,11 @@ runs; optical pin, PCM 5, 6-ch WUH, Direct, rear jack, LED; `04g` absent
   only `0028`, so Z/Zx remain refused. No feature claims.
 - `docs/cards/ZxR.md`: keep supported/experimental; update only after a
   full acceptance run.
-- `scripts/z/z-enable`: safe for `--status`; **do not enable** Z SE until
-  C8c, because the current module advertises `z_family` but the probe
-  stub cannot create a card. This is a readiness risk, not a support
-  claim.
+- `scripts/z/z-enable`: now requires `z_probe_ready` (05q); current build
+  has no parameter, so real enable refuses and dry-run reports refusal.
+  `--status` is safe. The guard test is `tests/z-enable-guard.sh`
+  (9 PASS). Do not add a bypass; C8b sets the bit only after PCM0 +
+  Master controls register.
 
 ## 7. Sources
 

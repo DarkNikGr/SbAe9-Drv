@@ -39,7 +39,8 @@ Out-of-tree Linux driver for the Creative Sound Blaster AE-9: playback up to
 384 kHz, 5.1, SBX/DSP effects and EQ, speaker setup, headphone profiles,
 recording, optical in and out, What U Hear and the ACM head unit. Both card
 versions (IDT and ASMedia bridge). Sound Blaster AE-7 support
-(experimental, opt-in: ae9-ae7-enable).
+(experimental, opt-in: ae9-ae7-enable). Sound Blaster Z / Zx / Z SE
+support is staged for the opt-in ae9-z-enable helper.
 
 DKMS builds the module for every installed kernel that has its headers
 (openSUSE: kernel-default-devel; RHEL family: kernel-devel). Also installs
@@ -70,6 +71,14 @@ install -D -m 644 config/ae/ae7/89-ae7-pipewire.rules %{buildroot}/usr/lib/udev/
 install -D -m 644 config/ae/ae7/creative-ae7.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
 install -D -m 644 config/ae/ae7/00-ae7-override.rules %{buildroot}/usr/share/creative-ae9/ae7/00-ae7-override.rules
 install -D -m 644 config/ae/ae7/ae7-override.conf %{buildroot}/usr/share/creative-ae9/ae7/ae7-override.conf
+# the Sound Blaster Z family (opt-in): active PipeWire rule/profile, staged
+# override and helper; ae9-z-enable copies the selected override to /etc
+install -D -m 644 config/z/z/89-z-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-z-pipewire.rules
+install -D -m 644 config/z/z/creative-z.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+install -D -m 644 config/z/z/creative-z-output.conf %{buildroot}/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
+for f in 00-z-override.rules 89-z-pipewire.rules creative-z.conf creative-z-output.conf README.md; do
+	install -D -m 644 config/z/z/$f %{buildroot}/usr/share/creative-ae9/z/$f
+done
 install -D -m 644 config/ae/ae9/50-ae9-safe-volume.conf %{buildroot}/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
 %if %{wp04}
 install -D -m 644 config/ae/ae9/51-ae9-safe-volume.lua %{buildroot}/usr/share/wireplumber/main.lua.d/51-ae9-safe-volume.lua
@@ -82,6 +91,7 @@ install -D -m 755 scripts/ae/ae9/ae9-optical-passthrough %{buildroot}/usr/bin/ae
 install -D -m 755 scripts/ae/ae9/ae9-reload.sh %{buildroot}/usr/bin/ae9-reload
 install -D -m 755 scripts/ae/ae9/ae9-hp-profile %{buildroot}/usr/bin/ae9-hp-profile
 install -D -m 755 scripts/ae/ae7/ae7-enable %{buildroot}/usr/bin/ae9-ae7-enable
+install -D -m 755 scripts/z/z-enable %{buildroot}/usr/bin/ae9-z-enable
 install -d %{buildroot}/usr/share/creative-ae9/examples
 install -m 644 extract_firmware.py extract_overlay.py extract_hpeq.py %{buildroot}/usr/share/creative-ae9/
 for f in ae9-options.conf 60-ae9-headroom.conf 61-ae9-names.conf ae9-optical-in.conf ae9-what-u-hear.conf ae9-rear-rca-in.conf ae9-clean-mic.conf; do
@@ -106,6 +116,11 @@ fi
 %preun
 # this version leaves DKMS on removal and on upgrade (the new one adds itself)
 dkms remove -m %{modname} -v %{version} --all >/dev/null 2>&1 || :
+# removal, not upgrade, with the Z-family opt-in on: turn it off so the
+# generated /etc files do not name a driver that is being removed.
+if [ "$1" -eq 0 ] && { [ -e /etc/modprobe.d/ae0-z-override.conf ] || [ -e /etc/udev/rules.d/00-z-override.rules ]; }; then
+	/usr/bin/ae9-z-enable --disable || :
+fi
 # removal, not upgrade, with the AE-7 opt-in on: turn it off. An AE-7 not
 # behind a Tsi381 bridge (ASMedia: the in-tree driver hangs it), or one not
 # visible right now, is parked; a Tsi381 one goes back to the in-tree driver.
@@ -124,6 +139,7 @@ udevadm control --reload >/dev/null 2>&1 || :
 /usr/lib/udev/rules.d/00-ae9-override.rules
 /usr/lib/udev/rules.d/89-ae9-pipewire.rules
 /usr/lib/udev/rules.d/89-ae7-pipewire.rules
+/usr/lib/udev/rules.d/89-z-pipewire.rules
 /usr/lib/modprobe.d/ae9-override.conf
 %dir /usr/lib/dracut
 %dir /usr/lib/dracut/dracut.conf.d
@@ -134,6 +150,8 @@ udevadm control --reload >/dev/null 2>&1 || :
 %dir /usr/share/alsa-card-profile/mixer/profile-sets
 /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
 /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
+/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
 %dir /usr/share/wireplumber
 %dir /usr/share/wireplumber/wireplumber.conf.d
 /usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
@@ -149,6 +167,7 @@ udevadm control --reload >/dev/null 2>&1 || :
 /usr/bin/ae9-reload
 /usr/bin/ae9-hp-profile
 /usr/bin/ae9-ae7-enable
+/usr/bin/ae9-z-enable
 /usr/share/creative-ae9/
 
 %changelog

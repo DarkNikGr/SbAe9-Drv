@@ -55,8 +55,9 @@ Run the script again after updating the driver source (it replaces the old
 version). It also:
 
 - puts the command-line tools (`ae9-reload`, `ae9-hp-profile`,
-  `ae9-full-dump`, `ae9-get-firmware`, `ae9-ae7-enable` and the others the packages install) in
-  `/usr/local/bin`; SbAe9-SBC's "Make custom profile…" needs `ae9-hp-profile`;
+  `ae9-full-dump`, `ae9-get-firmware`, `ae9-ae7-enable`, `ae9-z-enable`
+  and the others the packages install) in `/usr/local/bin`; SbAe9-SBC's
+  "Make custom profile…" needs `ae9-hp-profile`;
 - puts the firmware extractors `ae9-get-firmware` uses in
   `/usr/local/share/creative-ae9/` (since 0.13.1);
 - installs the optional user-space DDL bridge as
@@ -77,10 +78,11 @@ version). It also:
   copy that is this project's is updated; a file the user wrote is left
   alone. If a write fails, the files written in that run are rolled back;
 - `--dry-run` prints every write and command without touching the system,
-  `--check` verifies the module, the boot wiring, the ZxR firmware and the
-  optional DDL bridge (installed copy, ffmpeg encoders, free PCM 5, all
-  read-only; it exits non-zero if a required driver piece is missing or
-  wrong), and `--remove` removes exactly what the script installed.
+  `--check` verifies the module, the boot wiring, the Z-family opt-in files,
+  the ZxR firmware and the optional DDL bridge (installed copy, ffmpeg
+  encoders, free PCM 5, all read-only; it exits non-zero if a required
+  driver piece is missing or wrong), and `--remove` removes exactly what the
+  script installed.
 
 The ZxR uses `/lib/firmware/ctefx.bin` (the in-tree CA0132 image from
 linux-firmware), not the AE-9's
@@ -171,31 +173,38 @@ The udev rule matches by IDs, so moving the card only needs a re-run.
 ### Sound Blaster Z, Zx and Z SE (opt-in)
 
 All three are PCI `1102:0012` and are selected by subsystem ID: Z
-`0023/0024/0027`, Zx `0025`, Z SE `0028`. They need a driver build that
-advertises the `z_family` option. The current 0.13.x tree does **not**, so
-the opt-in helper refuses and the in-tree `snd_hda_intel` + `ca0132` path
-keeps the card. Do not copy `config/z/z/00-z-override.rules` to `/etc` by
-hand: it covers all five IDs.
+`0023/0024/0027`, Zx `0025`, Z SE `0028`. The module advertises `z_family`
+and `z_probe_ready`. `z_family` opens only the first Z SE (`0028`) probe
+path; Z/Zx remain refused. `z_probe_ready` is a read-only bitmask that the
+driver sets only after a real probe created PCM 0 and the Master controls
+(bits: Z=1, Zx=2, Z SE=4). The helper refuses a card whose bit is clear, so
+it cannot install an override before a successful S1 probe.
 
-`scripts/dkms-install.sh` already stages the Z files under
-`/usr/share/creative-ae9/z/` and installs the shared `89-z-pipewire.rules`,
-`creative-z.conf` and `creative-z-output.conf`. Those are guarded by
-`DRIVERS=="snd-hda-codec-creative"` and are inert without the hand-over.
-The override itself stays inactive.
-
-Once the installed module shows a `z_family` line in
-`modinfo -F parm snd-hda-codec-creative`:
+`scripts/dkms-install.sh` installs the helper as
+`/usr/local/bin/ae9-z-enable` and stages every `config/z/z/` file under
+`/usr/share/creative-ae9/z/`. It also installs the shared
+`89-z-pipewire.rules`, `creative-z.conf` and `creative-z-output.conf` active
+(guarded by `DRIVERS=="snd-hda-codec-creative"`, inert without the
+hand-over); the override stays inactive. Packages use
+`/usr/bin/ae9-z-enable` and the same staged files.
 
 ```sh
-# read-only preview (the current tree prints that enable would refuse)
-scripts/z/z-enable --card zx --dry-run
-scripts/z/z-enable --status
+# read-only, after a source install (or sudo scripts/z/z-enable from an
+# uninstalled tree)
+ae9-z-enable --status
+ae9-z-enable --card zse --dry-run
 
-# choose one: z, zx or zse
-sudo scripts/z/z-enable --card zx
+# enable only after the Z SE probe has set z_probe_ready bit 4 and S1/S2 pass
+sudo ae9-z-enable --card zse
 sudo reboot
-scripts/z/z-enable --status
+ae9-z-enable --status
 ```
+
+The Z SE bring-up is still incomplete (`zse_bringup()` returns
+`-EOPNOTSUPP`), so real enable refuses until a probe sets the bit. Do not
+enable Z or Zx until the probe opens their IDs and sets their
+`z_probe_ready` bits. `--status` prints `z_family`, `z_probe_ready`, the
+installed/staged files and the active opt-in.
 
 The helper writes:
 
@@ -209,12 +218,13 @@ The helper writes:
   output path, if they are missing;
 - `/var/lib/creative-ae9/z-enable.files`, the rollback manifest.
 
-Enable refuses if `z_family` is absent, if another unrelated
-`install snd_hda_intel` line would win, or if an AE-9/AE-7 is present (one
-Creative card per PC is supported). A packaged AE-9/AE-7 fallback for a card
-that is not in the PC is ignored; a ZxR fallback is compatible because the
-generated line also marks `0x0033`. modprobe runs only the first matching
-install line, so do not force two unrelated ones together.
+Enable refuses if `z_family` is absent, if the selected `z_probe_ready` bit
+is clear, if another unrelated `install snd_hda_intel` line would win, or if
+an AE-9/AE-7 is present (one Creative card per PC is supported). A packaged
+AE-9/AE-7 fallback for a card that is not in the PC is ignored; a ZxR
+fallback is compatible because the generated line also marks `0x0033`.
+modprobe runs only the first matching install line, so do not force two
+unrelated ones together.
 
 After reboot, check the hand-over and the profile:
 
@@ -234,7 +244,7 @@ tests/z-family-smoke.sh
 Rollback:
 
 ```sh
-sudo scripts/z/z-enable --disable
+sudo ae9-z-enable --disable      # or sudo scripts/z/z-enable --disable
 sudo reboot
 ```
 
@@ -242,11 +252,13 @@ sudo reboot
 rule/profile only when this helper installed them. It does not unbind the
 running card or blacklist the in-tree driver; the next boot returns the card
 to `snd_hda_intel` + `ca0132`. For Z SE (`0028`, a 2020 ID), an older
-in-tree `ca0132` may not bind the card after rollback.
+in-tree `ca0132` may not bind the card after rollback. The fake-root
+regression test is `tests/z-enable-test.sh` (no root, no udev, no /etc
+writes).
 
 Card-specific details: [Z](cards/Z.md#opt-in-hand-over-after-z-support-lands),
 [Zx](cards/Zx.md#opt-in-hand-over-after-z-support-lands),
-[Z SE](cards/ZSE.md#opt-in-hand-over-after-z-support-lands).
+[Z SE](cards/ZSE.md#opt-in-hand-over-probe-path-not-support).
 
 ### The Sound Blaster AE-7 (experimental)
 
@@ -306,9 +318,9 @@ into `/usr/share/wireplumber/wireplumber.conf.d/`) or
 `config/ae/ae9/51-ae9-safe-volume.lua` (WirePlumber 0.4's `main.lua.d`).
 
 `scripts/restore-stock-audio.sh` removes the driver and restores stock
-`snd_hda_intel` (and removes these files too, the AE-7's opt-in included;
-an AE-7 with an ASMedia bridge, or one the script doesn't recognise, is
-parked, `--stock` hands it to the stock driver).
+`snd_hda_intel` (and removes these files too, the AE-7 and Z-family opt-ins
+included; an AE-7 with an ASMedia bridge, or one the script doesn't
+recognise, is parked, `--stock` hands it to the stock driver).
 
 ## 5. DDL bridge (optional)
 

@@ -15,6 +15,9 @@
 #   the AE-7's opt-in (ae9-ae7-enable): /etc/udev/rules.d/00-ae7-override.rules,
 #   /etc/modprobe.d/ae7-override.conf, its PipeWire rule and profile set,
 #   and the AE-7 test kits' files
+#   the Z-family opt-in (ae9-z-enable): /etc/udev/rules.d/00-z-override.rules,
+#   /etc/modprobe.d/ae0-z-override.conf, its PipeWire rule/profile and the
+#   staged files under /usr/share/creative-ae9/z/
 # plus older file names from earlier versions of this project, and the
 # "*.off-vfio" copies scripts/toggle-ae9-mode.sh sets aside. Then clears an
 # AE-7's driver_override (not a parked one's), runs depmod, rebuilds the
@@ -58,6 +61,7 @@ if [ ! -f "$AE7_ENABLE" ] || ! grep -q 'ae7-park' "$AE7_ENABLE"; then
     echo "ERROR: $AE7_ENABLE is missing or too old to park an AE-7: run this from the driver's source tree"
     exit 1
 fi
+Z_ENABLE=$(cd "$(dirname "$0")" && pwd)/z/z-enable
 unset AE7_ENABLE_ROOT
 
 KERNEL=$(uname -r)
@@ -83,6 +87,18 @@ FILES=(
     /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
     /usr/local/share/creative-ae9/ae7/00-ae7-override.rules
     /usr/local/share/creative-ae9/ae7/ae7-override.conf
+    # the Sound Blaster Z family (opt-in): ae9-z-enable's active files and
+    # the staged copies (source installs and packages share this path)
+    /etc/udev/rules.d/00-z-override.rules
+    /etc/modprobe.d/ae0-z-override.conf
+    /etc/udev/rules.d/89-z-pipewire.rules
+    /usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+    /usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
+    /usr/share/creative-ae9/z/00-z-override.rules
+    /usr/share/creative-ae9/z/89-z-pipewire.rules
+    /usr/share/creative-ae9/z/creative-z.conf
+    /usr/share/creative-ae9/z/creative-z-output.conf
+    /usr/share/creative-ae9/z/README.md
     # the AE-7 test kits' files
     /etc/modprobe.d/ae7-kit.conf
     /etc/modules-load.d/ae7-kit.conf
@@ -101,7 +117,22 @@ FILES=(
 )
 
 echo "[1/4] Removing files..."
-# the AE-7 first: its opt-in pair out, and an AE-7 the stock driver would
+# The Z-family opt-in first: ae9-z-enable removes only the files it owns.
+# If it fails, stop before the module and staged files are removed.
+if [ -e /etc/udev/rules.d/00-z-override.rules ] ||
+   [ -e /etc/modprobe.d/ae0-z-override.conf ]; then
+    if [ ! -f "$Z_ENABLE" ]; then
+        echo "ERROR: $Z_ENABLE is missing; the Z-family opt-in is still active"
+        exit 1
+    fi
+    Z_OUT=$(bash "$Z_ENABLE" --disable 2>&1); Z_RC=$?
+    printf '%s\n' "$Z_OUT" | sed 's/^/  /'
+    if [ "$Z_RC" != 0 ]; then
+        echo "ERROR: ae9-z-enable --disable failed (exit $Z_RC); nothing else removed"
+        exit 1
+    fi
+fi
+# the AE-7 next: its opt-in pair out, and an AE-7 the stock driver would
 # hang parked. If that fails, stop before anything else is removed (the
 # opt-in files then still keep the AE-7 from snd_hda_intel).
 AE7_ARGS=(--disable)
@@ -136,6 +167,18 @@ for d in /sys/bus/pci/devices/*; do
         else
             echo > "$d/driver_override" && echo "  AE-7 at ${d##*/}: driver_override cleared"
         fi
+    fi
+done
+# a Z / Zx / Z SE (PCI 1102:0012, subsystems 0023/0024/0025/0027/0028)
+# marked for this driver: clear the mark so the stock driver can take it.
+for d in /sys/bus/pci/devices/*; do
+    if [ "$(cat "$d/vendor" 2>/dev/null)" = 0x1102 ] &&
+       [ "$(cat "$d/device" 2>/dev/null)" = 0x0012 ] &&
+       [ "$(cat "$d/driver_override" 2>/dev/null)" = "$MOD" ]; then
+        case "$(cat "$d/subsystem_device" 2>/dev/null)" in
+        0x0023|0x0024|0x0025|0x0027|0x0028)
+            echo > "$d/driver_override" && echo "  Z-family card at ${d##*/}: driver_override cleared" ;;
+        esac
     fi
 done
 

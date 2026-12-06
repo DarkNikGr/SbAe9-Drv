@@ -42,6 +42,13 @@ the in-tree driver, or module not loaded).
 The script is read-only: no mixer writes, no audio playback, no module
 reload, no udev/config changes.
 
+## z-enable guard
+
+`tests/z-enable-guard.sh` is the fake-root test for the opt-in helper. It
+checks that `z-enable` refuses until `z_probe_ready` has the selected card's
+bit set (05q). Current result: 9 PASS / 0 FAIL. It never loads modules,
+touches `/etc`, runs udev or accesses hardware.
+
 ## Current result
 
 On this host, no Z/Zx/Z SE card is present, so:

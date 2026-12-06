@@ -38,6 +38,8 @@ Everything around the AE-9 kernel module except the module itself:
 - Sound Blaster AE-7 support (experimental, opt-in: ae9-ae7-enable): the
   AE-7's PipeWire profile set (only for an AE-7 this driver runs) and the
   opt-in files ae9-ae7-enable copies to /etc
+- Sound Blaster Z / Zx / Z SE support (opt-in: ae9-z-enable): the shared
+  PipeWire profile set and the inactive Z-family override/staged files
 
 The firmware itself is Creative's and not included.
 
@@ -59,6 +61,14 @@ install -D -m 644 config/ae/ae7/89-ae7-pipewire.rules %{buildroot}%{_udevrulesdi
 install -D -m 644 config/ae/ae7/creative-ae7.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
 install -D -m 644 config/ae/ae7/00-ae7-override.rules %{buildroot}%{_datadir}/%{name}/ae7/00-ae7-override.rules
 install -D -m 644 config/ae/ae7/ae7-override.conf %{buildroot}%{_datadir}/%{name}/ae7/ae7-override.conf
+# the Sound Blaster Z family (opt-in): the PipeWire rule/profile are active
+# but inert until ae9-z-enable hands a card over; the override stays staged
+install -D -m 644 config/z/z/89-z-pipewire.rules %{buildroot}%{_udevrulesdir}/89-z-pipewire.rules
+install -D -m 644 config/z/z/creative-z.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-z.conf
+install -D -m 644 config/z/z/creative-z-output.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/paths/creative-z-output.conf
+for f in 00-z-override.rules 89-z-pipewire.rules creative-z.conf creative-z-output.conf README.md; do
+	install -D -m 644 config/z/z/$f %{buildroot}%{_datadir}/%{name}/z/$f
+done
 install -D -m 644 config/ae/ae9/50-ae9-safe-volume.conf %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
 # no 51-ae9-safe-volume.lua: Fedora's WirePlumber 0.5 reads the .conf and
 # only warns about a .lua ("Old configuration file detected")
@@ -70,6 +80,7 @@ install -D -m 755 scripts/ae/ae9/ae9-optical-passthrough %{buildroot}%{_bindir}/
 install -D -m 755 scripts/ae/ae9/ae9-reload.sh %{buildroot}%{_bindir}/ae9-reload
 install -D -m 755 scripts/ae/ae9/ae9-hp-profile %{buildroot}%{_bindir}/ae9-hp-profile
 install -D -m 755 scripts/ae/ae7/ae7-enable %{buildroot}%{_bindir}/ae9-ae7-enable
+install -D -m 755 scripts/z/z-enable %{buildroot}%{_bindir}/ae9-z-enable
 install -D -m 644 extract_firmware.py %{buildroot}%{_datadir}/%{name}/extract_firmware.py
 install -D -m 644 extract_overlay.py %{buildroot}%{_datadir}/%{name}/extract_overlay.py
 install -D -m 644 extract_hpeq.py %{buildroot}%{_datadir}/%{name}/extract_hpeq.py
@@ -88,6 +99,11 @@ if [ "$1" -eq 1 ]; then
 fi
 
 %preun
+# removal, not upgrade, with the Z-family opt-in on: turn it off so the
+# generated /etc files do not name a driver that is being removed.
+if [ "$1" -eq 0 ] && { [ -e /etc/modprobe.d/ae0-z-override.conf ] || [ -e /etc/udev/rules.d/00-z-override.rules ]; }; then
+	%{_bindir}/ae9-z-enable --disable || :
+fi
 # removal, not upgrade, with the AE-7 opt-in on: turn it off. An AE-7 not
 # behind a Tsi381 bridge (ASMedia: the in-tree driver hangs it), or one not
 # visible right now, is parked; a Tsi381 one goes back to the in-tree driver.
@@ -105,11 +121,14 @@ udevadm control --reload >/dev/null 2>&1 || :
 %{_udevrulesdir}/00-ae9-override.rules
 %{_udevrulesdir}/89-ae9-pipewire.rules
 %{_udevrulesdir}/89-ae7-pipewire.rules
+%{_udevrulesdir}/89-z-pipewire.rules
 %{_modprobedir}/ae9-override.conf
 %{_prefix}/lib/dracut/dracut.conf.d/ae9-omit.conf
 %{_prefix}/lib/modules-load.d/creative-ae9.conf
 %{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
 %{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
+%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-z.conf
+%{_datadir}/alsa-card-profile/mixer/paths/creative-z-output.conf
 %dir %{_datadir}/wireplumber
 %dir %{_datadir}/wireplumber/wireplumber.conf.d
 %{_datadir}/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
@@ -121,6 +140,7 @@ udevadm control --reload >/dev/null 2>&1 || :
 %{_bindir}/ae9-reload
 %{_bindir}/ae9-hp-profile
 %{_bindir}/ae9-ae7-enable
+%{_bindir}/ae9-z-enable
 %{_datadir}/%{name}/
 
 %changelog

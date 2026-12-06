@@ -31,6 +31,9 @@
 # /usr/local/bin/zxr-ddl-bridge (mode 755) and records it in the
 # installed-files manifest. The bridge is never started as a service here;
 # docs/INSTALL-FROM-SOURCE.md shows the opt-in systemd --user unit.
+# The Sound Blaster Z family is opt-in: ae9-z-enable goes to
+# /usr/local/bin and config/z/z/ is staged under /usr/share/creative-ae9/z/
+# (PipeWire rule/profile active but guarded; the PCI override inactive).
 # The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
 # matches by IDs, so moving the card only needs a re-run. --remove deletes
 # only files this script installed (or adopted) and leaves the AE-9's own
@@ -63,18 +66,21 @@ boot wiring (modprobe option, udev rules, PipeWire profile/path, dracut
 omit, early-load file).
 
   (no option)    install; KERNEL... limits it to those kernels
-  --check        show and verify DKMS, boot wiring, the ZxR firmware and the
-                 optional DDL bridge (installed script, ffmpeg encoders, PCM 5)
+  --check        show and verify DKMS, boot wiring, the Z-family opt-in files,
+                 the ZxR firmware and the optional DDL bridge (installed
+                 script, ffmpeg encoders, PCM 5)
   --remove       remove the DKMS module, tools and boot wiring this script
                  installed; firmware and mixer state are left alone
   --dry-run      print the exact writes and commands; touch nothing
   --zxr-bdf BDF  use BDF instead of auto-detecting the ZxR PCI address
   -h, --help     this help
 
-A normal install also puts zxr-ddl-bridge in /usr/local/bin (mode 755). It is
-not enabled as a service: the bridge stays manually startable with
-`zxr-ddl-bridge --start`, and docs/INSTALL-FROM-SOURCE.md shows the optional
-systemd --user unit. --remove deletes only the installed copy.
+A normal install also puts zxr-ddl-bridge and the Z-family opt-in helper
+ae9-z-enable in /usr/local/bin (mode 755), and stages config/z/z/ under
+/usr/share/creative-ae9/z/. The bridge is not enabled as a service: it stays
+manually startable with `zxr-ddl-bridge --start`, and
+docs/INSTALL-FROM-SOURCE.md shows the optional systemd --user unit.
+--remove deletes only the installed copies.
 EOF
 }
 
@@ -193,9 +199,10 @@ ML=/etc/modules-load.d/creative-ae9.conf
 MLSRC=$SRC/config/ae/ae9/ae9-modules-load.conf
 MANIFEST=/var/lib/creative-ae9/installed-files
 BIN=/usr/local/bin
+Z_ENABLE=$BIN/ae9-z-enable
 DDL_SRC=$SRC/scripts/z/zxr/zxr-ddl-bridge.sh
 DDL_BRIDGE=$BIN/zxr-ddl-bridge
-CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$Z_PW_RULE" "$Z_PROFILE_SET" "$Z_PROFILE_PATH" "$Z_SHARE/00-z-override.rules" "$Z_SHARE/README.md" "$DRACUT")
+CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$Z_PW_RULE" "$Z_PROFILE_SET" "$Z_PROFILE_PATH" "$Z_SHARE/00-z-override.rules" "$Z_SHARE/89-z-pipewire.rules" "$Z_SHARE/creative-z.conf" "$Z_SHARE/creative-z-output.conf" "$Z_SHARE/README.md" "$DRACUT")
 MANAGED=("${CONFIG_FILES[@]}" "$ML" "$DDL_BRIDGE")
 
 TOUCHED=()
@@ -362,6 +369,54 @@ ddl_check() {
 	fi
 }
 
+z_check() {
+	local f parm
+	echo
+	echo "Z-family opt-in:"
+	if [ -x "$Z_ENABLE" ]; then
+		if cmp -s "$SRC/scripts/z/z-enable" "$Z_ENABLE"; then
+			echo "  OK   helper: $Z_ENABLE (current)"
+		else
+			echo "  WARN helper: $Z_ENABLE differs from this tree (run without --check to update)"
+		fi
+	else
+		echo "  WARN helper: not installed ($Z_ENABLE; run without --check)"
+	fi
+	for f in "$Z_SHARE/00-z-override.rules" "$Z_SHARE/89-z-pipewire.rules" \
+		 "$Z_SHARE/creative-z.conf" "$Z_SHARE/creative-z-output.conf"; do
+		if [ -f "$f" ]; then echo "  OK   staged: $f"
+		else echo "  WARN staged: missing $f"; fi
+	done
+	for f in "$Z_PW_RULE" "$Z_PROFILE_SET" "$Z_PROFILE_PATH"; do
+		if [ -f "$f" ]; then echo "  OK   active: $f"
+		else echo "  WARN active: missing $f"; fi
+	done
+	if [ -e /etc/udev/rules.d/00-z-override.rules ] ||
+	   [ -e /etc/modprobe.d/ae0-z-override.conf ]; then
+		echo "  WARN opt-in: active (ae9-z-enable --disable turns it off)"
+	else
+		echo "  OK   opt-in: inactive (default)"
+	fi
+	if command -v modinfo >/dev/null 2>&1; then
+		parm=$(modinfo -F parm "$NAME" 2>/dev/null | grep '^z_family:' || true)
+		if [ -n "$parm" ]; then
+			echo "  OK   driver: $parm"
+		else
+			echo "  WARN driver: no z_family option (ae9-z-enable refuses)"
+		fi
+		parm=$(modinfo -F parm "$NAME" 2>/dev/null | grep '^z_probe_ready:' || true)
+		if [ -n "$parm" ]; then
+			echo "  OK   driver: $parm"
+			if [ -r /sys/module/snd_hda_codec_creative/parameters/z_probe_ready ]; then
+				echo "       running value: $(cat /sys/module/snd_hda_codec_creative/parameters/z_probe_ready)"
+			fi
+		else
+			echo "  WARN driver: no z_probe_ready option (real enable refuses)"
+		fi
+	fi
+	return 0
+}
+
 if [ "$DO_CHECK" = 1 ]; then
 	rc=0
 	k=$(uname -r)
@@ -395,6 +450,7 @@ if [ "$DO_CHECK" = 1 ]; then
 	fi
 
 	ddl_check
+	z_check
 
 	if [ -n "$ZXR_BDF_OPT" ]; then
 		bdf=$ZXR_BDF_OPT
@@ -500,23 +556,31 @@ fi
 TOOLS=(ae/ae9/ae9-get-firmware.sh ae/ae9/ae9-full-dump.sh
        ae/ae9/ae9-dsp-snapshot.sh ae/ae9/ae9-read-stress.sh
        ae/ae9/ae9-optical-passthrough ae/ae9/ae9-hp-profile
-       ae/ae9/ae9-reload.sh ae/ae7/ae7-enable)
+       ae/ae9/ae9-reload.sh ae/ae7/ae7-enable z/z-enable)
 # the Sound Blaster AE-7's opt-in pair (experimental), where ae9-ae7-enable
 # in /usr/local/bin finds it (the packages: /usr/share/creative-ae9/ae7)
 AE7SHARE=/usr/local/share/creative-ae9/ae7
 # the firmware extractors, where ae9-get-firmware in /usr/local/bin finds them
 EXTRACTORS=(extract_firmware.py extract_overlay.py extract_hpeq.py)
 SHARE=/usr/local/share/creative-ae9
+# The source tools are installed under the package's names. z-enable becomes
+# ae9-z-enable (the package name), not plain z-enable.
+tool_dest() {
+	case $1 in
+	z/z-enable) echo ae9-z-enable ;;
+	*) echo "${1##*/}" | sed 's/\.sh$//' ;;
+	esac
+}
 tools_install() {
 	local t
 	if is_dry; then
-		for t in "${TOOLS[@]}"; do echo "  install -Dm755 $SRC/scripts/$t $BIN/$(basename "${t%.sh}")"; done
+		for t in "${TOOLS[@]}"; do echo "  install -Dm755 $SRC/scripts/$t $BIN/$(tool_dest "$t")"; done
 		for t in "${EXTRACTORS[@]}"; do echo "  install -Dm644 $SRC/$t $SHARE/$t"; done
 		echo "  install -Dm644 $SRC/config/ae/ae7/00-ae7-override.rules $AE7SHARE/00-ae7-override.rules"
 		echo "  install -Dm644 $SRC/config/ae/ae7/ae7-override.conf $AE7SHARE/ae7-override.conf"
 		return 0
 	fi
-	for t in "${TOOLS[@]}"; do install -Dm755 "$SRC/scripts/$t" "$BIN/$(basename "${t%.sh}")"; done
+	for t in "${TOOLS[@]}"; do install -Dm755 "$SRC/scripts/$t" "$BIN/$(tool_dest "$t")"; done
 	for t in "${EXTRACTORS[@]}"; do install -Dm644 "$SRC/$t" "$SHARE/$t"; done
 	install -Dm644 "$SRC/config/ae/ae7/00-ae7-override.rules" "$AE7SHARE/00-ae7-override.rules"
 	install -Dm644 "$SRC/config/ae/ae7/ae7-override.conf" "$AE7SHARE/ae7-override.conf"
@@ -524,13 +588,13 @@ tools_install() {
 tools_remove() {
 	local t
 	if is_dry; then
-		for t in "${TOOLS[@]}"; do echo "  rm -f $BIN/${t%.sh}"; done
+		for t in "${TOOLS[@]}"; do echo "  rm -f $BIN/$(tool_dest "$t")"; done
 		for t in "${EXTRACTORS[@]}"; do echo "  rm -f $SHARE/$t"; done
 		echo "  rm -f $AE7SHARE/00-ae7-override.rules $AE7SHARE/ae7-override.conf"
 		echo "  rmdir $AE7SHARE $SHARE (if empty)"
 		return 0
 	fi
-	for t in "${TOOLS[@]}"; do rm -f "$BIN/${t%.sh}"; done
+	for t in "${TOOLS[@]}"; do rm -f "$BIN/$(tool_dest "$t")"; done
 	for t in "${EXTRACTORS[@]}"; do rm -f "$SHARE/$t"; done
 	rm -f "$AE7SHARE/00-ae7-override.rules" "$AE7SHARE/ae7-override.conf"
 	rmdir "$AE7SHARE" "$SHARE" 2>/dev/null || true
@@ -608,12 +672,16 @@ zxr_config_install() {
 }
 
 z_config_install() {
-	echo "Z-family config (profile active; driver override inactive until Z support):"
+	local f
+	echo "Z-family config (PipeWire active; ae9-z-enable installed; override inactive):"
 	install_copy "$SRC/config/z/z/89-z-pipewire.rules" "$Z_PW_RULE" 644
 	install_copy "$SRC/config/z/z/creative-z.conf" "$Z_PROFILE_SET" 644
 	install_copy "$SRC/config/z/z/creative-z-output.conf" "$Z_PROFILE_PATH" 644
-	install_copy "$SRC/config/z/z/00-z-override.rules" "$Z_SHARE/00-z-override.rules" 644
-	install_copy "$SRC/config/z/z/README.md" "$Z_SHARE/README.md" 644
+	# The helper reads its source files from here (packages use the same
+	# path). Keep the full set, not only the inactive override.
+	for f in 00-z-override.rules 89-z-pipewire.rules creative-z.conf creative-z-output.conf README.md; do
+		install_copy "$SRC/config/z/z/$f" "$Z_SHARE/$f" 644
+	done
 }
 
 shared_config_install() {
@@ -744,6 +812,18 @@ drop() {
 
 # --- --remove ------------------------------------------------------------
 if [ "$DO_REMOVE" = 1 ]; then
+	# The Z-family opt-in is opt-in user state, like the AE-7's. Turn it off
+	# before the helper and the staged files go; otherwise the generated
+	# /etc files would name a driver that is no longer installed.
+	if [ -e /etc/udev/rules.d/00-z-override.rules ] ||
+	   [ -e /etc/modprobe.d/ae0-z-override.conf ]; then
+		if is_dry; then
+			echo "  would: ae9-z-enable --disable"
+		else
+			bash "$SRC/scripts/z/z-enable" --disable ||
+				echo "warning: ae9-z-enable --disable failed: the Z opt-in files in /etc are left as they are; see docs/cards/Z.md" >&2
+		fi
+	fi
 	config_remove
 	# the AE-7 opt-in on: turn it off, as the packages' removal does (an
 	# AE-7 not behind a Tsi381 bridge, or not visible right now, is parked;
@@ -782,9 +862,9 @@ if [ "$DO_REMOVE" = 1 ]; then
 	rebuild_initramfs || true
 	if is_dry; then
 		echo "dry-run: would remove $NAME from DKMS, the tools in $BIN (including"
-		echo "zxr-ddl-bridge), and the boot wiring this script installed; nothing was changed"
+		echo "zxr-ddl-bridge and ae9-z-enable), and the boot wiring this script installed; nothing was changed"
 	else
-		echo "removed from DKMS, $BIN (including zxr-ddl-bridge), and the boot wiring"
+		echo "removed from DKMS, $BIN (including zxr-ddl-bridge and ae9-z-enable), and the boot wiring"
 		echo "this script installed; /lib/firmware/ctefx.bin and the saved mixer"
 		echo "state are left alone"
 		left=$(copies "$(uname -r)")
@@ -910,7 +990,8 @@ if ! is_dry && ! modinfo -k "$(uname -r)" -n "$NAME" >/dev/null 2>&1; then
 fi
 tools_install
 ddl_install
-echo "tools: $(printf '%s ' "${TOOLS[@]%.sh}")in $BIN (AE-7 opt-in files: $AE7SHARE)"
+echo "tools: $(for t in "${TOOLS[@]}"; do printf '%s ' "$(tool_dest "$t")"; done)in $BIN"
+echo "opt-in files: $AE7SHARE (AE-7), $Z_SHARE (Z/Zx/Z SE)"
 echo "DDL bridge: $DDL_BRIDGE (manual start: zxr-ddl-bridge --start; not a service)"
 early_install
 if [ -n "$ZXR_BDF" ]; then

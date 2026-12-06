@@ -56,18 +56,20 @@ tests/z-family-smoke.sh
 
 The Z/Zx/Z SE files in `config/z/z/` are staged. C8a added the
 `z_family` option, but the probe accepts only ZxR and Z SE; Z/Zx are still
-refused. The helper’s guard checks only whether `z_family` exists, so it can
-now install an override for a card the probe refuses. **Do not enable Z or
-Zx** until the probe opens their IDs; keep the in-tree `snd_hda_intel` +
-`ca0132` fallback.
+refused. `z-enable` also requires `z_probe_ready`; this build exposes it,
+but no Z/Zx probe has set a bit yet, so real enable refuses. **Do not enable
+Z or Zx** until the probe opens their IDs and sets that bit; keep the
+in-tree `snd_hda_intel` + `ca0132` fallback. `scripts/dkms-install.sh`
+installs the helper as `ae9-z-enable` in `/usr/local/bin`; the source path
+below works from a checkout.
 
 Use `--status` read-only; `--card z --dry-run` only previews the hand-over.
 
 ```sh
 scripts/z/z-enable --status
-scripts/z/z-enable --card z --dry-run
+scripts/z/z-enable --card z --dry-run   # reports refusal
 
-# enable only after the probe accepts 0023/0024/0027
+# enable only after the probe accepts 0023/0024/0027 and sets z_probe_ready
 # sudo scripts/z/z-enable --card z
 ```
 

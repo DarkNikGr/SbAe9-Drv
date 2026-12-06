@@ -162,16 +162,18 @@ bound Z-family card is present).
 ## Opt-in hand-over (after Z support lands)
 
 The driver in this tree still refuses `0x0025`, although the module now
-advertises `z_family` (C8a accepts only ZxR and Z SE). The helper’s guard
-checks only the option, so it can install an override for a card the probe
-refuses. **Do not enable Zx** until the probe opens `0025`; keep the in-tree
-`snd_hda_intel` + `ca0132` fallback.
+advertises `z_family` (C8a accepts only ZxR and Z SE). `z-enable` also
+requires `z_probe_ready`; this build exposes it, but no Zx probe has set its
+bit yet, so real enable refuses. **Do not enable Zx** until the probe opens
+`0025` and sets that bit; keep the in-tree `snd_hda_intel` + `ca0132`
+fallback. `scripts/dkms-install.sh` installs the helper as `ae9-z-enable`
+in `/usr/local/bin`; the source path below works from a checkout.
 
 ```sh
 scripts/z/z-enable --status
-scripts/z/z-enable --card zx --dry-run
+scripts/z/z-enable --card zx --dry-run   # reports refusal
 
-# enable only after the probe accepts 0025
+# enable only after the probe accepts 0025 and sets z_probe_ready
 # sudo scripts/z/z-enable --card zx
 ```
 

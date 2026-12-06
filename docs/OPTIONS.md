@@ -101,6 +101,29 @@ head-unit poll, volume display and knob.
   test kits' values 2 to 5 are treated as 1 in 0.13.0, with one line in the
   kernel log. The AE-9 ignores it. Since 0.13.0.
 
+### Sound Blaster Z / Zx / Z SE (opt-in)
+
+- `z_family` (0, set at load): 1 lets the probe take a Z-family card that
+  was handed over with a `driver_override`; setting the option alone does
+  not hand the card over. `ae9-z-enable --card z|zx|zse` writes
+  `options snd-hda-codec-creative z_family=1` together with the PCI
+  override. In the current bring-up only the Z SE (`0028`) probe path is
+  opened; Z/Zx remain refused. This does not bind a ZxR (it is always
+  accepted) and is ignored by the AE-9/AE-7.
+
+- `z_probe_ready` (0, read-only bitmask): the Z-family cards
+  whose probe completed and created PCM 0 plus the Master controls. Bits:
+  Z=1, Zx=2, Z SE=4, ZxR=8. The driver sets the bit after a successful
+  probe; it is not a user option. `ae9-z-enable` refuses a card whose bit
+  is clear, so no override is installed before an S1 probe succeeds.
+  `ae9-z-enable --status` shows the current value. Do not bypass this with
+  a hand-written override.
+
+The helper and the inactive/staged files are installed by
+`scripts/dkms-install.sh` and the packages; see
+[INSTALL-FROM-SOURCE](INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-opt-in)
+and [Z.md](cards/Z.md#opt-in-hand-over-after-z-support-lands).
+
 ### Sound Blaster ZxR (experimental)
 
 - `zxr_winfw` (0): load the exact firmware pair the Windows ZxR driver embeds

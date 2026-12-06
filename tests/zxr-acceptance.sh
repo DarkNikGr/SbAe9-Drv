@@ -1,0 +1,611 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# ZxR v2/v3/v4 acceptance runner.
+#
+# One entry point for the wave-3/4 acceptance scripts.  It runs, in order:
+#
+#   1. bash -n / python ast syntax checks for every test script
+#   2. the offline 6ch What U Hear -> S/PDIF AC-3/DTS encoder test
+#   3. the v2 codec-defaults test (read-only)
+#   4. the v3 6-channel What U Hear test
+#   5. the v3 latency / period-range test
+#   6. the v4 read-only headphone-jack test
+#   7. the v4 Windows-panel controls test
+#   8. the v4 Direct-exit renegotiation test
+#   9. the main zxr-testsuite.sh suite
+#
+# Every step records PASS / FAIL / SKIP plus a one-line summary.  A SKIP is
+# not a failure: PCM busy, no headphones, no debugfs, no DBpro and a missing
+# hardware rig must not make the whole run red.  Only an actual [FAIL] or a
+# cleanup/safety failure returns exit status 1.
+#
+# This runner never reloads the module (no --with-reload) and never writes
+# the udev restore rule.  If --release-pipewire is requested it stops the
+# same user units as zxr-testsuite.sh, restores exactly those units at exit,
+# and verifies that PipeWire/WirePlumber are active again.  It also checks
+# that /usr/lib/udev/rules.d/90-alsa-restore.rules (and the /lib copy) are
+# still in place and that no ".zxr-testsuite.saved" backup was left behind.
+#
+# The card is addressed only by its ALSA id "ZxR"; the AE-9 is never touched.
+#
+# Usage:
+#   ./tests/zxr-acceptance.sh --read-only
+#       safe mode: syntax, offline encode, read-only control checks, and the
+#       main suite in --dry-run mode.  No PCM writes, no audio, no mixer
+#       writes.
+#   ./tests/zxr-acceptance.sh --with-hardware --release-pipewire --keep
+#       full hardware acceptance; stops the desktop audio stack for the
+#       duration and keeps every step log.
+#   ./tests/zxr-acceptance.sh
+#       full sequence without stopping PipeWire; PCM tests self-SKIP when a
+#       PCM is busy.
+#
+# Options:
+#   --read-only       no PCM/audio/mixer writes (safe anywhere)
+#   --with-hardware   full sequence and declare a hardware rig
+#                     (exports ZXR_LOOPBACK=all for rig-aware scripts)
+#   --release-pipewire
+#                     stop the active user audio units for the run and
+#                     restore them at exit (also passed to the main suite)
+#   --keep            keep the runner's per-step logs and the main suite's
+#                     generated WAVs
+#   -h, --help        show this help
+#
+# Exit status: 0 when no step FAILed (SKIPs are ignored), 1 otherwise.
+
+set -uo pipefail
+
+readonly PROG=${0##*/}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 2
+
+READ_ONLY=0
+WITH_HARDWARE=0
+RELEASE_PW=0
+KEEP=0
+HAVE_CARD=0
+FAILED=0
+
+# The same units, in the same order, that zxr-testsuite.sh uses.
+readonly PW_UNITS=(
+  pulseaudio.socket pulseaudio.service
+  pipewire-pulse.socket pipewire-pulse.service
+  wireplumber.service pipewire.socket pipewire.service
+)
+readonly UDEV_CANDIDATES=(
+  /usr/lib/udev/rules.d/90-alsa-restore.rules
+  /lib/udev/rules.d/90-alsa-restore.rules
+)
+
+declare -a PW_BASELINE=()
+declare -a PW_STOPPED=()
+declare -a UDEV_BASELINE=()
+PW_RELEASED=0
+
+declare -a S_NAME=() S_STATUS=() S_PASS=() S_FAIL=() S_SKIP=() S_DETAIL=()
+STEP_NO=0
+LOG_DIR=
+SUMMARY_DONE=0
+INITIALIZED=0
+
+# ---------------------------------------------------------------------------
+# UI and small helpers
+# ---------------------------------------------------------------------------
+if [ -t 1 ]; then
+  C_RED=$'\033[0;31m'
+  C_GREEN=$'\033[0;32m'
+  C_YELLOW=$'\033[0;33m'
+  C_BOLD=$'\033[1m'
+  C_RESET=$'\033[0m'
+else
+  C_RED= C_GREEN= C_YELLOW= C_BOLD= C_RESET=
+fi
+
+say()  { printf '%s\n' "$*"; }
+sec()  { printf '\n%s== %s ==%s\n' "$C_BOLD" "$*" "$C_RESET"; }
+note() { printf '  %snote%s: %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+warn() { printf '  %swarning%s: %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+err()  { printf '  %serror%s: %s\n' "$C_RED" "$C_RESET" "$*" >&2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+usage() {
+  sed -n '2,/^set -uo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+contains() { # needle list...
+  local needle=$1 x
+  shift
+  for x in "$@"; do
+    [ "$x" = "$needle" ] && return 0
+  done
+  return 1
+}
+
+count_mark() { # log mark
+  local n
+  n=$(grep -cF "[$2]" "$1" 2>/dev/null) || true
+  printf '%s\n' "${n:-0}"
+}
+
+add_row() { # name status pass fail skip detail
+  S_NAME+=("$1")
+  S_STATUS+=("$2")
+  S_PASS+=("$3")
+  S_FAIL+=("$4")
+  S_SKIP+=("$5")
+  S_DETAIL+=("${6:-}")
+}
+
+slug() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' |
+    tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//'
+}
+
+# ---------------------------------------------------------------------------
+# PipeWire / udev safety
+# ---------------------------------------------------------------------------
+is_active() { # unit
+  systemctl --user is-active --quiet "$1" >/dev/null 2>&1
+}
+
+snapshot_pipewire() {
+  local u
+  have systemctl || return 0
+  for u in "${PW_UNITS[@]}"; do
+    if is_active "$u"; then
+      PW_BASELINE+=("$u")
+    fi
+  done
+}
+
+release_pipewire() {
+  local u stopped=0
+
+  have systemctl || return 1
+  PW_STOPPED=()
+  for u in "${PW_UNITS[@]}"; do
+    is_active "$u" || continue
+    systemctl --user stop "$u" >/dev/null 2>&1 || true
+    if ! is_active "$u"; then
+      PW_STOPPED+=("$u")
+      stopped=1
+    fi
+  done
+  if [ "$stopped" -eq 0 ]; then
+    return 1
+  fi
+  PW_RELEASED=1
+  sleep 1
+  return 0
+}
+
+restore_pipewire() {
+  local i u
+
+  [ ${#PW_STOPPED[@]} -eq 0 ] && { PW_RELEASED=0; return 0; }
+  for (( i=${#PW_STOPPED[@]}-1; i>=0; i-- )); do
+    u="${PW_STOPPED[$i]}"
+    systemctl --user start "$u" >/dev/null 2>&1 || true
+  done
+  sleep 1
+  PW_RELEASED=0
+  PW_STOPPED=()
+  return 0
+}
+
+# Restore a stale udev restore rule if an earlier interrupted run left the
+# original moved aside.  Returns nonzero only when the rule is still gone.
+verify_udev() {
+  local c t saved rc=0
+
+  for c in "${UDEV_CANDIDATES[@]}"; do
+    t=$(readlink -f "$c" 2>/dev/null) || t=$c
+    [ -n "$t" ] || t=$c
+    saved="${t}.zxr-testsuite.saved"
+    if [ -e "$saved" ] && [ ! -e "$t" ]; then
+      warn "udev rule $t is missing; restoring it from $saved"
+      if sudo -n mv -- "$saved" "$t" >/dev/null 2>&1; then
+        sudo -n udevadm control --reload >/dev/null 2>&1 || true
+        note "restored $t"
+      else
+        err "could not restore $t from $saved (run: sudo mv '$saved' '$t')"
+        rc=1
+      fi
+    elif [ -e "$saved" ]; then
+      warn "stale udev backup remains: $saved (original is in place)"
+    fi
+  done
+
+  for t in "${UDEV_BASELINE[@]}"; do
+    if [ ! -e "$t" ]; then
+      err "udev restore rule disappeared: $t"
+      rc=1
+    fi
+  done
+  return "$rc"
+}
+
+# Verify that the run did not leave the audio stack down.  In --release-pipewire
+# mode the stopped units are expected to be down during the run; everything
+# else in the baseline must stay active.
+safety_check() {
+  local u issues=0
+
+  if [ ${#PW_BASELINE[@]} -gt 0 ] && have systemctl; then
+    for u in "${PW_BASELINE[@]}"; do
+      if is_active "$u"; then
+        continue
+      fi
+      if [ "$PW_RELEASED" -eq 1 ] && contains "$u" ${PW_STOPPED[@]+"${PW_STOPPED[@]}"}; then
+        continue
+      fi
+      warn "user audio unit $u is not active; restarting it"
+      systemctl --user start "$u" >/dev/null 2>&1 || true
+      if ! is_active "$u"; then
+        err "could not restart $u"
+        issues=$((issues + 1))
+      fi
+    done
+  fi
+
+  if ! verify_udev; then
+    issues=$((issues + 1))
+  fi
+  [ "$issues" -eq 0 ]
+}
+
+snapshot_udev() {
+  local c t seen
+  for c in "${UDEV_CANDIDATES[@]}"; do
+    [ -e "$c" ] || continue
+    t=$(readlink -f "$c" 2>/dev/null) || t=$c
+    [ -n "$t" ] || t=$c
+    contains "$t" ${UDEV_BASELINE[@]+"${UDEV_BASELINE[@]}"} && continue
+    UDEV_BASELINE+=("$t")
+  done
+}
+
+card_present() {
+  [ -r /proc/asound/cards ] || return 1
+  grep -qE '^[[:space:]]*[0-9]+[[:space:]]*\[ZxR[[:space:]]*\]' \
+    /proc/asound/cards 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------
+# Step execution
+# ---------------------------------------------------------------------------
+skip_step() { # name reason
+  STEP_NO=$((STEP_NO + 1))
+  add_row "$1" SKIP 0 0 0 "$2"
+  printf '\n%s==> [%02d] %s%s\n' "$C_BOLD" "$STEP_NO" "$1" "$C_RESET"
+  printf '  [SKIP] %s\n' "$2"
+}
+
+run_step() { # name command [args...]
+  local name=$1
+  shift
+  STEP_NO=$((STEP_NO + 1))
+
+  local log
+  log=$(printf '%s/%02d-%s.log' "$LOG_DIR" "$STEP_NO" "$(slug "$name")")
+  printf '\n%s==> [%02d] %s%s\n' "$C_BOLD" "$STEP_NO" "$name" "$C_RESET"
+  printf '  command:'
+  printf ' %q' "$@"
+  printf '\n  log: %s\n\n' "$log"
+
+  "$@" 2>&1 | tee "$log"
+  local rc=${PIPESTATUS[0]}
+  local pass fail skip status detail
+
+  pass=$(count_mark "$log" PASS)
+  fail=$(count_mark "$log" FAIL)
+  skip=$(count_mark "$log" SKIP)
+
+  if [ "$rc" -ne 0 ] || [ "$fail" -gt 0 ]; then
+    status=FAIL
+    FAILED=1
+  elif [ "$pass" -eq 0 ]; then
+    # Everything was skipped (or the script produced no checks at all).
+    status=SKIP
+  else
+    status=PASS
+  fi
+
+  detail="rc=$rc; $pass pass, $fail fail, $skip skip"
+  add_row "$name" "$status" "$pass" "$fail" "$skip" "$detail"
+  printf '\n  %s[%s]%s %s (%s)\n' \
+    "$(status_color "$status")" "$status" "$C_RESET" "$name" "$detail"
+
+  safety_check || { FAILED=1; err "post-step safety check failed"; }
+  return 0
+}
+
+status_color() {
+  case "$1" in
+    PASS) printf '%s' "$C_GREEN" ;;
+    FAIL) printf '%s' "$C_RED" ;;
+    SKIP) printf '%s' "$C_YELLOW" ;;
+    *)    printf '%s' '' ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# Individual steps
+# ---------------------------------------------------------------------------
+syntax_body() {
+  local f out n=0
+
+  shopt -s nullglob
+  for f in "$SCRIPT_DIR"/*.sh; do
+    n=$((n + 1))
+    if out=$(bash -n "$f" 2>&1); then
+      printf '  [PASS] bash -n %s\n' "${f##*/}"
+    else
+      printf '  [FAIL] bash -n %s\n' "${f##*/}"
+      printf '%s\n' "$out" | sed 's/^/         /'
+    fi
+  done
+
+  if have python3; then
+    for f in "$SCRIPT_DIR"/*.py; do
+      n=$((n + 1))
+      if out=$(python3 -c \
+          'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' \
+          "$f" 2>&1); then
+        printf '  [PASS] python syntax %s\n' "${f##*/}"
+      else
+        printf '  [FAIL] python syntax %s\n' "${f##*/}"
+        printf '%s\n' "$out" | sed 's/^/         /'
+      fi
+    done
+  else
+    for f in "$SCRIPT_DIR"/*.py; do
+      printf '  [SKIP] python3 missing: %s\n' "${f##*/}"
+    done
+  fi
+  shopt -u nullglob
+
+  printf '  checked %d script(s)\n' "$n"
+}
+
+run_ddl() {
+  local -a args=()
+  [ "$KEEP" -eq 1 ] && args+=(--keep)
+  python3 "$SCRIPT_DIR/zxr-ddl-encode.py" ${args[@]+"${args[@]}"}
+}
+
+run_main_suite() {
+  local -a args=()
+  if [ "$READ_ONLY" -eq 1 ]; then
+    args+=(--dry-run)
+  elif [ "$RELEASE_PW" -eq 1 ]; then
+    args+=(--release-pipewire)
+  fi
+  [ "$KEEP" -eq 1 ] && args+=(--keep)
+  bash "$SCRIPT_DIR/zxr-testsuite.sh" ${args[@]+"${args[@]}"}
+}
+
+run_direct_exit() {
+  if [ "$READ_ONLY" -eq 1 ]; then
+    bash "$SCRIPT_DIR/zxr-v4-direct-exit.sh" --read-only
+  else
+    bash "$SCRIPT_DIR/zxr-v4-direct-exit.sh"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+print_summary() {
+  local i pass=0 fail=0 skip=0 tpass=0 tfail=0 tskip=0
+
+  [ "$SUMMARY_DONE" -eq 1 ] && return 0
+  SUMMARY_DONE=1
+
+  sec "Acceptance summary"
+  printf '  %-6s %-30s %5s %5s %5s  %s\n' \
+    'STATUS' 'STEP' 'PASS' 'FAIL' 'SKIP' 'DETAIL'
+  printf '  %-6s %-30s %5s %5s %5s  %s\n' \
+    '------' '------------------------------' '-----' '-----' '-----' '------'
+
+  for i in "${!S_NAME[@]}"; do
+    case "${S_STATUS[$i]}" in
+      PASS) pass=$((pass + 1)) ;;
+      FAIL) fail=$((fail + 1)) ;;
+      SKIP) skip=$((skip + 1)) ;;
+    esac
+    tpass=$((tpass + S_PASS[i]))
+    tfail=$((tfail + S_FAIL[i]))
+    tskip=$((tskip + S_SKIP[i]))
+    printf '  %s%-6s%s %-30s %5d %5d %5d  %s\n' \
+      "$(status_color "${S_STATUS[$i]}")" "${S_STATUS[$i]}" "$C_RESET" \
+      "${S_NAME[$i]}" "${S_PASS[$i]}" "${S_FAIL[$i]}" "${S_SKIP[$i]}" \
+      "${S_DETAIL[$i]}"
+  done
+
+  printf '\n  Steps:  %d PASS, %d FAIL, %d SKIP  (%d steps)\n' \
+    "$pass" "$fail" "$skip" "${#S_NAME[@]}"
+  printf '  Checks: %d PASS, %d FAIL, %d SKIP\n' \
+    "$tpass" "$tfail" "$tskip"
+
+  if [ "$fail" -gt 0 ] || [ "$tfail" -gt 0 ] || [ "$FAILED" -ne 0 ]; then
+    printf '  %sRESULT: FAIL%s (exit 1)\n' "$C_RED" "$C_RESET"
+  else
+    printf '  %sRESULT: PASS%s (SKIP is not a failure)\n' \
+      "$C_GREEN" "$C_RESET"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Cleanup / final safety
+# ---------------------------------------------------------------------------
+finish() {
+  local rc=$?
+  trap - EXIT INT TERM
+
+  # --help / bad arguments exit before the run starts; do not print a
+  # summary or run cleanup checks in that case.
+  if [ "$INITIALIZED" -ne 1 ]; then
+    exit "$rc"
+  fi
+
+  sec "Final safety"
+  restore_pipewire
+  if safety_check; then
+    add_row 'post-run safety' PASS 0 0 0 \
+      'PipeWire/WirePlumber units active; udev restore rule in place'
+  else
+    add_row 'post-run safety' FAIL 0 0 0 \
+      'PipeWire or the udev restore rule needs attention'
+    FAILED=1
+  fi
+
+  print_summary
+
+  if [ "$KEEP" -eq 1 ] || [ "$FAILED" -ne 0 ]; then
+    printf '\n  Logs kept in: %s\n' "$LOG_DIR"
+  elif [ -n "$LOG_DIR" ] && [ -d "$LOG_DIR" ]; then
+    rm -rf -- "$LOG_DIR"
+  fi
+
+  if [ "$FAILED" -ne 0 ]; then
+    exit 1
+  fi
+  exit "$rc"
+}
+
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+main() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --read-only)      READ_ONLY=1 ;;
+      --with-hardware)  WITH_HARDWARE=1 ;;
+      --release-pipewire) RELEASE_PW=1 ;;
+      --keep)           KEEP=1 ;;
+      -h|--help)        usage 0 ;;
+      *) printf '%s: unknown option: %s (see --help)\n' "$PROG" "$1" >&2
+         exit 2 ;;
+    esac
+    shift
+  done
+
+  if [ "$READ_ONLY" -eq 1 ] && [ "$WITH_HARDWARE" -eq 1 ]; then
+    printf '%s: --read-only and --with-hardware are mutually exclusive\n' \
+      "$PROG" >&2
+    exit 2
+  fi
+  if [ "$READ_ONLY" -eq 1 ] && [ "$RELEASE_PW" -eq 1 ]; then
+    printf '%s: --release-pipewire cannot be combined with --read-only\n' \
+      "$PROG" >&2
+    exit 2
+  fi
+  if [ "$WITH_HARDWARE" -eq 1 ]; then
+    export ZXR_LOOPBACK="${ZXR_LOOPBACK:-all}"
+  fi
+
+  LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/zxr-acceptance.XXXXXX") || {
+    printf '%s: cannot create a temporary directory\n' "$PROG" >&2
+    exit 2
+  }
+  INITIALIZED=1
+
+  snapshot_pipewire
+  snapshot_udev
+
+  card_present && HAVE_CARD=1
+
+  printf '%s\n' '============================================================'
+  printf ' Sound Blaster ZxR acceptance runner (%s)\n' "$PROG"
+  printf ' date: %s\n' "$(date -Is 2>/dev/null || date)"
+  if [ "$READ_ONLY" -eq 1 ]; then
+    printf ' mode: read-only (no PCM writes, no audio, no mixer writes)\n'
+  elif [ "$WITH_HARDWARE" -eq 1 ]; then
+    printf ' mode: full + hardware rig (ZXR_LOOPBACK=all)\n'
+  else
+    printf ' mode: full (hardware steps self-SKIP when unavailable)\n'
+  fi
+  printf ' card ZxR: %s\n' "$([ "$HAVE_CARD" -eq 1 ] && echo present || echo absent)"
+  printf ' release PipeWire: %s\n' "$([ "$RELEASE_PW" -eq 1 ] && echo yes || echo no)"
+  printf ' keep logs: %s\n' "$([ "$KEEP" -eq 1 ] && echo yes || echo no)"
+  printf ' logs: %s\n' "$LOG_DIR"
+  printf '%s\n' '============================================================'
+
+  if [ "$RELEASE_PW" -eq 1 ]; then
+    printf '\n%sWARNING%s: --release-pipewire stops the desktop audio stack\n' \
+      "$C_YELLOW" "$C_RESET"
+    printf 'for the duration of the hardware steps; it is restored at exit.\n'
+  fi
+  [ "$HAVE_CARD" -eq 0 ] && \
+    note "card ZxR is absent; hardware-dependent steps will be SKIPped"
+
+  # 1. syntax
+  run_step 'syntax checks' syntax_body
+
+  # 2. offline encoder
+  if have python3; then
+    run_step 'DDL offline encode' run_ddl
+  else
+    skip_step 'DDL offline encode' 'python3 is not installed'
+  fi
+
+  if [ "$HAVE_CARD" -eq 0 ]; then
+    skip_step 'codec defaults' 'card ZxR is not present'
+    skip_step 'WUH 6ch' 'card ZxR is not present'
+    skip_step 'latency/periods' 'card ZxR is not present'
+    skip_step 'jack presence' 'card ZxR is not present'
+    skip_step 'panel controls' 'card ZxR is not present'
+    skip_step 'Direct exit' 'card ZxR is not present'
+    run_step 'main suite' run_main_suite
+    return 0
+  fi
+
+  # 3. read-only codec defaults
+  run_step 'codec defaults' bash "$SCRIPT_DIR/zxr-v2-codec.sh"
+
+  # 4. What U Hear
+  if [ "$READ_ONLY" -eq 1 ]; then
+    skip_step 'WUH 6ch' 'read-only mode (no PCM capture)'
+  else
+    if [ "$RELEASE_PW" -eq 1 ] && [ "$PW_RELEASED" -eq 0 ]; then
+      if release_pipewire; then
+        note "released: ${PW_STOPPED[*]}"
+      else
+        warn "no active user audio unit could be stopped; PCM tests may SKIP"
+      fi
+    fi
+    run_step 'WUH 6ch' bash "$SCRIPT_DIR/zxr-v3-wuh.sh"
+  fi
+
+  # 5. latency / period range
+  if [ "$READ_ONLY" -eq 1 ]; then
+    skip_step 'latency/periods' 'read-only mode (no PCM open/playback)'
+  else
+    run_step 'latency/periods' bash "$SCRIPT_DIR/zxr-v3-latency.sh"
+  fi
+
+  # 6. jack presence (read-only)
+  run_step 'jack presence' bash "$SCRIPT_DIR/zxr-v4-jack.sh"
+
+  # 7. panel controls (mixer writes, restored by the script)
+  if [ "$READ_ONLY" -eq 1 ]; then
+    skip_step 'panel controls' 'read-only mode (the controls test writes mixer values)'
+  else
+    run_step 'panel controls' bash "$SCRIPT_DIR/zxr-v4-controls.sh"
+  fi
+
+  # 8. Direct exit
+  run_step 'Direct exit' run_direct_exit
+
+  # 9. main suite
+  run_step 'main suite' run_main_suite
+
+  return 0
+}
+
+main "$@"

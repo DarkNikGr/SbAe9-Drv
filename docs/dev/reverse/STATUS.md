@@ -1,0 +1,15 @@
+# Workstream status
+
+Five background agents were launched for the Z-family reverse engineering.
+Each writes only its own file; the driver stays untouched while they run.
+
+| # | Session | Output | State |
+|---|---------|--------|-------|
+| 1 | `ses_db3773847ffebVucpNIu7QNlWl` | [01-windows-packages.md](01-windows-packages.md) | running |
+| 2 | `ses_db3773846ffeyys70qtM5dylXA` | [02-command.md](02-command.md) | running |
+| 3 | `ses_db3773844ffe6xZYZXe5Qq1ojZ` | [03-hda-verbs.md](03-hda-verbs.md) | running |
+| 4 | `ses_db3773843ffe6k1QdSdWDy6Bdy` | [04-hardware.md](04-hardware.md) | running |
+| 5 | `ses_db3773841ffeAb6MqG1lzWDHHM` | [05-z-family-plan.md](05-z-family-plan.md) | running |
+
+When a stream finishes, its row is updated and the next task is assigned to
+the same session, so the five stay open until the Z-family cards are done.

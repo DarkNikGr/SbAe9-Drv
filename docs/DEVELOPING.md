@@ -16,40 +16,24 @@ adapted, with the original copyright notices.
 
 ## Source layout
 
-| File | Purpose |
-|---|---|
-| `creative_ae9_core.c` | PCI probe, bus reset, HDA reset, codec detection, the bring-up (probe, retries, resume) and the start-up tail's replay, router and DSP-mode routing, head-unit poll/display/knob and ALSA volume controls, debugfs, module options |
-| `creative_ae9_dsp.c` | DSP firmware download, MASTERCONTROL boot handshake, overlay transfer, SCP messaging, CA0113 (head-unit DAC) commands, Voice Clarity / Voice Morphing / Mic EQ and mic monitoring |
-| `creative_ae9_i2c.c` | Head-unit frames over the card's UART (the SPI/I2C names in it are historical) |
-| `creative_ae9_corb.c` | CORB/RIRB DMA ring + verb I/O, the "card stopped answering" stop |
-| `creative_ae9_pcm.c` | ALSA PCM playback, mic capture, optical out (device 4, or a mirror of playback), optical in (device 1), What U Hear (device 2), rear RCA in (device 3) |
-| `creative_ae9_fx.c` | SBX effects, EQ, Direct Mode and SBX controls, speaker setup, headphone profiles and headphone virtualization |
-| `creative_ae9.h`, `ca0132_regs.h` | Registers, chip struct, MMIO accessors; definitions ported from the in-tree ca0132 driver |
-| `creative_ae9_seq.c` | Sequences recorded from the Windows driver, written as code, the start-up's (sent verb by verb): the start-up before the firmware download (with the boot checks) and the verbs at the top of every download, the warm-DSP reset (recovery cycle), the start-up tail (Windows' set-up after the DSP's boot handshake) |
-| `creative_ae9_seq_run.c` | The rest of them, sent as blocks or to the head unit: recording start, level and stop, playback start and stop, DSP mode's blocks (Direct Mode off and on, a stream's start in DSP mode, a stream's release), the speaker/headphone switch, Windows' shutdown, the head unit's and DACs' set-up after the DSP's start, Windows' head-unit poll (shared with the heartbeat) and its set-up resend, and Windows' BAR2 init at every start-up |
-| `creative_ae9_seq.h` | The names those two files share |
-| `creative_ae9_board.h` | The board layer (since 0.13.0): what a board has (head unit, inputs, SBX, Direct Mode, ...), the AE-7's state, and the hooks where the AE-7 takes over from the AE-9 code |
-| `creative_ae7.h`, `creative_ae7_*.c` | The Sound Blaster AE-7 (experimental, [AE7.md](AE7.md)), compiled into every build: each `.c` is `#include`d at the end of the AE-9 file whose code it uses. Its start-up as Windows sends it (`_seq.c`), output select, volume, the DAC's mute gate and Direct Mode (`_run.c`), playback, recording and What U Hear (`_pcm.c`), SBX's output settings and Speaker Config (`_fx.c`), the board, the `ae7` option, controls and lifecycle (`_core.c`) |
-| `extract_firmware.py`, `extract_overlay.py` | Extract the DSP firmware and overlay from Creative's `CtxHda.sys` |
-| `extract_hpeq.py` | Extracts the headphone profiles from Creative's installer (`AE9HPEQ/*.reg`) |
-| `dkms.conf`, `scripts/dkms-install.sh` | DKMS build and the source install |
-| `config/` | Boot binding (udev rule, modprobe hook, dracut omit, early load), PipeWire profiles and optional extras |
-| `config/ae/ae9/60-ae9-headroom.conf` | Optional fixed PipeWire headroom for small quantums (see [Low latency](USING.md#low-latency)) |
-| `scripts/ae/ae9/ae9-headroom.sh`, `config/ae/ae9/ae9-headroom.service` | Optional per-rate PipeWire headroom, as a user service |
-| `config/ae/ae9/61-ae9-names.conf` | Optional desktop names: "AE-9 Head Unit Mic / Aux", "AE-9 Rear RCA In", "AE-9 What U Hear" (stereo and 5.1), "AE-9 Optical In", "AE-9 Optical Out", "AE-9 Analog Out"; on an AE-7 "AE-7 Mic-in", "AE-7 What U Hear", "AE-7 Analog Out" |
-| `config/ae/ae9/ae9-clean-mic.conf` | Optional "AE-9 Mic (clean)" input: the mic through PipeWire's WebRTC noise suppression |
-| `config/ae/ae9/50-ae9-safe-volume.conf`, `config/ae/ae9/51-ae9-safe-volume.lua` | The packaged rules start AE-9, AE-7 and ZxR outputs at -36 dB when WirePlumber has no saved volume. The Lua version for WirePlumber 0.4 applies to all outputs without a saved volume. The .deb links it into `main.lua.d` for 0.4, and the RPMs ship it for openSUSE Leap 15. |
-| `config/ae/ae9/ae9-optical-in.conf`, `config/ae/ae9/ae9-what-u-hear.conf`, `config/ae/ae9/ae9-rear-rca-in.conf` | 0.10.x only: hand-copied PipeWire sources. Since 0.11.0 the card profile opens them; don't copy these any more |
-| `scripts/ae/ae9/ae9-reload.sh` | `ae9-reload`: reloads the driver in one go |
-| `scripts/ae/ae9/ae9-hp-profile` | Makes and installs your own headphone profiles |
-| `scripts/ae/ae9/ae9-get-firmware.sh` | `ae9-get-firmware`: installs the firmware and headphone profiles from Creative's installer |
-| `scripts/ae/ae9/ae9-full-dump.sh`, `scripts/ae/ae9/ae9-dsp-snapshot.sh`, `scripts/ae/ae9/ae9-read-stress.sh` | Read-only reports (see [Troubleshooting](TROUBLESHOOTING.md#reporting-a-problem)) |
-| `scripts/ae/ae9/ae9-optical-passthrough` | Dolby Digital / DTS passthrough to a receiver |
-| `scripts/ae/ae9/ae9-surround-test.sh` | Speaks each 5.1 channel's name |
-| `scripts/restore-stock-audio.sh` | Removes the driver and restores stock `snd_hda_intel` (an AE-7 not behind a Tsi381 is parked; `--stock` hands it over) |
-| `scripts/ae/ae7/ae7-enable`, `config/ae/ae7/00-ae7-override.rules`, `config/ae/ae7/ae7-override.conf` | `ae9-ae7-enable`: turns the AE-7 support on or off: the two files hand an AE-7 to this driver (auto-selected); shipped inactive. Off parks an AE-7 not behind a Tsi381 bridge (no driver: `snd_hda_intel` hangs ASMedia AE-7s at boot); the script writes the park pair, `00-ae7-park.rules` and `ae7-park.conf`, itself |
-| `config/ae/ae7/creative-ae7.conf`, `config/ae/ae7/89-ae7-pipewire.rules` | The AE-7's PipeWire profile set and its udev rule (act only on an AE-7 this driver runs) |
-| `packaging/` | Fedora/COPR specs (akmod, DKMS), the Debian package builder |
+The tree is a unity build. The root keeps only the module entry/probe and
+card selection; the generic engine lives under `cards/common/`, each family
+under `cards/<family>/`, and each card under `cards/<family>/<card>/`.
+
+| Path | Purpose |
+| --- | --- |
+| `creative_core.c` | module entry, PCI probe/remove, bring-up, IRQ, debugfs |
+| `creative_board_id.c` | PCI/subsystem identification and card selection |
+| `cards/common/` | generic engine: `corb.c`, `pcm.c`, `dsp.c`, `seq.c`, `seq_run.c`, `creative.h`, `creative_board.h`, `creative_seq.h`, `ca0132_regs.h` |
+| `cards/ae/` | AE family (AE-9 + AE-7): `ae.h`, `ae_fx.c`, `ae_voice.c`, `ae_state.c`, `ae_dispatch.c`, `ae_tail.c`, `ae_tail_data.c`, `ae_family.c`, `ae_core_family.c` |
+| `cards/ae/ae9/` | AE-9 only: `ae9_core.c`, `ae9_bringup.c`, `ae9_post.c`, `ae9_out.c`, `ae9_tail.c`, `ae9_i2c.c`, `ae9.h` |
+| `cards/ae/ae7/` | AE-7 only: `ae7_core.c`, `ae7_fx.c`, `ae7_pcm.c`, `ae7_run.c`, `ae7_seq.c`, `ae7.h`, `ae7_state.h` |
+| `cards/z/` | Z family: `z_family.c`, and the target shared layer `z.h`, `z_core.c`, `z_pcm.c`, `z_seq.c`, `z_fx.c` for ZxR / Z / Zx / Z SE |
+| `cards/z/zxr/` | ZxR only: `zxr_core.c`, `zxr_pcm.c`, `zxr_dsp.c`, `zxr_seq.c`, `zxr_infx.c`, `zxr_outfx.c`, `zxr.h` |
+| `cards/z/z/` | Z / Zx / Z SE family quirks (scaffolding) |
+| `docs/cards/` | per-card user documentation |
+| `docs/dev/reverse/` | Z-family reverse-engineering workstreams |
+| `config/`, `scripts/`, `packaging/` | boot wiring, helper scripts and packages |
 
 ## Test builds
 

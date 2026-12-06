@@ -27,6 +27,10 @@
 #   /usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
 #   /etc/dracut.conf.d/ae9-omit.conf
 #   /etc/modules-load.d/creative-ae9.conf
+# It also installs the optional user-space DDL bridge as
+# /usr/local/bin/zxr-ddl-bridge (mode 755) and records it in the
+# installed-files manifest. The bridge is never started as a service here;
+# docs/INSTALL-FROM-SOURCE.md shows the opt-in systemd --user unit.
 # The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
 # matches by IDs, so moving the card only needs a re-run. --remove deletes
 # only files this script installed (or adopted) and leaves the AE-9's own
@@ -59,12 +63,18 @@ boot wiring (modprobe option, udev rules, PipeWire profile/path, dracut
 omit, early-load file).
 
   (no option)    install; KERNEL... limits it to those kernels
-  --check        show and verify DKMS, boot wiring and the ZxR firmware
+  --check        show and verify DKMS, boot wiring, the ZxR firmware and the
+                 optional DDL bridge (installed script, ffmpeg encoders, PCM 5)
   --remove       remove the DKMS module, tools and boot wiring this script
                  installed; firmware and mixer state are left alone
   --dry-run      print the exact writes and commands; touch nothing
   --zxr-bdf BDF  use BDF instead of auto-detecting the ZxR PCI address
   -h, --help     this help
+
+A normal install also puts zxr-ddl-bridge in /usr/local/bin (mode 755). It is
+not enabled as a service: the bridge stays manually startable with
+`zxr-ddl-bridge --start`, and docs/INSTALL-FROM-SOURCE.md shows the optional
+systemd --user unit. --remove deletes only the installed copy.
 EOF
 }
 
@@ -178,16 +188,19 @@ DRACUT=/etc/dracut.conf.d/ae9-omit.conf
 ML=/etc/modules-load.d/creative-ae9.conf
 MLSRC=$SRC/config/ae9-modules-load.conf
 MANIFEST=/var/lib/creative-ae9/installed-files
+BIN=/usr/local/bin
+DDL_SRC=$SRC/scripts/zxr-ddl-bridge.sh
+DDL_BRIDGE=$BIN/zxr-ddl-bridge
 CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$DRACUT")
-MANAGED=("${CONFIG_FILES[@]}" "$ML")
+MANAGED=("${CONFIG_FILES[@]}" "$ML" "$DDL_BRIDGE")
 
 TOUCHED=()
 INSTALL_DONE=0
 CHANGED_INITRAMFS=0
 
 manifest_has() {
-	[ -f "$MANIFEST" ] || return 1
-	grep -Fqx -- "$1" "$MANIFEST"
+	[ -r "$MANIFEST" ] || return 1
+	grep -Fqx -- "$1" "$MANIFEST" 2>/dev/null
 }
 # our files all start with the SPDX line; a hand-installed copy of ours is
 # safe to update, a file without it is the user's and is left alone
@@ -280,6 +293,71 @@ rollback() {
 }
 
 # --- --check -------------------------------------------------------------
+# The DDL bridge is optional user space: never open a PCM here, just report
+# whether the installed script is current, whether ffmpeg can encode both
+# formats, and whether the passthrough PCM is free. None of these change the
+# driver's exit status: the bridge is opt-in.
+ddl_check() {
+	local card=${ZXR_CARD_ID:-ZxR} state mode missing= encs fmts
+	local ac3=0 dca=0 spdif=0
+
+	echo
+	echo "DDL bridge (user space, no driver change):"
+	if [ ! -e "$DDL_BRIDGE" ]; then
+		echo "  WARN script installed: no ($DDL_BRIDGE; run without --check to install)"
+	elif [ ! -x "$DDL_BRIDGE" ]; then
+		echo "  WARN script installed: $DDL_BRIDGE is not executable (run without --check)"
+	elif ! cmp -s "$DDL_SRC" "$DDL_BRIDGE"; then
+		echo "  WARN script installed: $DDL_BRIDGE differs from this tree (run without --check to update)"
+	elif manifest_has "$DDL_BRIDGE"; then
+		mode=$(stat -c %a "$DDL_BRIDGE" 2>/dev/null || echo '?')
+		echo "  OK   script installed: $DDL_BRIDGE (current, mode $mode, in manifest)"
+	elif [ -e "$MANIFEST" ] && [ ! -r "$MANIFEST" ]; then
+		mode=$(stat -c %a "$DDL_BRIDGE" 2>/dev/null || echo '?')
+		echo "  WARN script installed: $DDL_BRIDGE (current, mode $mode; $MANIFEST is not readable without root)"
+	else
+		mode=$(stat -c %a "$DDL_BRIDGE" 2>/dev/null || echo '?')
+		echo "  WARN script installed: $DDL_BRIDGE (current, mode $mode, but not in $MANIFEST)"
+	fi
+
+	if command -v ffmpeg >/dev/null 2>&1; then
+		encs=$(ffmpeg -hide_banner -encoders 2>/dev/null || true)
+		fmts=$(ffmpeg -hide_banner -formats 2>/dev/null || true)
+		printf '%s\n' "$encs" | awk '$2 == "ac3" {f=1} END {exit f ? 0 : 1}' && ac3=1
+		printf '%s\n' "$encs" | awk '$2 == "dca" {f=1} END {exit f ? 0 : 1}' && dca=1
+		printf '%s\n' "$fmts" | awk '$2 == "spdif" {f=1} END {exit f ? 0 : 1}' && spdif=1
+		[ "$ac3" = 1 ]   || missing="$missing ac3"
+		[ "$dca" = 1 ]   || missing="$missing dca"
+		[ "$spdif" = 1 ] || missing="$missing spdif"
+		if [ -z "$missing" ]; then
+			echo "  OK   ffmpeg encoders: ac3, dca (DTS), spdif muxer present"
+		else
+			echo "  WARN ffmpeg encoders: missing$missing (the bridge needs all three)"
+		fi
+	else
+		echo "  WARN ffmpeg encoders: ffmpeg not found (the bridge needs ac3, dca and the spdif muxer)"
+	fi
+
+	if [ -r "/proc/asound/$card/pcm5p/sub0/status" ]; then
+		state=$(sed -n '1{s/^state: //;p;}' "/proc/asound/$card/pcm5p/sub0/status" 2>/dev/null || true)
+		case $state in
+		closed)
+			echo "  OK   PCM 5 free ($card pcm5p closed; read-only /proc/asound)"
+			;;
+		'')
+			echo "  WARN PCM 5 state unknown ($card pcm5p has no readable state)"
+			;;
+		*)
+			echo "  WARN PCM 5 busy ($card pcm5p state $state; stop the stream or suspend the optical sink)"
+			;;
+		esac
+	elif [ -d "/proc/asound/$card/pcm5p" ]; then
+		echo "  WARN PCM 5 state unknown ($card pcm5p has no sub0/status)"
+	else
+		echo "  WARN PCM 5 not found (card '$card' or pcm5p absent; not opened)"
+	fi
+}
+
 if [ "$DO_CHECK" = 1 ]; then
 	rc=0
 	k=$(uname -r)
@@ -311,6 +389,8 @@ if [ "$DO_CHECK" = 1 ]; then
 		echo "  FAIL $mlfile: does not load $NAME"
 		rc=1
 	fi
+
+	ddl_check
 
 	if [ -n "$ZXR_BDF_OPT" ]; then
 		bdf=$ZXR_BDF_OPT
@@ -425,7 +505,6 @@ fi
 # ae9-hp-profile on the PATH); a source install puts them in /usr/local/bin.
 TOOLS=(ae9-get-firmware.sh ae9-full-dump.sh ae9-dsp-snapshot.sh ae9-read-stress.sh
        ae9-optical-passthrough ae9-hp-profile ae9-reload.sh ae9-ae7-enable)
-BIN=/usr/local/bin
 # the Sound Blaster AE-7's opt-in pair (experimental), where ae9-ae7-enable
 # in /usr/local/bin finds it (the packages: /usr/share/creative-ae9/ae7)
 AE7SHARE=/usr/local/share/creative-ae9/ae7
@@ -459,6 +538,24 @@ tools_remove() {
 	for t in "${EXTRACTORS[@]}"; do rm -f "$SHARE/$t"; done
 	rm -f "$AE7SHARE/00-ae7-override.rules" "$AE7SHARE/ae7-override.conf"
 	rmdir "$AE7SHARE" "$SHARE" 2>/dev/null || true
+}
+
+# The optional user-space DDL bridge. It is a plain script, not a service:
+# installing a user unit from a root-run installer would target the wrong
+# user manager, so the unit stays an opt-in template in config/.
+ddl_install() {
+	echo "DDL bridge:"
+	install_copy "$DDL_SRC" "$DDL_BRIDGE" 755
+}
+ddl_remove() {
+	if [ ! -e "$DDL_BRIDGE" ]; then
+		return 0
+	fi
+	if manifest_has "$DDL_BRIDGE" || looks_like_ours "$DDL_BRIDGE"; then
+		remove_file "$DDL_BRIDGE"
+	else
+		echo "  ! $DDL_BRIDGE is not this script's; left as it is"
+	fi
 }
 
 # Early load at boot (systemd-modules-load), as every package does from
@@ -658,6 +755,7 @@ if [ "$DO_REMOVE" = 1 ]; then
 		fi
 	fi
 	tools_remove
+	ddl_remove
 	early_remove
 	manifest_remove
 	clear_override
@@ -678,11 +776,12 @@ if [ "$DO_REMOVE" = 1 ]; then
 	fi
 	rebuild_initramfs || true
 	if is_dry; then
-		echo "dry-run: would remove $NAME from DKMS, the tools in $BIN, and the"
-		echo "boot wiring this script installed; nothing was changed"
+		echo "dry-run: would remove $NAME from DKMS, the tools in $BIN (including"
+		echo "zxr-ddl-bridge), and the boot wiring this script installed; nothing was changed"
 	else
-		echo "removed from DKMS, $BIN, and the boot wiring this script installed;"
-		echo "/lib/firmware/ctefx.bin and the saved mixer state are left alone"
+		echo "removed from DKMS, $BIN (including zxr-ddl-bridge), and the boot wiring"
+		echo "this script installed; /lib/firmware/ctefx.bin and the saved mixer"
+		echo "state are left alone"
 		left=$(copies "$(uname -r)")
 		[ -z "$left" ] || { echo "still installed for $(uname -r) (not by DKMS):"; echo "$left" | sed 's/^/  /'; }
 	fi
@@ -799,7 +898,9 @@ if ! is_dry && ! modinfo -k "$(uname -r)" -n "$NAME" >/dev/null 2>&1; then
 	echo "note: not installed for the running kernel $(uname -r) (no headers?); built for: ${kernels[*]}" >&2
 fi
 tools_install
+ddl_install
 echo "tools: $(printf '%s ' "${TOOLS[@]%.sh}")in $BIN (AE-7 opt-in files: $AE7SHARE)"
+echo "DDL bridge: $DDL_BRIDGE (manual start: zxr-ddl-bridge --start; not a service)"
 early_install
 if [ -n "$ZXR_BDF" ]; then
 	zxr_config_install

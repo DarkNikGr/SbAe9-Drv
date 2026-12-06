@@ -64,21 +64,45 @@ inside it.
   (`docs/ZXR.md`); with a 2.0/2.1 layout the rear/centre channels carry
   whatever the DSP surround processing produces.
 
+## Install and remove
+
+`sudo scripts/dkms-install.sh` installs the driver and, with it, this bridge
+as `/usr/local/bin/zxr-ddl-bridge` (mode 755). The copy is listed in
+`/var/lib/creative-ae9/installed-files`, so
+`sudo scripts/dkms-install.sh --remove` deletes only that installed copy. It
+does not touch a copy in the source tree, and a file at that path that is not
+this project's is left alone. No service is installed or enabled.
+
+`scripts/dkms-install.sh --check` (no root needed) reports the bridge
+separately from the driver, without opening a PCM:
+
+* **script installed** — present, executable, matching this tree, and in the
+  manifest (otherwise it says which part is missing or stale; without root
+  the root-only manifest is reported as unreadable, not as missing);
+* **ffmpeg encoders** — `ac3`, `dca` and the `spdif` muxer;
+* **PCM 5 free** — read from `/proc/asound/ZxR/pcm5p/sub0/status`.
+
+The installed script is the same one that runs from the source tree and can
+still be started and stopped by hand.
+
 ## Commands
+
+The examples use the installed `zxr-ddl-bridge`; from a source tree before
+installing, run `./scripts/zxr-ddl-bridge.sh` with the same options.
 
 ```sh
 # Read-only: tools, encoders, PCM nodes.  Does not open a PCM.
-./scripts/zxr-ddl-bridge.sh --check
+zxr-ddl-bridge --check
 
 # Print the exact pipeline without opening anything.
-./scripts/zxr-ddl-bridge.sh --dry-run --codec ac3
-./scripts/zxr-ddl-bridge.sh --dry-run --codec dts
+zxr-ddl-bridge --dry-run --codec ac3
+zxr-ddl-bridge --dry-run --codec dts
 
 # Start in the background (setsid; pid/log under $XDG_RUNTIME_DIR or /run).
-./scripts/zxr-ddl-bridge.sh --start --codec ac3 --bitrate 640k
+zxr-ddl-bridge --start --codec ac3 --bitrate 640k
 
-./scripts/zxr-ddl-bridge.sh --status
-./scripts/zxr-ddl-bridge.sh --stop
+zxr-ddl-bridge --status
+zxr-ddl-bridge --stop
 ```
 
 Options (also accepted with a positional action such as `check` or `start`):
@@ -100,6 +124,32 @@ Options (also accepted with a positional action such as `check` or `start`):
 The script addresses the card only by its ALSA id, never by card number, so
 an AE-9 in the same machine is not touched. It refuses to start when either
 PCM is not `closed`; it does not suspend PipeWire by itself.
+
+## Start at login (optional, systemd --user)
+
+`config/zxr-ddl-bridge.service` is a user-unit template. It is not installed
+or enabled by `dkms-install.sh`: that script runs as root, and writing into
+the invoking user's systemd manager from there is the wrong session. Copy it
+into your own `~/.config/systemd/user/` instead; no root is needed:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp config/zxr-ddl-bridge.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now zxr-ddl-bridge.service
+systemctl --user status zxr-ddl-bridge.service
+journalctl --user -u zxr-ddl-bridge.service -f
+
+# stop and disable:
+systemctl --user disable --now zxr-ddl-bridge.service
+```
+
+The unit runs `zxr-ddl-bridge foreground --codec ac3 --bitrate 640k`. Edit
+your copy for DTS (`--codec dts --bitrate 1411k`) or other options. Because
+the unit does not use `--start`, there is no pid file for it: use
+`systemctl --user status`/`stop`, not `zxr-ddl-bridge --status`/`--stop`.
+The bridge still starts manually with `zxr-ddl-bridge --start` when the unit
+is not enabled.
 
 `--check` output on the test machine:
 
@@ -172,11 +222,11 @@ by the automated test.
 
 ```sh
 # 1. Read-only preflight.
-./scripts/zxr-ddl-bridge.sh --check
+zxr-ddl-bridge --check
 
 # 2. Start the AC-3 bridge (PCM 5 must be free).
-./scripts/zxr-ddl-bridge.sh --start --codec ac3 --bitrate 640k
-./scripts/zxr-ddl-bridge.sh --status
+zxr-ddl-bridge --start --codec ac3 --bitrate 640k
+zxr-ddl-bridge --status
 
 # 3. In another shell, play 5.1 content on the analog processed PCM so the
 #    DSP's What U Hear mix carries all six channels.  A six-channel stream
@@ -191,7 +241,7 @@ aplay -D hw:ZxR,0 -f S32_LE -c 6 -r 48000 /path/to/6ch-FL-FR-FC-LFE-RL-RR.wav
 arecord -D hw:ZxR,3 -f S32_LE -c 2 -r 48000 -d 5 /tmp/zxr-optical-in.wav
 
 # 5. Stop.
-./scripts/zxr-ddl-bridge.sh --stop
+zxr-ddl-bridge --stop
 ```
 
 For DTS, repeat with `--start --codec dts --bitrate 1411k`; the receiver

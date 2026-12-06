@@ -339,3 +339,14 @@ and the polarity payload still need one Windows SCP trace (documented).
 Firmware ABI report: explicit ZxR route matches Linux; the remaining
 differences are `0x18b008` bit-3 hold release, missing `0x96/0x3c = 0` and
 `0x31/0 = 0x40000000`, and a possible stuck `0x96/0x3a`.
+
+## Wave 7 — firmware ABI, profiles, final matrix (3 agents)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| F | `0x18b008` hold, `0x96/0x3c`, `0x31/0`, forced unmute under `zxr_winfw=1` | `v7-fwabi` / `zxr-v7-fwabi` | ses_db6eba9feffeG10z1fL18Sz8AJ |
+| S | SBC profiles snapshot Mic EQ + polarity | SBC `zxr-v2` | ses_db6eb97c2ffeBU0ij9Hhu1JJZY |
+| M | final parity matrix / definition of done | `v7-matrix` / `zxr-v7-matrix` | ses_db6eb8483ffeEu1jXxpz0e8VCG |
+
+The default firmware and existing behavior stay unchanged; F is an opt-in
+experiment with a live A/B and rollback.

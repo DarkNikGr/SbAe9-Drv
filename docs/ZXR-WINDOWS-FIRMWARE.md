@@ -170,3 +170,24 @@ run against the 2020 driver, but the following are unproven:
 * `creative_ae9_dsp.c` — `dspxfr_image_chan()` so the overlay can use the
   channel allocated with `0x0a`; the existing callers still pass 0.
 * `scripts/zxr-extract-win-firmware.py` — the extractor.
+
+## Live result (2026-12-06, this machine)
+
+`insmod ... zxr_winfw=1` loaded the Windows pair and completed the handshake:
+
+```
+0x0c=3 -> overlay -> 0x0b=1 -> 0x0c=4 -> 0x0c=5
+overlay DMA channel 0x0
+0x03f3b4 = 0x04000086 (informational)
+DSP ready (Windows ctefx-win.bin + ctefx-win-overlay.bin, 0x40004 = 1)
+```
+
+The card registered and the control surface worked, but a 1 kHz stereo
+playback produced **silence** on the What U Hear capture (RMS 0) while the
+same test with the default `ctefx.bin` gives a strong signal (RMS 167833105).
+The Windows image is therefore not a drop-in replacement: the Linux DSP
+routing/command programming does not match that firmware's ABI.
+
+Decision: `zxr_winfw` stays **default 0** and is documented as an
+experiment. Closing this gap needs a Windows DSP-command trace to port the
+routing/effect command set, not just the image and handshake.

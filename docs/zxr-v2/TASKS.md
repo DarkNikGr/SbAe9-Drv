@@ -253,3 +253,16 @@ DDL offline encode           22 PASS, 0 FAIL
   Switch, Speaker EQ Switch. Mic EQ/PMR1/polarity remain unproven.
 - DDL bridge: AC-3/DTS IEC 61937 from 6ch What U Hear, offline verified;
   live receiver indication not measured.
+
+## Wave 5 — UI, install, acceptance, DSP map (5 agents)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| S | SBC: monitor volume, sub boost, Speaker EQ, jack, DDL toggle | SBC `zxr-v2` | ses_db71b423effe3EtpEI2h5ysQs8 |
+| M | AudioMon: 6ch WUH, jack, new controls | AudioMon `zxr-v2` | ses_db71b2eccffewFYLYdsz4SYhSq |
+| I | install/remove the DDL bridge | `v5-install` / `zxr-v5-install` | ses_db71b1afdffeBM6cs4T3Nx7TN7 |
+| T | one acceptance runner for wave-3/4 tests | `v5-tests` / `zxr-v5-tests` | ses_db71b084bffeP3Br4uS9Tx9NX5 |
+| D | Windows DSP command map (read-only) | `v5-dsp` / `zxr-v5-dsp` | ses_db71af25bffel1rvrPe38A73dO |
+
+Wave 5 is capped at 5. Merge after review; UI changes add tests, the DSP
+map is analysis only.

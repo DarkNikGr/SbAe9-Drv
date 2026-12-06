@@ -18,6 +18,8 @@
 #   the Z-family opt-in (ae9-z-enable): /etc/udev/rules.d/00-z-override.rules,
 #   /etc/modprobe.d/ae0-z-override.conf, its PipeWire rule/profile and the
 #   staged files under /usr/share/creative-ae9/z/
+#   the Sound Blaster ZxR's boot wiring (dkms-install.sh): its modprobe
+#   override, both udev rules and its PipeWire profile set and path
 # plus older file names from earlier versions of this project, and the
 # "*.off-vfio" copies that the old pre-refactor helper set aside. Then clears an
 # AE-7's driver_override (not a parked one's), runs depmod, rebuilds the
@@ -87,6 +89,13 @@ FILES=(
     /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
     /usr/local/share/creative-ae9/ae7/00-ae7-override.rules
     /usr/local/share/creative-ae9/ae7/ae7-override.conf
+    # the Sound Blaster ZxR (source install / DKMS): its boot wiring and
+    # PipeWire profile/path
+    /etc/modprobe.d/ae0-zxr-override.conf
+    /etc/udev/rules.d/00-zxr-override.rules
+    /etc/udev/rules.d/89-zxr-pipewire.rules
+    /usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
+    /usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
     # the Sound Blaster Z family (opt-in): ae9-z-enable's active files and
     # the staged copies (source installs and packages share this path)
     /etc/udev/rules.d/00-z-override.rules
@@ -169,14 +178,15 @@ for d in /sys/bus/pci/devices/*; do
         fi
     fi
 done
-# a Z / Zx / Z SE (PCI 1102:0012, subsystems 0023/0024/0025/0027/0028)
-# marked for this driver: clear the mark so the stock driver can take it.
+# a Z / Zx / Z SE / ZxR (PCI 1102:0012, subsystems
+# 0023/0024/0025/0027/0028/0033) marked for this driver: clear the mark so
+# the stock driver can take it.
 for d in /sys/bus/pci/devices/*; do
     if [ "$(cat "$d/vendor" 2>/dev/null)" = 0x1102 ] &&
        [ "$(cat "$d/device" 2>/dev/null)" = 0x0012 ] &&
        [ "$(cat "$d/driver_override" 2>/dev/null)" = "$MOD" ]; then
         case "$(cat "$d/subsystem_device" 2>/dev/null)" in
-        0x0023|0x0024|0x0025|0x0027|0x0028)
+        0x0023|0x0024|0x0025|0x0027|0x0028|0x0033)
             echo > "$d/driver_override" && echo "  Z-family card at ${d##*/}: driver_override cleared" ;;
         esac
     fi

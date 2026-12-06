@@ -240,10 +240,10 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_PROFILE_Z_CAPS` |
 | `cards/z/z/z.c` | shared Z3 quirks |
-| `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; `zse_bringup` returns `-EOPNOTSUPP`; no card/PCM |
+| `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; C5 `zse_pcm_init` → `z_pcm_init_base`; `zse_bringup`/`zse_controls_add` are `-EOPNOTSUPP`; no card |
 | `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
-| Probe/bring-up | `z_family=1` + override selects `creative_board_zse`; bring-up not implemented (C5–C8 pending) |
-| PCM/FX/capture | family code not yet wired for Z SE |
+| Probe/bring-up | `z_family=1` + override selects `creative_board_zse`; PCM 0 base exists but bring-up/controls are C8b pending |
+| PCM/FX/capture | PCM 0 base present; PCM 2/3/4, capture and FX not wired |
 | Tests | smoke/controls/config scripts exist; probe script SKIPs without a Z SE card; no Z SE card available here |
 
 The descriptor is in `cards/z/z_cards.c`; the family include order is

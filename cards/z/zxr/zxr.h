@@ -44,4 +44,5 @@ struct zxr_state {
 
 struct creative_xcap;
 const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i);
+int zxr_send_dbpro_verbs(struct creative_chip *chip);
 #endif

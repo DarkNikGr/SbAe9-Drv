@@ -10,9 +10,9 @@
 
 MODULE_INFO(zxr_revision, "22");
 
-#define ZXR_MAIN_CAD		1
-#define ZXR_CODEC_ID		0x11020011
-#define ZXR_CODEC_SUBSYS	0x11020033
+#define ZXR_MAIN_CAD		Z_MAIN_CAD
+#define ZXR_CODEC_ID		Z_CODEC_ID
+#define ZXR_CODEC_SUBSYS	Z_CODEC_SUBSYS_ZXR
 #define ZXR_DBPRO_SUBSYS	0x1102003f
 #define ZXR_FRONT_PIN		0x0b
 #define ZXR_REAR_HP_PIN		0x0f
@@ -201,6 +201,17 @@ int creative_zxr_dbpro_ready(struct creative_chip *chip)
 			   BIT(ZXR_DBPRO_CAD));
 		dev_info(chip->dev,
 			 "ZxR: DBpro confirmed (SSID %#010x)\n", ssid);
+	}
+
+	/*
+	 * C8: the 248-dword CAD-2 codec init belongs here (01c Appendix A).
+	 * The stub is a no-op until C8 adds the table and its gates.
+	 */
+	err = zxr_send_dbpro_verbs(chip);
+	if (err) {
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: DBpro codec init failed (%d)\n", err);
+		return err;
 	}
 	WRITE_ONCE(chip->zxr.dbpro_wakes, chip->zxr.dbpro_wakes + 1);
 	return 0;
@@ -1973,7 +1984,8 @@ static int zxr_hda_start(struct creative_chip *chip)
 	dev_info(chip->dev, "ZxR: GCAP %#06x, STATESTS %#06x, output SD base %#x\n",
 		 gcap, statests, chip->playback_stream_base);
 	pci_set_master(chip->pci);
-	err = z_send_type_verbs(chip);
+	err = z_send_type_verbs(chip, zxr_type_verbs,
+				ARRAY_SIZE(zxr_type_verbs));
 	if (err) {
 		dev_err(chip->dev, "Z: codec-type init failed (%d)\n", err);
 		return err;

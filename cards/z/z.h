@@ -12,6 +12,12 @@
 #include <linux/types.h>
 #include <sound/memalloc.h>
 
+struct creative_chip;
+
+#define Z_MAIN_CAD		1
+#define Z_CODEC_ID		0x11020011
+#define Z_CODEC_SUBSYS_ZXR	0x11020033
+
 struct snd_kcontrol;
 struct snd_pcm;
 struct snd_pcm_runtime;
@@ -292,6 +298,8 @@ struct creative_chip;
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 const struct z_card_desc *z_card(const struct creative_chip *chip);
 int z_load_firmware(struct creative_chip *chip);
+int z_send_type_verbs(struct creative_chip *chip,
+		      const u32 *card_verbs, size_t card_n);
 bool z_is_card(const struct creative_chip *chip, enum z_card_id id);
 
 static inline bool z_has_cap(const struct creative_chip *chip, u32 cap)

@@ -188,6 +188,8 @@ struct creative_xcap {
 };
 
 #define CREATIVE_PCM_BDL_MAX		64	/* page-split BDL entries */
+#define CREATIVE_CAP_BDL_MAX		64	/* ZxR page-split capture ring */
+#define CREATIVE_CAP_BDL_DEFAULT	8	/* AE-9/AE-7 capture ring */
 #define CREATIVE_SPDIF_CAD		2
 #define CREATIVE_SPDIF_OUT_NID	0x05
 #define CREATIVE_SPDIF_DIG1_PCM	0x15
@@ -612,6 +614,15 @@ int z_bdl_fill(__le32 *bdl, unsigned int period,
 static inline bool creative_is_zxr(const struct creative_chip *chip)
 {
 	return chip->board == &creative_board_zxr;
+}
+
+/* Capture BDL entries: the ZxR WUH 5.1 capture page-splits arbitrary period
+ * layouts (up to 64 entries), while the AE-9/AE-7 capture keeps the 8-entry
+ * ring it was tested with. */
+static inline unsigned int creative_cap_bdl_max(const struct creative_chip *chip)
+{
+	return creative_is_zxr(chip) ? CREATIVE_CAP_BDL_MAX :
+				       CREATIVE_CAP_BDL_DEFAULT;
 }
 
 /*

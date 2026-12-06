@@ -32,7 +32,7 @@ card's PCIe bridge, and debugging. (Sound Blaster Command reads `pcm_rates`,
   Windows also uses). ALSA sees S32_LE either way. Applies to streams opened
   afterwards.
 - `pcm_periods` (8, writable at runtime, applied at the next stream): most
-  periods per playback buffer, 2-32. 2 is Windows' 48 kHz layout, but with
+  periods per playback buffer, 2-64. 2 is Windows' 48 kHz layout, but with
   2 an app asking for a big quantum could fill the whole buffer.
 - `dac_start_skip` (1, writable at runtime): sends the DAC's start commands
   only when the rate or output changed (each send makes it re-lock, a brief

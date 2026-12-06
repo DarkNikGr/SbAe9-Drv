@@ -125,6 +125,15 @@ struct z_card_desc {
 	u8		dac2port_spk;
 	u8		dac2port_hp;
 	unsigned int	calib_delay_us;
+	u8		main_cad;
+	u8		dbpro_cad;
+	u32		dbpro_ssid;
+	const char	*firmware_name;
+	u32		dsp_ready_addr;
+	bool		direct_capable;
+	u8		pmr1_snsp;
+	u8		pmr1_pdsns;
+	bool		line_out_clamp;
 };
 
 extern const struct z_card_desc z_cards[];

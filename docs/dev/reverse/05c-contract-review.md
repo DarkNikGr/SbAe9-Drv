@@ -129,9 +129,12 @@ Problems:
   `.subsys = 0x0033`. The descriptor and board disagree.
 - `creative_board` has no `bar2_id` for the Z boards. `creative_bar2_alive()`
   compares `id[2] >> 16` against `board->bar2_id`
-  (`creative_core.c:3508-3540`); a zero value would fail or misreport.
+  (`creative_core.c:3508-3540`); a zero value makes the check warn/misreport (it does not fail), so there is no real board-ID verification.
 - `z_family_select()` (`z_cards.c:102-109`) is never called. `grep` finds
   only the definition and prototype (`z.h:135`).
+- `z.h:137-139` declares only `creative_board_z`, `_zx`, `_zse`; the ZxR
+  board stays in `zxr_core.c:2222-2228`. A uniform family table needs all
+  four boards, or a board lookup that returns the card-owned ZxR board too.
 - `z_card_by_pci()` cannot select ZxR’s optional DBpro and cannot tell a
   Z from a ZxR before the codec is read; that is expected, but the PCI
   fallback in `z_family_select()` is unsafe as a final decision (see 2.6).
@@ -169,8 +172,11 @@ object. If it is ever added to the Makefile, its non-static
 ### 2.5 Include and state ownership
 
 - `z.h` uses `struct creative_board` in its externs (`z.h:137-139`) but does
-  not include `creative_board.h` or forward-declare the struct. It only
-  works because `z_cards.c:7-8` includes `creative_board.h` first.
+  not include `creative_board.h` or forward-declare the struct. The extern
+  declarations compile as incomplete types, but any consumer that needs the
+  board fields or compares against `creative_board_zxr` cannot use `z.h`
+  alone; it currently relies on `z_cards.c:7-8` including
+  `creative_board.h` first.
 - `cards/common/creative.h:30` still includes `cards/z/zxr/zxr.h`; it does
   not include `z.h`. The family contract is therefore not visible to the
   generic chip structure, and common still owns `struct zxr_state` and the

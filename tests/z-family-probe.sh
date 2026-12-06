@@ -24,6 +24,9 @@
 #   Z_MODEL=Z|Zx|ZSE            override model detection for diagnostics.
 #   Z_REQUIRE_OPTIN=0           do not fail a bound card whose opt-in
 #                               evidence is missing (diagnostic only).
+#   Z_PROBE_ROOT=<dir>          test-only fake root for /proc and /sys;
+#                               amixer/dmesg/lsmod still come from PATH.
+#                               Used by tests/z-family-probe-test.sh.
 #
 # Exit: 0 PASS, 1 FAIL, 77 SKIP (no Z-family card / not our driver).
 
@@ -36,6 +39,22 @@ STAGE=${Z_PROBE_STAGE:-S2}
 REQUIRE_OPTIN=${Z_REQUIRE_OPTIN:-1}
 MOD=snd_hda_codec_creative
 MODULE=snd-hda-codec-creative
+
+# Test-only fake root. Empty means the real system; the checks below only
+# ever read from $PROC/$SYS, so a fake tree cannot escape to the host.
+ROOT=${Z_PROBE_ROOT:-}
+if [ -n "$ROOT" ]; then
+	case $ROOT in
+	/*) ;;
+	*) echo "$PROG: Z_PROBE_ROOT must be an absolute path" >&2; exit 2 ;;
+	esac
+	if [ "$ROOT" = / ] || [ ! -d "$ROOT" ]; then
+		echo "$PROG: Z_PROBE_ROOT: not a test directory: $ROOT" >&2
+		exit 2
+	fi
+fi
+PROC=$ROOT/proc
+SYS=$ROOT/sys
 
 PASS=0
 FAIL=0
@@ -84,7 +103,7 @@ find_card() {
 		esac
 		card_from_line "$line"
 		return 0
-	done < /proc/asound/cards
+	done < "$PROC/asound/cards"
 	return 1
 }
 
@@ -93,14 +112,14 @@ if [ $# -ge 1 ] && [ -n "$1" ]; then
 	# A number is matched as the first field; an id in brackets.
 	if printf '%s' "$CARD" | grep -qE '^[0-9]+$'; then
 		CARD_NUM=$CARD
-		line=$(awk -v n="$CARD" '$1 == n {print; exit}' /proc/asound/cards)
+		line=$(awk -v n="$CARD" '$1 == n {print; exit}' "$PROC/asound/cards")
 		if [ -n "$line" ]; then
 			CARD_ID=$(printf '%s\n' "$line" | sed -n 's/.*\[\([^]]*\)\].*/\1/p' | sed 's/[[:space:]]*$//')
 			CARD_DESC=${line#* - }
 			CARD=$CARD_ID
 		fi
 	else
-		line=$(awk -v id="$CARD" 'match($0, "\\[" id "[ ]*\\]") {print; exit}' /proc/asound/cards)
+		line=$(awk -v id="$CARD" 'match($0, "\\[" id "[ ]*\\]") {print; exit}' "$PROC/asound/cards")
 		if [ -n "$line" ]; then
 			card_from_line "$line"
 		fi
@@ -115,7 +134,7 @@ else
 	}
 fi
 
-if [ -z "${CARD:-}" ] || ! [ -r "/proc/asound/$CARD" ]; then
+if [ -z "${CARD:-}" ] || ! [ -r "$PROC/asound/$CARD" ]; then
 	printf '%s\n' "Z-family first-probe checker"
 	skip "card '$CARD' is not readable in /proc/asound"
 	printf '\nChecks: %d PASS, %d FAIL, %d SKIP\n' "$PASS" "$FAIL" "$SKIP"
@@ -180,7 +199,7 @@ else
 	exit 77
 fi
 
-DEVPATH=$(readlink -f "/sys/class/sound/card${CARD_NUM:-X}/device" 2>/dev/null || true)
+DEVPATH=$(readlink -f "$SYS/class/sound/card${CARD_NUM:-X}/device" 2>/dev/null || true)
 if [ -n "$DEVPATH" ] && [ -d "$DEVPATH" ]; then
 	BDF=$(basename "$DEVPATH")
 	DRIVER=$(basename "$(readlink -f "$DEVPATH/driver" 2>/dev/null)" 2>/dev/null || true)
@@ -209,8 +228,8 @@ else
 fi
 
 ZOPT=
-for p in /sys/module/${MOD}/parameters/z_family \
-	 /sys/module/snd_hda_codec_creative/parameters/z_family; do
+for p in "$SYS/module/${MOD}/parameters/z_family" \
+	 "$SYS/module/snd_hda_codec_creative/parameters/z_family"; do
 	[ -r "$p" ] || continue
 	ZOPT=$(cat "$p")
 	break
@@ -223,8 +242,8 @@ N|n|0) fail "z_family opt-in is 0 but the card is bound" ;;
 esac
 
 ZPR=
-for p in /sys/module/${MOD}/parameters/z_probe_ready \
-	 /sys/module/snd_hda_codec_creative/parameters/z_probe_ready; do
+for p in "$SYS/module/${MOD}/parameters/z_probe_ready" \
+	 "$SYS/module/snd_hda_codec_creative/parameters/z_probe_ready"; do
 	[ -r "$p" ] || continue
 	ZPR=$(cat "$p")
 	break
@@ -268,7 +287,7 @@ if DMESG=$(dmesg 2>/dev/null); then
 	if dm_lit 'Z: codec-type Zx, 37 dwords'; then
 		pass "dmesg: 37-dword Zx codec-type table"
 	else
-		TV=$(cat "/sys/module/${MOD}/parameters/type_verbs" 2>/dev/null || true)
+		TV=$(cat "$SYS/module/${MOD}/parameters/type_verbs" 2>/dev/null || true)
 		if [ "$TV" = 0 ]; then
 			skip "type_verbs=0 (table disabled)"
 		else
@@ -311,7 +330,7 @@ fi
 
 # --- PCM map -------------------------------------------------------------
 
-pcm_exists() { [ -e "/proc/asound/$CARD/$1" ]; }
+pcm_exists() { [ -e "$PROC/asound/$CARD/$1" ]; }
 
 if pcm_exists pcm0p; then
 	pass "PCM 0 playback registered (pcm0p)"

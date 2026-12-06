@@ -5,7 +5,7 @@ Each writes only its own file; the driver stays untouched while they run.
 
 | # | Session | Output | State |
 |---|---------|--------|-------|
-| 1 | `ses_db2d4e803ffeRFqF0Ih1PwlzWM` (new) | 01..01p, probe test | R1 applied; S1 probe fake-root tests running |
+| 1 | `ses_db2d18ffaffePZJZDZlOoWjCnR` (new) | 01..01q, [01r-test-runner.md](01r-test-runner.md) | probe fake-root 95 PASS; test runner running |
 | 2 | `ses_db2d4ffafffezdpnQ3VRn0bH4N` (new) | 02..02o, [02p-c6c-c8b-over-r3.md](02p-c6c-c8b-over-r3.md) | C6c/C8b over R3 running |
 | 3 | `ses_db2d4ffaeffe2AJF1vve2jsk9M` (new) | 03..03i, [03j-r3-remainder.md](03j-r3-remainder.md) | R3 data done; R3 remainder running |
 | 4 | `ses_db2d4ffacffe0kpaQcvhuNI1Mo` (new) | 04..04m, [04n-r5-creative-zxr.md](04n-r5-creative-zxr.md) | R5 rename plan running |

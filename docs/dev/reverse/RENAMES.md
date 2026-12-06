@@ -99,9 +99,13 @@ R1, but overlap before it):
   Eighteen of those also carry a card-only name and therefore survive R1.
 - After R1: **181** token lines = 72 card-only uppercase + 80 card-only
   lowercase + 29 `creative_zxr_*`. The three groups do not overlap.
-- After R3 (move the card-only data): **29** token lines remain. All are
-  `creative_zxr_*` family API calls/definitions, which the audit also
-  flags but R1/R3 do not rename (see §R5).
+- R3 data (`6fb1b2b`) moves 18 lowercase/data lines and leaves **165**
+  offending lines: 72 card-only uppercase + 62 card-only lowercase + 29
+  `creative_zxr_*` + 2 includes.
+- After the R3 remainder (card helpers/macros/descriptor and includes):
+  **29** token lines remain. All are `creative_zxr_*` family API
+  calls/definitions, which the audit also flags but R1/R3 do not rename
+  (see §R5).
 
 ## Accepted exceptions
 
@@ -156,8 +160,9 @@ Direct, line-in, ZxR pincfg/optical/profile data).
 | `z.h` | `zxr_pcm_profile`/`zxr_fx_profile` externs and ZxR-only non-family macros | `zxr/zxr.h` |
 
 The family files keep only the descriptor pointer/ops hooks; the data lives
-in the card folder. R3 must also move the card-only uppercase macros listed
-above; the published 03i data move does not clear them all (see §R3).
+in the card folder. The data half is `6fb1b2b`; R3's function half must
+still move the card-only uppercase macros and helpers listed above (see
+§R3). The descriptor row itself still spells five card names.
 
 ## C. Keep as-is
 
@@ -171,11 +176,13 @@ above; the published 03i data move does not clear them all (see §R3).
 
 ## Implementation order
 
-R2 landed first as `b358a62`; R1 then landed as `71e446d` (post-basis),
-taking the audit from 688 to 183. R3 is the next rename commit, then the
-`creative_zxr_*` decision. Each step is its own commit; no behavior
-change. The audit is expected to **FAIL** after R1 and R3; only R3 plus R5
-(or an explicit audit exemption) is expected to pass.
+R2 landed first as `b358a62`; R1 then landed as `71e446d`, taking the audit
+from 688 to 183. The R3 data half landed as `6fb1b2b`, taking it to **165**.
+The R3 **remainder** (function/helper move, descriptor row and include-order)
+is the next rename commit, then the `creative_zxr_*` decision (R5). Each
+step is its own commit; no behavior change. The audit is expected to
+**FAIL** at 165 and at 29; only the R3 remainder plus R5 (or an explicit
+audit exemption) is expected to pass.
 
 ### R1 — family `ZXR_*` macros/enums/types → `Z_*` (applied after this basis as `71e446d`)
 
@@ -291,6 +298,44 @@ files; the audit moved from 1,364 to **688** offending lines (686 token +
 R1), and 29 `creative_zxr_*` lines. `02m-r2-rename.md` is the pre-image
 proposal; the commit is the authority.
 
+### `6fb1b2b` — R3 data applied (current)
+
+R3's **data half** landed as `6fb1b2b` (`z: move ZxR data to
+cards/z/zxr/zxr_data.c (R3 data)`). It moves the ZxR pincfg/optical/seq_hw,
+PCM/InFX/OutFX profiles, EQ/scout/speaker tables and the Rear RCA control
+into `cards/z/zxr/zxr_data.c`; `zxr_fx.c` is deleted. The family descriptor
+keeps its pointer/ops entries, so the trigger-array/callback behaviour is
+unchanged. The commit message records 74 controls, 293 acceptance PASS and
+PipeWire sinks OK; that run is **not** independently reproduced here.
+
+The audit moves **183 → 165**: `z_cards.c` 9 → 6, `z_core.c` 91 → 89,
+`z_fx.c` 50 → 37; `z_pcm.c`, `z_seq.c`, `z.h` and the two direct includes
+are unchanged. Breakdown at `6fb1b2b`:
+
+```text
+Files checked: 9; clean: 3; offending lines: 165
+RESULT: FAIL
+```
+
+| File | card-only upper | card-only lower | `creative_zxr_*` | include | total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cards/z/z.h` | 0 | 2 | 0 | 0 | 2 |
+| `cards/z/z_cards.c` | 2 | 4 | 0 | 0 | 6 |
+| `cards/z/z_core.c` | 61 | 20 | 8 | 0 | 89 |
+| `cards/z/z_fx.c` | 6 | 27 | 4 | 0 | 37 |
+| `cards/z/z_pcm.c` | 3 | 8 | 13 | 1 | 25 |
+| `cards/z/z_seq.c` | 0 | 1 | 4 | 1 | 6 |
+| **total** | **72** | **62** | **29** | **2** | **165** |
+
+The remaining card-only lines are the R3 **function half**: the
+Direct/ACM/RCA/line-in/headphone-jack helpers and pin/DAC/jack/capture
+macros in `z_core.c`; the OutFX/EQ/scout/speaker data and
+`zxr_spk_delay_val` in `z_fx.c`; the optical helpers and xcap/line-in
+indices in `z_pcm.c`; `zxr_bar2_init` in `z_seq.c`; `Z_ZXR_Z_CAPS` and the
+descriptor pointers in `z_cards.c`; the profile externs in `z.h`; and the
+two `zxr_pcm.c`/`zxr_seq.c` includes. The 29 `creative_zxr_*` lines are
+R5, not R3.
+
 ### R3 — move ZxR-only data/functions to `cards/z/zxr/`
 
 Family files:
@@ -351,28 +396,29 @@ R3 cannot reach `PASS` by itself. The 29 lines are the family API
 `creative_zxr_spk_follow`, `creative_zxr_release_dma`,
 `creative_zxr_hold_reset`; R3 moves data but does not rename this API.
 
-Reaching 29 also assumes the card helpers (`zxr_direct_*`, ACM/RCA,
-line-in, optical, BAR2) are reached through ops rather than called
-directly from family code; the published 03i is a data move and does not
-add those hooks.
+The data half of this list is applied as `6fb1b2b`; the table above is the
+pre-move state. The remaining function half still assumes the card helpers
+(`zxr_direct_*`, ACM/RCA, line-in, optical, BAR2) are reached through ops
+rather than called directly from family code; the data move did not add
+those hooks.
 
-The rebased `03i-r3-move.md` (stacked on C7b/C7c + R2, against `b358a62`)
-applies with `git apply --check` exit 0. It is a **data-move only**: it
-leaves the two direct includes and, without R1, audits at **572** offending
-lines (9 files, 2 clean). It also records a blocker: moving the
-`zxr_pcm.c`/`zxr_seq.c` includes into `z_family.c` moves card code from
-`pcm.o` and can lose `cards/common/pcm.c` statics, so the include-order
-part needs a common-PCM rearrangement.
+The R3 data commit leaves **165** (163 token + 2 include), not 29; the
+pre-R1 `03i` measurement of **572** is history. Moving the
+`zxr_pcm.c`/`zxr_seq.c` includes into `z_family.c` remains blocked: it
+moves card code from `pcm.o` and can lose `cards/common/pcm.c` statics, so
+the include-order part needs a common-PCM rearrangement.
 
-The forecast of 29 above therefore assumes R1 first, the card helpers
-reached through ops, and a working include-order move. Until those land,
-R3's data move alone leaves the audit far above 29.
+The forecast of 29 above therefore assumes the R3 remainder (helpers
+reached through ops, descriptor row and `z.h` externs resolved, working
+include-order move) plus R1. Until those land, R3's data move alone leaves
+165.
 
 ### R4 — final gate
 
 Build, ZxR acceptance and the audit. A clean `tests/z-family-names.sh`
-(9/9 files) additionally requires R5 (or an audit exemption); R3 alone
-leaves the 29 `creative_zxr_*` lines.
+(9/9 files) additionally requires R5 (or an audit exemption): R3 data
+leaves **165**, the R3 remainder leaves the 29 `creative_zxr_*` lines, and
+R5 clears those.
 
 ### R5 — `creative_zxr_*` family API naming
 
@@ -397,11 +443,12 @@ tests/z-family-names.sh ; echo "exit=$?"
   workstreams; `token` and `include` are the two hit kinds.
 
 At commit `b358a62` (R2 applied): **FAIL**, exit 1, **688**
-offending lines (686 token + 2 include). Expected intermediate results:
-**183** after R1 (181 token + 2 include, observed at `71e446d`) and **29**
-after R3. `PASS` needs R5 or an explicit `creative_zxr_` exemption. Do not
-treat those intermediate results as regressions.
+offending lines (686 token + 2 include). Observed intermediate results:
+**183** after R1 (`71e446d`, 181 token + 2 include) and **165** after the
+R3 data move (`6fb1b2b`, 163 token + 2 include). Expected next: **29**
+after the R3 remainder. `PASS` needs R5 or an explicit `creative_zxr_`
+exemption. Do not treat those intermediate results as regressions.
 
-R1 landed after this basis as `71e446d` and the audit there reports
-**183**, matching the forecast. R3 is the next rename commit; its data-move
-proposal alone leaves 572.
+The current source basis is `6fb1b2b` (R3 data, audit **165**); R3's
+function half and the include-order move are the next rename commit, then
+R5.

@@ -212,7 +212,14 @@ PCM 2/3/4, and S4 changes only the PipeWire profile wiring.
   - checks the exact S1 dmesg lines and fail strings;
   - enforces the exact S1/S2 mixer whitelist and rejects `PCM Bit Depth`/
     `Capture Bit Depth`;
-  - fails PCM 2/3/4 if they are present at S1/S2.
+  - fails PCM 2/3/4 if they are present at S1/S2;
+  - accepts the test-only `Z_PROBE_ROOT=<dir>` fake root (default is the
+    real `/proc`/`/sys`).
+- `tests/z-family-probe-test.sh` (new)
+  - fake-root PASS/SKIP/FAIL coverage for the checker: `pcm0p` required,
+    `pcm0c` forbidden, PCM 1/2/6 failures, `z_probe_ready` bit 4,
+    the eight dmesg lines, the exact control whitelist and the refusal
+    strings; see `01q-z-probe-fake-root.md`.
 - `docs/dev/reverse/04l-s1-pcm0p.md` (this file).
 
 ## 6. Verification
@@ -228,11 +235,19 @@ Z-family first-probe checker
 Checks: 0 PASS, 0 FAIL, 1 SKIP
 RESULT: SKIP
 exit=77
+
+$ tests/z-family-probe-test.sh
+z-family-probe fake-root test
+...
+Checks: 95 PASS, 0 FAIL
+RESULT: PASS
 ```
 
 The host has an AE-9 and a ZxR but no Z/Zx/Z SE, so the no-card SKIP path
-still works. No hardware S1 run was possible; the dmesg/control/bit-4
-expectations above are the acceptance contract for C8b/C8c.
+still works. The fake-root test exercises the PASS/SKIP/FAIL branches
+without root or hardware; it is documented in `01q-z-probe-fake-root.md`.
+No hardware S1 run was possible; the dmesg/control/bit-4 expectations
+above are the acceptance contract for C8b/C8c.
 
 ## 7. Sources
 
@@ -241,4 +256,5 @@ expectations above are the acceptance contract for C8b/C8c.
 - `04h-c5-pcm-patch.md` §2.4; `04i-c8b.md` §4-6;
   `04k-c6c-c8b-combined.md` §6; `04j-c6c-c8b.md` §6.2-6.5.
 - `05m-zse-matrix.md`; `05s-c8c.md`; `05q-z-enable-guard.md`;
-  `tests/z-family-probe.sh`.
+  `tests/z-family-probe.sh`; `tests/z-family-probe-test.sh`;
+  `01q-z-probe-fake-root.md`.

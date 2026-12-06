@@ -304,3 +304,16 @@ frequency/width (`0x95/0x13..2b`), 6-channel polarity (`0x96/0x29..2e`),
 CenterEQ (`0x96/0x20`), sub gain (`0x96/0x1e`), speaker EQ enable-only
 (`0x96/0x1f`, no curve payload), PMR1 bit 3/4 decode (PDSNS=1 -> bit 4 only).
 These make the next driver controls evidence-backed.
+
+## Wave 6 — commands from the DSP map (5 agents)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| Q | Mic EQ (enable, 8 bands, freq/width) | `v6-miceq` / `zxr-v6-miceq` | ses_db703e17cffe31qDtwCOd1jO7J |
+| P | polarity, CenterEQ, PMR1 bit 4 | `v6-pol` / `zxr-v6-pol` | ses_db703cd97ffequp2AXeuu5VdGo |
+| U | SBC Mic EQ / polarity / centre UI | SBC `zxr-v2` | ses_db703bbecffe7yg57jld2LTdii |
+| T | acceptance runner wave-6 steps | `v6-tests` / `zxr-v6-tests` | ses_db703ab5affeprfA7Qh8xtL9Ze |
+| F | Windows firmware routing ABI (read-only) | `v6-fwabi` / `zxr-v6-fwabi` | ses_db7039674ffezLE7a7nQfVBSL5 |
+
+Baseline before wave 6: acceptance 217 PASS / 0 FAIL / 14 SKIP, strict suite
+79 PASS / 0 FAIL / 3 SKIP, SBC 568, AudioMon 147.

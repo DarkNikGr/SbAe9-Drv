@@ -862,8 +862,9 @@ DBpro Rear RCA In** (the profile description is prefixed with the card
 name).
 The **Analog Stereo Duplex + What U Hear** profile exposes the mic and
 the loopback as separate sources, and the mic-only duplex profile is
-available as a fallback. The persistent recipe above and the one-shot early
-addon (below) are separate; the addon remains the experimental fallback.
+available as a fallback. The persistent recipe above is the supported
+path; the one-shot early addon is **historical** and no longer works (see
+[Historical: early initramfs addon](#historical-early-initramfs-addon)).
 
 If the udev rule is already installed, the profile and its mixer paths
 can also be installed in the corresponding
@@ -883,38 +884,29 @@ same default on all new output routes. WirePlumber can still restore a
 previously saved volume.
 
 After the first successful start, save the mixer state with
-`sudo alsactl store` (the installer prints this step too). Both the
-persistent wiring and the early addon need `/lib/firmware/ctefx.bin`, the
+`sudo alsactl store` (the installer prints this step too). The persistent
+wiring needs `/lib/firmware/ctefx.bin`, the
 ZxR image (655436 bytes, SHA-256 `dcf71cab…`). It is not the AE-9's
 `/lib/firmware/creative-ae9/ctefx-desktop.bin` (`90ba1de2…`): the two have
 the same size but different contents. `dkms-install.sh --check` fails if
 `ctefx.bin` is missing, the wrong size, or the AE-9 image.
 
-Build the module for the kernel you intend to boot. The addon below is for
-an initramfs-tools image with uncompressed stock audio modules and
-`snd_hda_intel` built as a module. It reads the base image and prepends an
-early probe in its init-top order, ahead of udev. It packages the already
-installed Linux `ctefx.bin` and the matching module dependencies locally.
+### Historical: early initramfs addon
 
-```sh
-kernel=$(uname -r)
-scripts/z/zxr/zxr-initramfs-addon.sh "$kernel" "/boot/initrd.img-$kernel" \
-    ./snd-hda-codec-creative.ko /lib/firmware/ctefx.bin \
-    /tmp/zxr-acm.cpio
-```
+Earlier versions described a one-shot initramfs-tools addon built by
+`scripts/z/zxr/zxr-initramfs-addon.sh`. It prepended an early ZxR probe
+ahead of udev in the init-top order and was opted in with
+`zxr_acm=<PCI address>` on the kernel command line. Its helper
+(`scripts/zxr-early-probe.sh`, later moved under `scripts/z/zxr/`) and the
+`zxr` module parameter it used were removed in the refactor, together with
+`zxr_d0_wait`. The addon script is kept as a record and now refuses to
+build; do not add `zxr_acm=` to the command line. Use the persistent
+udev/modprobe recipe above instead.
 
-For a one-shot boot, add `zxr_acm=0000:06:00.0` to the kernel command
-line, using the ZxR's actual PCI address, and load the addon after the
-unchanged base initrd with the bootloader. Keep the normal boot entry
-available. The address opts in only the selected PCI slot. Both the early
-addon and the module accept PCI device `1102:0012` with subsystem
-`1102:0010` or `1102:0033`. Both variants require the main HDA codec
+The module accepts PCI device `1102:0012` with subsystem
+`1102:0010` or `1102:0033`, and requires the main HDA codec
 subsystem ID `0x11020033` before programming ZxR-specific registers.
-An AE-9 and an enabled AE-7 can bind independently. The early addon
-snapshots the installed Creative module options and available AE firmware.
-Rebuild it after changing them. The early probe clears its
-override after attempting the bind. On failure it releases the slot
-for normal modalias probing.
+An AE-9 and an enabled AE-7 can bind independently.
 
 Verify the driver at the chosen PCI address with `lspci -nnk`, then
 check the boot log for the ZxR codec, DSP ready marker and PCM

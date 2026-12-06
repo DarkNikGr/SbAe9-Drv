@@ -293,3 +293,14 @@ These options were removed after the experiments that used them:
   "unknown parameter" warning. The experiment, its extractor and its test
   are recorded as historical in
   [ZXR-WINDOWS-FIRMWARE.md](ZXR-WINDOWS-FIRMWARE.md).
+- `zxr_dsp_volume`: routed Master Playback Volume through the DSP `0x32`
+  block instead of the DAC amps. Removed with the Windows experiment; the
+  ZxR uses the DAC-amp volume path only.
+- `zxr_d0_wait`: a diagnostic delay for a slow-to-wake DBpro. Removed; a
+  card that needs it should be power-cycled or reloaded.
+- `zxr_volume_debug`: the A/B volume readback log from the DAC-amp versus
+  DSP `0x32` investigation. Removed with that investigation.
+
+None of these are read by the current module. An old `modprobe` or kernel
+command line naming one is ignored with an "unknown parameter" warning;
+remove the line.

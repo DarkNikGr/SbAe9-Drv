@@ -9,6 +9,8 @@ driver was not reloaded while producing this note.
 > text below says "registered unconditionally", read: absent at probe means
 > no PCM 3/6 at all, while a merely asleep DBpro still gets them and is
 > woken at prepare. The wake/identify and `-ENODEV` paths are unchanged.
+> The `creative_zxr_*.c` paths cited below are from the pre-refactor tree;
+> those files now live under `cards/z/zxr/zxr_*.c`.
 
 Companion script: `/home/darknik/work/zxr-dbpro-test.sh` (bash, no `sudo`;
 see [§7](#7-the-test-script)).

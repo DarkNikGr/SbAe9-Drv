@@ -3,7 +3,7 @@
 > **Historical record.** The `zxr_winfw` and `zxr_winfw_abi` module options
 > described here have been **removed from the current tree**.
 > `modinfo -p snd-hda-codec-creative` no longer lists them, and the
-> extractor (`scripts/z/zxr/zxr-extract-win-firmware.py`) and companion
+> extractor (`scripts/zxr-extract-win-firmware.py`) and companion
 > test (`tests/zxr-v7-fwabi.sh`) are **not present** either. The commands
 > below are kept as a record of the experiment, not as current
 > instructions. The ZxR always loads the linux-firmware `ctefx.bin` path
@@ -93,7 +93,7 @@ never shipped in the repo.
 The extractor used by the experiment is **not in this tree**. The commands
 below are the historical ones; in the current checkout they fail because
 the file does not exist. Use them only with an old checkout that still has
-`scripts/z/zxr/zxr-extract-win-firmware.py`.
+`scripts/zxr-extract-win-firmware.py`.
 
 The 2020 package (`SBZxRDriverInstaller.exe`, driver 6.0.102.0074) has
 `ctHda.sys` at:
@@ -107,7 +107,7 @@ sha256 6171afae64edf4af1a526820439f4dc17414fbdb53b1d8c3543baade77b99c4a
 At the time, the extractor was run from the driver source tree:
 
 ```
-sudo scripts/z/zxr/zxr-extract-win-firmware.py /path/to/ctHda.sys
+sudo scripts/zxr-extract-win-firmware.py /path/to/ctHda.sys
 ```
 
 It walked every FLS chain, matched both images by size, segment layout and
@@ -121,8 +121,8 @@ SHA-256, printed the offsets and wrote:
 A dry run (no write) and a custom directory worked too:
 
 ```
-scripts/z/zxr/zxr-extract-win-firmware.py --dry-run /path/to/ctHda.sys
-scripts/z/zxr/zxr-extract-win-firmware.py --out-dir /tmp/zxr /path/to/ctHda.sys
+scripts/zxr-extract-win-firmware.py --dry-run /path/to/ctHda.sys
+scripts/zxr-extract-win-firmware.py --out-dir /tmp/zxr /path/to/ctHda.sys
 ```
 
 Expected images:
@@ -261,7 +261,7 @@ current files that contain the surviving code and data are:
   `cards/z/zxr/zxr_data.c`.
 * `cards/common/dsp.c` — shared DSP engine, including
   `dspxfr_image_chan()`.
-* Extractor `scripts/z/zxr/zxr-extract-win-firmware.py` — **removed**,
+* Extractor `scripts/zxr-extract-win-firmware.py` — **removed**,
   not in this tree.
 * Test `tests/zxr-v7-fwabi.sh` — **removed**, not in this tree.
 

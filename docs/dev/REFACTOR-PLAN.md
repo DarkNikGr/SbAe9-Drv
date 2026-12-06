@@ -75,7 +75,11 @@ objects. Card files never include an AE-9 file.
 
 ## 3. File mapping (mechanical stage)
 
-| Now | New |
+The **Now** column is the pre-refactor tree; those `creative_zxr_*.c`
+paths no longer exist. The **New** column is the layout the branch has
+since adopted; use it for current paths.
+
+| Now (pre-refactor) | New (current) |
 | --- | --- |
 | `creative_ae9.h` | `creative.h` |
 | `creative_ae9_board.h` | `creative_board.h` |
@@ -116,16 +120,19 @@ ES9038, AE-9 mic amp, AE-9 CV and AE-9 DSP blocks and move them into
 
 Diagnostics/experiments that do not belong in a generic release build:
 
-* `zxr_d0_wait` (0444, diagnostic delay) — remove or debug-only.
-* `zxr_volume_debug` — debug-only, default off; keep only under `AE9_TEST`.
+* `zxr_d0_wait` (0444, diagnostic delay) — **removed** in `e1a6c3f`; no
+  release reader remains.
+* `zxr_volume_debug` — **removed** in `e1a6c3f`; the A/B investigation
+  closed.
 * `bus_reset`, `dma_pad`, `posted_flush`, `ring_order`, `dac_start_skip`,
   `mmio_log`, `verb_log`, `acm_heartbeat_ms` — verify whether any release
   path reads them; remove dead ones.
 * `ae7_test`, `ae7_lanes`, `rirb_inject`, `hung_inject`, `dsp_fail_inject`,
   `scp_full_inject` — already `AE9_TEST`-only; keep there, rename test
   prefix if needed.
-* `zxr_winfw`, `zxr_winfw_abi` — keep; they select the opt-in Windows
-  firmware, not dead.
+* `zxr_winfw`, `zxr_winfw_abi`, `zxr_dsp_volume` — **removed** in
+  `74237bf`; the ZxR loads `ctefx.bin` and uses the DAC-amp volume path.
+  Recorded as historical in [ZXR-WINDOWS-FIRMWARE.md](../ZXR-WINDOWS-FIRMWARE.md).
 
 Removal is gated on `grep` proving no release reader and on the acceptance
 suite; never remove a flag that a config/udev file still writes.

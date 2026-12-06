@@ -1517,7 +1517,7 @@ eq_preset_test() {
 
     # "Custom" is not a curve the driver stores: it is the state shown when
     # the bands match no named curve, and selecting it must leave the bands
-    # alone (creative_zxr_outfx.c).  Verify that, not the read-back name.
+    # alone (cards/z/zxr/zxr_outfx.c).  Verify that, not the read-back name.
     if [ "$item" = 'Custom' ]; then
       local before31 after31
       before31=$(get_mono_volume 'EQ 31Hz')

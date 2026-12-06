@@ -33,18 +33,19 @@ static const struct z_pincfg zxr_pincfgs[] = {
 	{ 0x13, 0x908700f0 },	/* What U Hear */
 };
 
-#define Z_COMMON_CAPS	(CREATIVE_CAP_INPUTS | CREATIVE_CAP_SURROUND | \
-			 CREATIVE_CAP_SPK_SETUP | CREATIVE_CAP_SBX | \
-			 CREATIVE_CAP_CV | CREATIVE_CAP_EQ_ALONE | \
-			 CREATIVE_CAP_OPTICAL | Z_CAP_MAIN_OPTICAL | \
-			 Z_CAP_ALT_DACMAP | Z_CAP_HPAMP_SHDN | \
-			 Z_CAP_FP_DETECT | Z_CAP_192KSR)
+#define Z_CORE_Z_CAPS	(Z_CAP_INPUTS | Z_CAP_SURROUND | Z_CAP_SBX | \
+			 Z_CAP_EQ | Z_CAP_CV | Z_CAP_SPK_SETUP)
+#define Z_SUBFAMILY_Z_CAPS (Z_CORE_Z_CAPS | Z_CAP_MAIN_OPTICAL | \
+			    Z_CAP_ALT_DACMAP | Z_CAP_HPAMP_SHDN | Z_CAP_FP_DETECT)
+#define Z_ZXR_Z_CAPS	(Z_CORE_Z_CAPS | Z_CAP_DBPRO | Z_CAP_600OHM | \
+			 Z_CAP_I2S_DAC | Z_CAP_SURROUND_RELAY | \
+			 Z_CAP_FRONT_PANEL | Z_CAP_192KSR | Z_CAP_DIRECT)
 
 const struct z_card_desc z_cards[] = {
 	/* Sound Blaster Z: three PCI/codec subsystem pairs, one board. */
 	{ .id = Z_CARD_Z, .pci_subsys = 0x0023, .codec_ssid = 0x11020023,
 	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
-	  .caps = Z_COMMON_CAPS,
+	  .z_caps = Z_SUBFAMILY_Z_CAPS,
 	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
@@ -53,7 +54,7 @@ const struct z_card_desc z_cards[] = {
 	  .pmr1_snsp = 0, .line_out_clamp = true },
 	{ .id = Z_CARD_Z, .pci_subsys = 0x0024, .codec_ssid = 0x11020024,
 	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
-	  .caps = Z_COMMON_CAPS,
+	  .z_caps = Z_SUBFAMILY_Z_CAPS,
 	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
@@ -63,7 +64,7 @@ const struct z_card_desc z_cards[] = {
 	/* 0027 has no PinConfig block and inherits the generic codec map. */
 	{ .id = Z_CARD_Z, .pci_subsys = 0x0027, .codec_ssid = 0x11020027,
 	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
-	  .caps = Z_COMMON_CAPS,
+	  .z_caps = Z_SUBFAMILY_Z_CAPS,
 	  .pincfg = NULL, .pincfg_count = 0,
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
@@ -72,7 +73,7 @@ const struct z_card_desc z_cards[] = {
 	  .pmr1_snsp = 0, .line_out_clamp = true },
 	{ .id = Z_CARD_ZX, .pci_subsys = 0x0025, .codec_ssid = 0x11020025,
 	  .name = "Sound Blaster Zx", .driver_id = "SB-Zx",
-	  .caps = Z_COMMON_CAPS | Z_CAP_FRONT_PANEL,
+	  .z_caps = Z_SUBFAMILY_Z_CAPS | Z_CAP_FRONT_PANEL,
 	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
@@ -81,7 +82,7 @@ const struct z_card_desc z_cards[] = {
 	  .pmr1_snsp = 0, .line_out_clamp = true },
 	{ .id = Z_CARD_ZSE, .pci_subsys = 0x0028, .codec_ssid = 0x11020028,
 	  .name = "Sound Blaster Z SE", .driver_id = "SB-ZSE",
-	  .caps = Z_COMMON_CAPS,
+	  .z_caps = Z_SUBFAMILY_Z_CAPS,
 	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
@@ -90,9 +91,7 @@ const struct z_card_desc z_cards[] = {
 	  .pmr1_snsp = 0, .line_out_clamp = true },
 	{ .id = Z_CARD_ZXR, .pci_subsys = 0x0033, .codec_ssid = 0x11020033,
 	  .name = "Sound Blaster ZxR", .driver_id = "SB-ZxR",
-	  .caps = Z_COMMON_CAPS | CREATIVE_CAP_DIRECT | Z_CAP_DBPRO |
-		  Z_CAP_600OHM | Z_CAP_I2S_DAC | Z_CAP_SURROUND_RELAY |
-		  Z_CAP_FRONT_PANEL,
+	  .z_caps = Z_ZXR_Z_CAPS,
 	  .pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),
 	  .out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },
 	  .out_hp = { 0, 1, 1 }, .dac2port_spk = 0x24, .dac2port_hp = 0x21,
@@ -115,11 +114,8 @@ const struct z_card_desc *z_card_by_pci(u16 subsys)
 
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid)
 {
-	const struct z_card_desc *d = z_card_by_codec(codec_ssid);
-
-	if (d)
-		return d;
-	return z_card_by_pci(pci_subsys);
+	(void)pci_subsys;	/* PCI is only a pre-probe hint */
+	return z_card_by_codec(codec_ssid);
 }
 
 const struct z_card_desc *z_card_by_codec(u32 ssid)
@@ -133,25 +129,28 @@ const struct z_card_desc *z_card_by_codec(u32 ssid)
 }
 
 const struct creative_board creative_board_z = {
-	.subsys = 0x0023,
+	.subsys = 0,		/* the descriptor decides the variant */
 	.name = "Sound Blaster Z",
 	.driver_id = "SB-Z",
 	.family = CREATIVE_FAMILY_Z,
-	.caps = Z_COMMON_CAPS,
+	.z = &z_cards[0],
+	.caps = 0,
 };
 
 const struct creative_board creative_board_zx = {
-	.subsys = 0x0025,
+	.subsys = 0,
 	.name = "Sound Blaster Zx",
 	.driver_id = "SB-Zx",
 	.family = CREATIVE_FAMILY_Z,
-	.caps = Z_COMMON_CAPS | Z_CAP_FRONT_PANEL,
+	.z = &z_cards[3],
+	.caps = 0,
 };
 
 const struct creative_board creative_board_zse = {
-	.subsys = 0x0028,
+	.subsys = 0,
 	.name = "Sound Blaster Z SE",
 	.driver_id = "SB-ZSE",
 	.family = CREATIVE_FAMILY_Z,
-	.caps = Z_COMMON_CAPS,
+	.z = &z_cards[4],
+	.caps = 0,
 };

@@ -57,6 +57,7 @@
 				 CREATIVE_CAP_OPTICAL | CREATIVE_CAP_EQ_ALONE)
 
 struct creative_chip;
+struct z_card_desc;
 struct seq_file;
 struct snd_kcontrol;
 
@@ -129,6 +130,7 @@ struct creative_board {
 	const char *name;		/* card shortname; ALSA makes the id from its last word */
 	const char *driver_id;		/* stable ALSA driver id, e.g. SB-ZxR */
 	enum creative_family family;
+	const struct z_card_desc *z;	/* Z-family descriptor, NULL for AE */
 	u32 caps;			/* CREATIVE_CAP_* */
 	u16 bar2_id;			/* BAR2+0x4's high half (core.c creative_bar2_alive(),
 					 * the AE-7's bringup_check): 0x7172 AE-9, 0x0081 AE-7 */

@@ -18,7 +18,7 @@ enum z_card_id {
 };
 
 /* Z-family capabilities; generic caps stay in creative_board.h. */
-#define Z_CAP_DBPRO		BIT(0)	/* second codec, PCM 3/5/6, wake */
+#define Z_CAP_DBPRO		BIT(0)	/* second codec, PCM 3/4/5/6, wake */
 #define Z_CAP_600OHM		BIT(1)	/* GPIO 1 load relay */
 #define Z_CAP_I2S_DAC		BIT(2)	/* PCM1794A/PCM1798 path */
 #define Z_CAP_SURROUND_RELAY	BIT(3)	/* GPIO 2/3/5 relay set */
@@ -28,6 +28,13 @@ enum z_card_id {
 #define Z_CAP_FRONT_PANEL	BIT(7)	/* ACM/front-panel header */
 #define Z_CAP_192KSR		BIT(8)	/* external-DAC 192 kHz select */
 #define Z_CAP_FP_DETECT		BIT(9)	/* GPIO 2 front-panel detect */
+#define Z_CAP_INPUTS		BIT(10)	/* mic / What U Hear */
+#define Z_CAP_SURROUND		BIT(11)	/* 5.1 outputs */
+#define Z_CAP_SBX		BIT(12)	/* SBX effects */
+#define Z_CAP_EQ		BIT(13)	/* equalizer */
+#define Z_CAP_CV		BIT(14)	/* CrystalVoice / InFX */
+#define Z_CAP_SPK_SETUP		BIT(15)	/* speaker levels/distances */
+#define Z_CAP_DIRECT		BIT(16)	/* Direct output */
 
 /* Family-shared ZxR/Z/Zx/Z SE types (names keep the ZxR prefix until the
  * family rename step). */
@@ -116,7 +123,7 @@ struct z_card_desc {
 	u32		codec_ssid;	/* HDAUDIO codec subsystem id */
 	const char	*name;		/* card shortname */
 	const char	*driver_id;	/* card->driver, e.g. SB-ZxR */
-	u32		caps;		/* Z_CAP_* plus generic CREATIVE_CAP_* */
+	u32		z_caps;		/* Z_CAP_* only; never CREATIVE_CAP_* */
 	const struct z_pincfg *pincfg;
 	unsigned int	pincfg_count;
 	u8		out_pins[3];	/* output-switch GPIO pins */
@@ -143,6 +150,7 @@ const struct z_card_desc *z_card_by_pci(u16 subsys);
 const struct z_card_desc *z_card_by_codec(u32 ssid);
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 
+struct creative_board;
 extern const struct creative_board creative_board_z;
 extern const struct creative_board creative_board_zx;
 extern const struct creative_board creative_board_zse;

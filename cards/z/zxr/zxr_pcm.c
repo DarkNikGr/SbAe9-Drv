@@ -1204,5 +1204,5 @@ static const struct creative_xcap zxr_xcaps[2] = {
 
 const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i)
 {
-	return &zxr_xcaps[i];
+	return &zxr_xcaps[i - ZXR_XCAP_OPTICAL_IN];
 }

@@ -678,27 +678,27 @@ accepted; otherwise keep `NULL` and rely on codec defaults, but record the
 
 ## 4. Exact call order vs the ZxR captured path
 
-Current ZxR path (`cards/z/zxr/zxr_core.c:1980` `zxr_bringup`):
+Current ZxR path (`cards/z/zxr/zxr_core.c:1985` `zxr_bringup`):
 
 ```
 zxr_hda_start
   -> zxr_identify                 (core:209, accepts 11020033 only)
-  -> zxr_prepare_codec            (seq:538)
-       wake, mute, flag, 0x18b0a4
+  -> zxr_prepare_codec            (seq:754)
+       wake, mute, flag, 0x18b0a4  (seq:779)
        reset x2, D0, mute
-       zxr_pmr1                   (seq:519)
-       zxr_set_pin_configs        (seq:167)
-       wake mic
-       zxr_bar2_init              (seq:6)
+       zxr_pmr1                   (seq:793)
+       zxr_set_pin_configs        (seq:794)
+       wake mic                   (seq:799)
+       zxr_bar2_init              (seq:813)
        params, flags, 0x797/798, PLL 0x49
-       zxr_init_verbs             (seq:114)
-       zxr_set_clocks             (seq:204)
-  -> creative_zxr_load_firmware
-  -> zxr_route_init               (seq:1645)
-       mute, mic1, streams, src clock, zxr_processed_route (seq:1617)
+       zxr_init_verbs             (seq:833)
+       zxr_set_clocks             (seq:834)
+  -> z_load_firmware             (core:2063)
+  -> zxr_route_init               (seq:1861)
+       mute, mic1, streams, src clock, zxr_processed_route (seq:1833)
        mic setup, monitor
-  -> zxr_setup_output             (seq:1356)
-       zxr_setup_headphones/select_rca (seq:1217/1252)
+  -> zxr_setup_output             (seq:1572)
+       zxr_setup_headphones/select_rca
 ```
 
 Z / Zx / Z SE must become:
@@ -706,18 +706,39 @@ Z / Zx / Z SE must become:
 | ZxR step | Z action | Integration point |
 |---|---|---|
 | `zxr_identify` requires `11020033` | accept `11020023/24/25/27/28`; no DBpro | `zxr_core.c:209-245` |
-| `0x18b0a4=0xc2` alone | `z_pre_dsp`: BAR2 `0x01c=0x00820680` x2, `0x18b0a4`, pin `0x11=0x44` | replace the `0x18b0a4` write at `zxr_seq.c:563` |
-| `zxr_pmr1` sets bit 4 | `z_pmr1` sets bits from descriptor (Z: clear 3+4) | replace `zxr_seq.c:577` |
-| `zxr_set_pin_configs` (ZxR table) | `z_set_pin_configs` (descriptor table; 0027 global) | replace `zxr_seq.c:578` |
-| `zxr_bar2_init` (ZxR values) | `z_bar2_init` (Z values) | replace `zxr_seq.c:597` |
-| `zxr_init_verbs` (0x70d/0x70e/0x707) | `z_send_init_table` **then** `zxr_init_verbs` | before `zxr_seq.c:617` |
+| `0x18b0a4=0xc2` alone | `z_pre_dsp`: BAR2 `0x01c=0x00820680` x2, `0x18b0a4`, pin `0x11=0x44` | replace the `0x18b0a4` write at `zxr_seq.c:779` |
+| `zxr_pmr1` sets bit 4 | `z_pmr1` sets bits from descriptor (Z: clear 3+4) | replace `zxr_seq.c:793` |
+| `zxr_set_pin_configs` (ZxR table) | `z_set_pin_configs` (descriptor table; 0027 global) | replace `zxr_seq.c:794` |
+| `zxr_bar2_init` (ZxR values) | `z_bar2_init` (Z values) | replace `zxr_seq.c:813` |
+| `zxr_init_verbs` (0x70d/0x70e/0x707) | `z_send_init_table` **then** `zxr_init_verbs` | before `zxr_seq.c:833` |
 | `zxr_set_clocks` writes only 0x189000/0x0c | add 0x189004/0x189008 (family gap) | `zxr_seq.c:215-221` |
-| DSP load | same | `zxr_core.c:2058` |
-| `zxr_processed_route` 8-word | `z_route_init` 12-word | replace `zxr_seq.c:1669` |
-| `zxr_setup_output` (ZxR pins) | `z_select_output` (DAC2PORT + GPIO 7/4/1) | replace `zxr_seq.c:1356` |
-| `zxr_setup_mic` writes 0xcc | `z_set_mic_regs` writes 0x0c | branch at `zxr_seq.c:1128-1129` |
+| DSP load | same | `zxr_core.c:2063` |
+| `zxr_processed_route` 8-word | `z_route_init` 12-word | replace `zxr_seq.c:1885` |
+| `zxr_gpio_command(0x004)` in route init | `z_gpio_write(Z_GPIO_192KSR, false)`; 0x004 is HPAMP on Z | `zxr_seq.c:1884` |
+| `zxr_setup_output` (ZxR pins) | `z_select_output` (DAC2PORT + GPIO 7/4/1) | replace `zxr_seq.c:1572` |
+| `zxr_setup_mic` writes 0xcc | `z_set_mic_regs` writes 0x0c | branch at `zxr_seq.c:1345` |
 | 220 µs C/Sub/Rear | `z_spk_delay_val` 198 µs front | `zxr_outfx.c:368-373` |
 | 600 Ω / DBpro / 248-CAD2 | not present | descriptor caps already omit them |
+
+**The `0x004` write is a trap.** In `zxr_route_init` the current code does
+`zxr_gpio_command(chip, 0x004)` for the ZxR 192KSR pin 4. On Z, pin 4 is
+`HPAMP_SHDN` (vendor, inverted), so that write would toggle the headphone
+amp. Replace it with the standard-HDA pin-1 helper for Z:
+
+```c
+/* zxr_route_init(): replace the ZxR 192KSR write */
+if (z_is_card(chip, Z_CARD_Z) || z_is_card(chip, Z_CARD_ZX) ||
+    z_is_card(chip, Z_CARD_ZSE)) {
+	*clock_err = zxr_write_src_clock(chip, ZXR_SRC_CLOCK_96);
+	*clock_err = *clock_err ?: z_gpio_write(chip, Z_GPIO_192KSR, false);
+} else {
+	*clock_err = zxr_write_src_clock(chip, ZXR_SRC_CLOCK_96);
+	*clock_err = *clock_err ?: zxr_gpio_command(chip, 0x004);
+}
+```
+
+The polarity (0 = 96 kHz, 1 = 192 kHz) is **[D]**; do not trust it until
+pin 1 is scoped.
 
 Minimal branch shapes:
 

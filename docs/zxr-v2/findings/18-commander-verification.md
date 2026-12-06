@@ -1,0 +1,135 @@
+# Commander → driver/SBC verification (ZxR, Windows 10 VM)
+
+Method: every control was exercised in the real Sound Blaster Command
+3.4.98.00 running in the Windows 10 VM with the ZxR passed through
+(`vfio-pci,x-no-mmap=on`). The driver's HDA CORB command stream was captured
+from QEMU (`trace/zxrtrace.py`, JSONL) and decoded (`trace/zxrdecode.py`).
+Each UI action is delimited by markers in `trace/markers.jsonl`; the command
+delta for one action is reproduced with `trace/analyze.py <start> <end>`.
+
+Evidence files:
+- `trace/boot2.jsonl` — full cold boot, 4k+ verbs from CORBWP=0 (firmware
+  image + complete DSP init).
+- `trace/markers.jsonl` — one pair per UI action.
+- `trace/PANEL.md`, `trace/OURS.md`, `trace/VERBS.md` — static inventories.
+
+Legend: **MATCH** = our driver writes the same command with the same
+semantics; **PARTIAL** = some values/paths differ; **MISSING** = no write;
+**HOST** = not a DSP command (endpoint/ALSA/software); **LICENSED** = cannot
+be reproduced.
+
+## 1. Playback
+
+| Commander control | Windows command(s) captured | Driver | SBC | Status |
+|---|---|---|---|---|
+| Output Speakers | `0x80/04=8`, `0x96/15=1`, `0x17=80`, `0x18=0`, `0x19=0.1`, 8-ch block `0x21..0x38` | `zxr_speaker_config`, `zxr_speaker_tuning` | Output Select | MATCH (8-ch block added) |
+| Output Headphones | `0x80/04=0`, `0x96/17=80`, `0x18=1`, `0x19=0.5`, `0x96/15=0`, 8-ch block | `zxr_headphone_config/tuning` | Output Select | MATCH (headphone block added) |
+| Direct Mode on | mute `0x3a=1`, `0x80/04=1`, `0x96/00=0`, `02=0`, `04=0`, `07=0`, `0x95/00=0`,`04=0`,`0a=0`, `0x47/00=0` | Direct route | Direct Output | MATCH |
+| Direct Mode off | full effect re-apply + `0x80/04=8` | `zxr_outfx_apply` | Direct Output | MATCH |
+| Audio Quality (Speakers/Headphones/Digital) | **0 SCP frames** (HDA stream format only) | ALSA rates | Audio Quality | MATCH (host) |
+| Speaker Configuration Stereo/2.1/4.0/4.1/5.1 | `0x80/04 = 1/2/5/6/8` | `zxr_spk_cfgs[]` | Speaker Setup | MATCH |
+| Speaker Type Desktop | `0x96/16 = 120` | `spk.xover` | Speaker Setup | MATCH |
+| Speaker Type Bookshelf/Tower/Custom | `0x96/16 = 80` | `spk.xover` | Speaker Setup | PARTIAL (Bookshelf added; Custom is free value) |
+| Full-Range Front | `0x96/1a=0,1b=1,1c=1` | `full_range[0]` | Speaker Setup | MATCH |
+| Full-Range Surround | `0x96/1a=0,1b=0,1c=0` | `full_range[1]` | Speaker Setup | MATCH |
+| Bass Redirection | `0x96/15 = 1/0` | `bass_redirect` | Speaker Setup | MATCH |
+| Subwoofer Gain | `0x96/1e = 1/0` | `sub_boost` | Speaker Setup | MATCH |
+| Test button / Set Default | host playback / endpoint | — | — | HOST |
+| Digital: play stereo mix | **0 SCP frames** | — | — | HOST |
+
+## 2. SBX / Equalizer / Scout
+
+| Control | Windows command(s) | Driver | SBC | Status |
+|---|---|---|---|---|
+| SBX master off/on | mute `0x3a`; `0x96/00=1`,`02=0`,`04=0`,`07=1`; `0x96/15`; full re-apply | FX master + apply | SBX switch | MATCH |
+| Profile tiles / dropdown | full re-apply of every effect parameter | profiles | SBX Profile | MATCH (values are app profiles) |
+| Surround knob | `0x96/00` (switch), `0x96/01` (amount) | params 0x00/0x01 | Surround | MATCH |
+| Crystalizer knob | `0x96/07`, `0x96/08` | 0x07/0x08 | Crystalizer | MATCH |
+| Bass knob | `0x96/17`, `0x18`, `0x19` | 0x17/0x18/0x19 | Bass | MATCH (global pair) |
+| Smart Volume knob | `0x96/04`, `05`, `06` | 0x04/0x05/0x06 | Smart Vol | MATCH |
+| Dialog+ knob | `0x96/02`, `03` | 0x02/0x03 | Dialog+ | MATCH |
+| EQ master | `0x96/09 = 1/0` | 0x09 gate | Equalizer | MATCH |
+| EQ preset (genre/game) | `0x96/0a..14` float dB | preset enum + bands | EQ Preset | PARTIAL — DSP bands match; the Commander's game-preset **data** (LoL, Battlefield, Fortnite, FPS, …) is app data, not yet in our profile set |
+| EQ 10 bands | `0x96/0b..14` | same | bands | MATCH |
+| EQ Bass / Treble sliders | not captured yet | bands 0x0b/0x14 likely | Bass/Treble | UNVERIFIED |
+| Scout Mode | `0x96/04=1`, `06=0`, `0x96/0b..14` = Scout curve (no `0x05`) | `zxr_eq_scout` | Scout | MATCH (0x05=90 removed) |
+| Scout hotkey | host-side | — | — | MISSING |
+
+## 3. Recording / CrystalVoice
+
+| Control | Windows command(s) | Driver | SBC | Status |
+|---|---|---|---|---|
+| Mic volume | `0x37/01`, `02`, `03` | HDA amp (no 0x37 in ZxR path) | Capture | PARTIAL |
+| Mic boost | **0 SCP** (HDA amp) | amp | Capture | MATCH (host) |
+| Listen to this device | **0 SCP** (loopback stream, `0x18b008`) | loopback? | — | PARTIAL |
+| Voice Clarity master | software gate (0 SCP) | infx master | Voice Clarity | MATCH |
+| Noise Reduction on | `0x95/04=1`, `0x47/00=1`, `0x95/0a=0` | exact | Noise Reduction | MATCH |
+| NR level | `0x95/05 = 0.4` | 0x95/05 | slider | MATCH |
+| Acoustic Echo Cancellation | `0x95/00 = 1` | 0x95/00 | AEC | MATCH |
+| Smart Volume | `0x95/2c = 1` | 0x95/2c | Smart Volume | MATCH |
+| Focus | `0x95/06/07/08` (slider value not moved in capture) | exact | Focus | MATCH (payload unverified) |
+| Voice Morph | `0x95/0a = 1` + preset | 0x95/0a + presets | Voice Morph | MATCH |
+| Recording Audio Quality | **0 SCP** | ALSA | — | HOST |
+
+## 4. Mixer
+
+| Control | Windows command(s) | Driver | SBC | Status |
+|---|---|---|---|---|
+| Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp (`SET_AMP_GAIN_MUTE`) | Master | **MISMATCH** |
+| Digital (S/PDIF) out | **0 SCP** | ALSA endpoint | S/PDIF | HOST |
+| Microphone | `0x37/01/02/03` | HDA amp | Capture | **MISMATCH** |
+| Digital (S/PDIF) in | **0 SCP** | ALSA endpoint | — | HOST |
+| What U Hear | **0 SCP** | ALSA endpoint | — | HOST |
+
+The two mismatches are real: Windows routes the Speakers and Microphone
+mixer sliders through the DSP (`0x32`, `0x37`), while our driver uses the
+HDA converter amp. The audible result is similar, but it is not the same
+path and not sample-for-sample parity. Fixing it requires moving Master to
+`0x32/02..04` (float dB) and Capture to `0x37/01..03`, keeping the DAC amp at
+0 dB, then a hardware A/B. Left unchanged pending hardware (the ZxR is in
+VFIO during this session).
+
+## 5. Encoder / Settings
+
+| Control | Windows mechanism | Driver/SBC | Status |
+|---|---|---|---|
+| Dolby Digital Live | software encoder endpoint (HDA stream verbs, 0 SCP) | `zxr-ddl-bridge` AC-3 | MATCH (alternative path) |
+| DTS Connect / Neo:PC / mode / width | licensed software encoder | — | LICENSED / MISSING |
+| Settings: reset, driver update, language, startup | app / OS | — | HOST / app |
+| 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
+| Global hotkeys | app | — | MISSING |
+| Profile export/import/avatars | app data | partial (JSON) | PARTIAL |
+
+## 6. Fixes applied in this session
+
+`creative_zxr_outfx.c`:
+1. Speaker tuning now writes the **8-channel wire block** (`0x96/21..28`,
+   `29..30`, `31..38`; side pair = 0), matching Windows on this 5.1 board.
+2. Added `0x96/1d = 1.0` to every 5.1 speaker block (Windows sends it).
+3. New `zxr_headphone_tuning()`: the headphone route sends the interleaved
+   8-channel block and `0x96/15 = 0`, like the Windows headphone transition.
+4. Scout Mode no longer forces `0x96/05 = 90`; Windows leaves the Smart
+   Volume level at the user value (it writes only `04=1`, `06=0`).
+
+`sbcommand/card.py`:
+5. Added the **Bookshelf** speaker type (80 Hz crossover), as in the
+   Windows Speakers Configuration.
+
+Verification: module builds clean (`make`, rc=0); SBC 593 tests OK;
+AudioMon 149 tests OK; `zxr-final` working tree contains the change.
+
+## 7. Remaining gaps (evidence-backed)
+
+1. **Master/Mic mixer path** — `0x32/02..04` and `0x37/01..03` (see §4).
+2. **Speaker EQ "Fine-tuned for" curves** — Windows sends only the `0x96/1f`
+   enable bit; the curve data is in the APO/driver, not the panel.
+3. **CenterEQ `0x96/20`** — only `0` observed; Above/Below encoding unknown.
+4. **Mic EQ centre/width** — `0x95/1c..2b` are not exposed by the Commander
+   UI; only the gain group (`0x95/14..1b`) is proven.
+5. **Commander EQ preset data** (game profiles) — extract from
+   `Product/ZxR/Profiles/*.json` / app resources (Commander RE).
+6. **DTS Neo:PC / DRC** — licensed software encoder.
+7. **Global hotkeys, guided calibration, polarity wizard** — app workflows.
+8. **Per-output X-Bass** — Windows uses separate speaker/headphone/stereo
+   X-Bass values (`0x96/17`,`19` repeated); our driver has one global pair.
+9. **Module `0x30`** (`0x30/09/10/11/18/19/20`) — seen once, unmapped.

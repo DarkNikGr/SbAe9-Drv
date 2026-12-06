@@ -43,6 +43,8 @@ struct zxr_outfx_param {
  * sent as that base delay for those four, not as no delay.
  */
 #define ZXR_SPK_CHANNELS	6
+/* Windows always writes eight channel slots on the wire (side pair = 0). */
+#define ZXR_SPK_WIRE_CHANNELS	8
 #define ZXR_SOUND_CM_S		34029	/* cm/s, as the AE-9 uses */
 #define ZXR_SPK_DELAY_US	220	/* ZxR firmware default, center/LFE/rear */
 #define ZXR_SPK_LVL_MIN		(-12)	/* dB */
@@ -357,21 +359,31 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 		cfg = ZXR_SPK_2_0;
 	lfe = zxr_spk_has_lfe(cfg);
 
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
-		err = zxr_effect_scp(chip, 0x96, 0x21 + i,
-				     fx_f32(spk->level[i], 1));
+	/*
+	 * Windows writes an eight-channel block even on this 5.1 board: the
+	 * side pair (0x96/0x27,0x28 levels, 0x2f,0x30 polarity, 0x37,0x38
+	 * delays) is always sent as zero. Matching the width/order matters to
+	 * the DSP's channel map; see the Windows cold-boot capture.
+	 */
+	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
+		s16 level = i < ZXR_SPK_CHANNELS ? spk->level[i] : 0;
+
+		err = zxr_effect_scp(chip, 0x96, 0x21 + i, fx_f32(level, 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
-		err = zxr_effect_scp(chip, 0x96, 0x29 + i,
-				     fx_f32(spk->polarity[i], 1));
+	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
+		s16 pol = i < ZXR_SPK_CHANNELS ? spk->polarity[i] : 0;
+
+		err = zxr_effect_scp(chip, 0x96, 0x29 + i, fx_f32(pol, 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
-		err = zxr_effect_scp(chip, 0x96, 0x31 + i,
-				     zxr_spk_delay_val(spk, i));
+	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
+		u32 delay = i < ZXR_SPK_CHANNELS ?
+			    zxr_spk_delay_val(spk, i) : 0;
+
+		err = zxr_effect_scp(chip, 0x96, 0x31 + i, delay);
 		if (err)
 			return err;
 	}
@@ -407,7 +419,33 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	err = zxr_effect_scp(chip, 0x96, 0x1a, full_front);
 	err = err ?: zxr_effect_scp(chip, 0x96, 0x1b, full_rear);
 	err = err ?: zxr_effect_scp(chip, 0x96, 0x1c, full_rear);
+	/* 0x96/0x1d = 1.0 in every Windows 5.1 block (centre/capability). */
+	err = err ?: zxr_effect_scp(chip, 0x96, 0x1d, 0x3f800000);
 	return err;
+}
+
+/*
+ * The headphone path sends the same eight-channel block as Windows, but
+ * interleaved per channel (level, polarity, delay) and with bass redirection
+ * off. 0x80/0x04 is written by zxr_headphone_config() before this.
+ */
+static int zxr_headphone_tuning(struct creative_chip *chip)
+{
+	unsigned int ch;
+	int err;
+
+	for (ch = 0; ch < ZXR_SPK_WIRE_CHANNELS; ch++) {
+		err = zxr_effect_scp(chip, 0x96, 0x21 + ch, 0);
+		if (err)
+			return err;
+		err = zxr_effect_scp(chip, 0x96, 0x29 + ch, 0);
+		if (err)
+			return err;
+		err = zxr_effect_scp(chip, 0x96, 0x31 + ch, 0);
+		if (err)
+			return err;
+	}
+	return zxr_effect_scp(chip, 0x96, 0x15, 0);
 }
 
 /* A live speaker-tuning change: mute, send the block, unmute. */
@@ -422,9 +460,11 @@ static int zxr_speaker_ctl_apply(struct creative_chip *chip)
 }
 
 /*
- * Scout Mode is the AE-9's software preset: Smart Volume on at 90 in
- * Normal mode, plus its EQ curve. The previous Smart Volume and EQ state
- * is kept for the off transition; nothing reaches the DSP while disabled.
+ * Scout Mode is the ZxR's software preset: Smart Volume on in Normal mode
+ * plus its EQ curve. The Windows trace writes only 0x96/04=1 and 0x96/06=0,
+ * leaving the Smart Volume level at the user's value; do the same. The
+ * previous Smart Volume and EQ state is kept for the off transition;
+ * nothing reaches the DSP while disabled.
  */
 static void zxr_outfx_scout_set(struct zxr_outfx *out, bool on)
 {
@@ -438,7 +478,6 @@ static void zxr_outfx_scout_set(struct zxr_outfx *out, bool on)
 		memcpy(out->saved_eq, &fx->value[ZXR_EQ_FIRST],
 		       sizeof(out->saved_eq));
 		fx->value[0x04] = 1;
-		fx->value[0x05] = 90;
 		fx->value[0x06] = 0;
 		fx->value[ZXR_EQ_SWITCH] = 1;
 		memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_scout,
@@ -533,6 +572,11 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 	if (speakers && (!old || memcmp(&old->spk, &next->spk,
 				       sizeof(next->spk)))) {
 		err = zxr_speaker_tuning(chip, next);
+		if (err)
+			return err;
+	}
+	if (!speakers && !old) {
+		err = zxr_headphone_tuning(chip);
 		if (err)
 			return err;
 	}

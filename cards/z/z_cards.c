@@ -5,6 +5,7 @@
 // this table once the Z-family bring-up lands.
 #include <linux/kernel.h>
 #include "creative_board.h"
+#include "creative.h"
 #include "z.h"
 
 /* Z / Zx / Z SE pin defaults (INF20:689-731, global block 667-687). */
@@ -154,3 +155,15 @@ const struct creative_board creative_board_zse = {
 	.z = &z_cards[4],
 	.caps = 0,
 };
+
+const struct z_card_desc *z_card(const struct creative_chip *chip)
+{
+	return chip->board ? chip->board->z : NULL;
+}
+
+bool z_is_card(const struct creative_chip *chip, enum z_card_id id)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && d->id == id;
+}

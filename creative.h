@@ -24,7 +24,8 @@
 #include <sound/core.h>
 #include <sound/memalloc.h>
 #include <sound/hda_register.h>
-#include "creative_board.h"	/* the board layer: the AE-9, the AE-7 */
+#include "creative_board.h"
+#include "cards/ae/ae.h"	/* the board layer: the AE-9, the AE-7 */
 #include "cards/z/zxr/zxr.h"
 #include "cards/ae/ae9/ae9.h"
 
@@ -829,7 +830,6 @@ extern unsigned int creative_surround;	/* 5.1 (default on) */
 		if (creative_debug)						\
 			dev_info((chip)->dev, fmt, ##__VA_ARGS__);	\
 	} while (0)
-void ae_mic_level_apply(struct creative_chip *chip);
 int creative_dsp_hpeq_upload(struct creative_chip *chip, const char *name);
 u32 creative_streams_running(struct creative_chip *chip);
 void creative_corb_scan_unsol(struct creative_chip *chip);
@@ -838,11 +838,6 @@ int creative_dsp_scp_probe(struct creative_chip *chip, unsigned int mid,
 void creative_fx_init(struct creative_chip *chip);
 int creative_fx_controls_add(struct creative_chip *chip);
 void creative_fx_remove(struct creative_chip *chip);
-void ae_cv_apply(struct creative_chip *chip);
-void ae_cv_route(struct creative_chip *chip, bool on);
-void ae_cv_down(struct creative_chip *chip);
-int ae_cv_controls_add(struct creative_chip *chip);
-void ae_mic_monitor_apply(struct creative_chip *chip);
 /* Windows routes the voice processor in only while an effect is on; the
  * Voice Clarity master alone is UI-only (cap4: master on, nothing on ->
  * conns 96 kHz, no route) */

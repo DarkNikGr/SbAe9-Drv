@@ -182,8 +182,17 @@ static int zxr_win_overlay(struct creative_chip *chip,
 	}
 	if (chan >= DSPDMAC_DMA_CFG_CHANNEL_COUNT) {
 		dev_warn(chip->dev,
-			 "ZxR: Windows firmware: 0x0a DMA channel %#x out of range (%u channels); not using it\n",
+			 "ZxR: Windows firmware: 0x0a DMA channel %#x out of range (%u channels); releasing it\n",
 			 chan, DSPDMAC_DMA_CFG_CHANNEL_COUNT);
+		/* Best effort: the DSP allocated this channel, so give it back
+		 * even though the answer is unusable. If the release fails the
+		 * DSP is already confused; the probe error is the real one.
+		 */
+		free_err = scp_set_u32(chip, MASTERCONTROL, 0x0a, chan);
+		if (free_err)
+			dev_warn(chip->dev,
+				 "ZxR: Windows firmware: 0x0a channel %#x release failed (%d)\n",
+				 chan, free_err);
 		return -EIO;
 	}
 	dev_info(chip->dev, "ZxR: Windows firmware: overlay DMA channel %#x\n",

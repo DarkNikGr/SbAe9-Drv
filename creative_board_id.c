@@ -22,6 +22,9 @@ enum creative_board_kind {
 	CREATIVE_BOARD_AE9,	/* supported */
 	CREATIVE_BOARD_AE7,	/* supported, experimental (ae7=1 default) */
 	CREATIVE_BOARD_ZXR,	/* supported; codec confirms ZxR vs Z family */
+	CREATIVE_BOARD_Z,	/* Z family: not implemented yet */
+	CREATIVE_BOARD_ZX,	/* Z family: not implemented yet */
+	CREATIVE_BOARD_ZSE,	/* Z family: not implemented yet */
 	CREATIVE_BOARD_OTHER,	/* known Creative card, not implemented here */
 	CREATIVE_BOARD_UNKNOWN,	/* Creative CA0132 but not in any table */
 };
@@ -56,12 +59,12 @@ static const struct {
 	{ 0x0012, 0x0018, "SB Recon3D PCIe", CREATIVE_BOARD_OTHER },
 
 	/* Z family: the codec SSID picks Z / Zx / Z SE / ZxR. */
-	{ 0x0012, 0x0010, "Sound Blaster Z", CREATIVE_BOARD_ZXR },
-	{ 0x0012, 0x0023, "Sound Blaster Z", CREATIVE_BOARD_ZXR },
-	{ 0x0012, 0x0024, "Sound Blaster Z", CREATIVE_BOARD_ZXR },
-	{ 0x0012, 0x0025, "Sound Blaster Zx", CREATIVE_BOARD_ZXR },
-	{ 0x0012, 0x0027, "Sound Blaster Z", CREATIVE_BOARD_ZXR },
-	{ 0x0012, 0x0028, "Sound Blaster Z SE", CREATIVE_BOARD_ZXR },
+	{ 0x0012, 0x0010, "Sound Blaster Z (legacy ID)", CREATIVE_BOARD_OTHER },
+	{ 0x0012, 0x0023, "Sound Blaster Z", CREATIVE_BOARD_Z },
+	{ 0x0012, 0x0024, "Sound Blaster Z", CREATIVE_BOARD_Z },
+	{ 0x0012, 0x0025, "Sound Blaster Zx", CREATIVE_BOARD_ZX },
+	{ 0x0012, 0x0027, "Sound Blaster Z", CREATIVE_BOARD_Z },
+	{ 0x0012, 0x0028, "Sound Blaster Z SE", CREATIVE_BOARD_ZSE },
 	{ 0x0012, 0x0033, "Sound Blaster ZxR", CREATIVE_BOARD_ZXR },
 
 	/* OEM board seen in the 2014 INF. */

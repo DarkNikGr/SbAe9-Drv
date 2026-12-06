@@ -351,6 +351,15 @@ creative_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
 			 "Sound Blaster AE-7 detected: experimental support enabled\n");
 		return &creative_layout;
 
+	case CREATIVE_BOARD_Z:
+	case CREATIVE_BOARD_ZX:
+	case CREATIVE_BOARD_ZSE:
+		dev_info(&pdev->dev,
+			 "%s detected (PCI %04x:%04x, subsystem %04x:%04x): the Z-family layer is not enabled yet; leaving it to the in-tree ca0132 driver\n",
+			 id.name, pdev->vendor, pdev->device,
+			 pdev->subsystem_vendor, pdev->subsystem_device);
+		return NULL;
+
 	case CREATIVE_BOARD_OTHER:
 		dev_info(&pdev->dev, CREATIVE_REFUSED, id.name, pdev->vendor,
 			 pdev->device, pdev->subsystem_vendor,

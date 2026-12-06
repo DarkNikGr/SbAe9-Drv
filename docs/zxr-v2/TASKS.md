@@ -370,3 +370,6 @@ experiment with a live A/B and rollback.
 The Windows-firmware ABI gap (O1) remains blocked on a Windows boot/SCP
 trace; CenterEQ, Mic EQ frequency/width and the polarity payload likewise.
 Licensed DDL/DTS and ASIO/ALchemy/EAX stay explicit exclusions.
+
+- R2 (6ch 88.2/96 kHz) closed by hardware: raw 6-channel playback ran at
+  both rates and hw_params reported 6 channels at 88200/96000.

@@ -617,7 +617,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
 		0x80 | CONTROL_FLAG_ADC_B_96KHZ, 0x80 | CONTROL_FLAG_ADC_C_96KHZ,
 		0x80 | CONTROL_FLAG_SRC_RATE_96KHZ, CONTROL_FLAG_IDLE_ENABLE,
-		CONTROL_FLAG_SPDIF2OUT,
+		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
 		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
 	};
 	bool mic_asleep = false;
@@ -642,7 +642,17 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	if (!err)
 		zxr_log_codec_power(chip, "after-reset", false);
 	err = err ?: zxr_mute_pins(chip);
-	err = err ?: zxr_pmr1(chip);
+	if (!err) {
+		/* PDSNS is a Windows boot default, not a requirement for
+		 * audio: a refused read-modify-write is logged, not fatal.
+		 */
+		int pmr1_err = zxr_pmr1(chip);
+
+		if (pmr1_err)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: PMR1 0x18b030 PDSNS not applied (%d); continuing\n",
+					     pmr1_err);
+	}
 	err = err ?: zxr_set_pin_configs(chip);
 	/*
 	 * Mic nodes that were already in D3 can remain asleep after the
@@ -1395,7 +1405,6 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 		zxr_headphone_gain_notify(chip, was_valid, was_high);
 	}
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
-	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	err = err ?: zxr_outfx_restore(chip, false);
 	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
@@ -1435,6 +1444,9 @@ static int zxr_enable_rca_pins(struct creative_chip *chip)
 {
 	int err;
 
+	/* Master Playback Switch owns the Direct pin; keep it muted. */
+	if (chip->zxr_output == ZXR_DIRECT && chip->zxr_muted)
+		return zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
 	err = zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE,
 			AC_EAPDBTL_EAPD);
 	return err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, AC_PINCTL_OUT_EN);
@@ -1471,7 +1483,10 @@ static int zxr_select_acm_hp(struct creative_chip *chip)
 
 static int zxr_enable_acm_hp_pins(struct creative_chip *chip)
 {
-	return zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
+	/* Master Playback Switch owns the Direct pin; keep it muted. */
+	return zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
+				  chip->zxr_output == ZXR_DIRECT &&
+				  chip->zxr_muted ? 0 : ZXR_HEADPHONE_PIN_ON);
 }
 
 /* Center/LFE and rear surround are only opened for layouts that use them;

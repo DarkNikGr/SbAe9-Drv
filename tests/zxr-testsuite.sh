@@ -2201,9 +2201,9 @@ optical_test() {
 # Control-level invariant test: the guards that the wave-2 mute-ordering
 # work must not break.  The ordering itself is not visible from the mixer
 # (only the last value is), so this asserts the state-machine preconditions:
-# 600 ohm only on Headphones, Direct Output only inside Direct, same-value
-# Direct writes accepted, and Output Select unchanged by a Direct Output
-# change.
+# 600 ohm only on Headphones, Direct Output stores a value outside Direct,
+# same-value Direct writes accepted, and Output Select unchanged by a
+# Direct Output change.
 output_control_ordering_test() {
   local name='output: control-level ordering invariants (guards/no-op)'
   local orig_out orig_gain orig_master restore_master
@@ -2246,14 +2246,15 @@ output_control_ordering_test() {
     before=$(ctl_cget_enum 'Direct Output')
     if amixer -c "$CARD_ID" cset name='Direct Output' Headphones \
          >/dev/null 2>&1; then
-      ok=0
-      detail+="Direct Output accepted outside Direct; "
-    else
       after=$(ctl_cget_enum 'Direct Output')
-      [ "$after" = "$before" ] || {
+      [ "$after" = 'Headphones' ] || {
         ok=0
-        detail+="rejected Direct Output write changed '$before'->'$after'; "
+        detail+="Direct Output write outside Direct did not store ($before->$after); "
       }
+      detail+="Direct Output stored outside Direct ('$after'); "
+    else
+      ok=0
+      detail+="Direct Output rejected outside Direct; "
     fi
   fi
 
@@ -2622,7 +2623,7 @@ direct_192k_debugfs_test() {
 # Fresh defaults (module reload with alsa-state stopped)
 # ---------------------------------------------------------------------------
 fresh_defaults_test() {
-  local n_bass='default: bass management (Full-Range off/off)'
+  local n_bass='default: bass management (Full-Range on/on)'
   local n_cap='default: capture (+3 dB, mic +30 dB, capture on)'
   local n_lay='default: output/layout (Headphones, 2.0)'
   local state_file="$TEMP_DIR/zxr-pre-reload.state"
@@ -2757,9 +2758,9 @@ fresh_defaults_test() {
   master=$(ctl_cget_int 'Master Playback Volume')
 
   bass_ok=0
-  [ "$full_front" = 'off' ] && [ "$full_rear" = 'off' ] && bass_ok=1
+  [ "$full_front" = 'on' ] && [ "$full_rear" = 'on' ] && bass_ok=1
   record_wave2 "$n_bass" "$bass_ok" \
-    "Full-Range front='${full_front:-?}' rear='${full_rear:-?}' (Windows declares only the LFE full-range)"
+    "Full-Range front='${full_front:-?}' rear='${full_rear:-?}' (upstream's ZxR default)"
 
   cap_ok=0
   [ "$cap_vol" = '93' ] && [ "$mic_gain" = '3' ] && \

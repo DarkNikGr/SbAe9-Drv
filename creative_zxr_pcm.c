@@ -645,6 +645,9 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 		snd_pcm_lib_free_pages(substream);
 		err = -ENOMEM;
 	}
+	/* A completed hw_params replaced the stale Direct configuration. */
+	if (!err && chip->zxr_reneg_runtime == runtime)
+		chip->zxr_reneg_runtime = NULL;
 out:
 	mutex_unlock(&chip->zxr_mutex);
 	return err;
@@ -683,6 +686,9 @@ static int zxr_pcm_hw_free(struct snd_pcm_substream *substream)
 	}
 	if (!err && path == ZXR_PCM_PLAYBACK && !zxr_pcm_ready(chip, path))
 		err = creative_zxr_unbind_playback(chip);
+	/* hw_free tears down the configuration the Direct exit stopped. */
+	if (chip->zxr_reneg_runtime == substream->runtime)
+		chip->zxr_reneg_runtime = NULL;
 	snd_pcm_lib_free_pages(substream);
 	mutex_unlock(&chip->zxr_mutex);
 	return err;
@@ -827,6 +833,9 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		mod_delayed_work(chip->wq, &chip->spk_follow_work,
 				 msecs_to_jiffies(1500));
 	}
+	/* A successful prepare is no longer the stale Direct stream. */
+	if (!err && chip->zxr_reneg_runtime == runtime)
+		chip->zxr_reneg_runtime = NULL;
 out:
 	mutex_unlock(&chip->zxr_mutex);
 	return err;

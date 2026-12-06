@@ -26,10 +26,13 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `SET_AMP_GAIN_MUTE` volume path (DACs `0x02`/`0x03`/`0x04`), not a
   DSP command, and never changes the stored `Master Playback Volume`, so
   the 0..90 step safety cap and the unmute level stay intact. The mute is
-  re-applied on output changes and after suspend/resume; Direct Stereo
-  keeps bypassing the hardware Master. The control is registered after
-  every existing control, so no mixer ID moved. `tests/zxr-v8-master.sh`
-  covers the mixer contract, the stable IDs and mute/volume independence.
+  re-applied on output changes and after suspend/resume. Direct Stereo
+  bypasses the processed DACs, so the switch mutes its analog pin too
+  (`Direct Output`'s ACM `0x10` or front RCA `0x0b`); the PipeWire output
+  path maps the Master switch to mute, so Direct is covered as well. The
+  control is registered after every existing control, so adding it moved
+  no mixer ID. `tests/zxr-v8-master.sh` covers the mixer contract, the
+  stable IDs and mute/volume independence.
 
 - **Wave 7 adds the three Windows firmware ABI steps under
   `zxr_winfw=1`.** The `0x18b008` bit-3 stream-engine hold is pulsed
@@ -70,10 +73,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   the Windows speaker order, default normal, and are sent with the
   speaker block inside the `0x96/0x3a` mute (after levels, before
   delays). The command positions are proven; the 0/1 payload still needs
-  one Windows SCP trace, so the default is the conservative normal state.
-  At codec init PMR1 `0x18b030` now gets a read-modify-write of bit 4
-  (PDSNS, set by the ZxR INF) while bit 3 (SNSP) is left alone; there is
-  no module parameter and the AE-9's value is not reused. CenterEQ
+  one Windows SCP trace, so the default is the conservative normal state
+  and a refused polarity write is logged, not fatal. At codec init PMR1
+  `0x18b030` now gets a read-modify-write of bit 4 (PDSNS, set by the ZxR
+  INF) while bit 3 (SNSP) is left alone; there is no module parameter and
+  the AE-9's value is not reused. A refused PMR1 access is logged and
+  bring-up continues. CenterEQ
   `0x96/0x20` remains a documented gap because its Above/Below value
   encoding is not decoded.
 
@@ -116,15 +121,21 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
 - **What U Hear records six channels for a 5.1 encoder.** PCM 2 now takes
   2 or 6 channels at 48 kHz / `S32_LE`. Six channels are FL FR FC LFE RL
-  RR in the Windows order and use the 12 KiB period; the existing stereo
-  source keeps the 4 KiB period. The 5.1 duplex profile exposes "What U
-  Hear 5.1", while the stereo profiles keep the two-channel source.
+  RR in the Windows order and use the same page-sized period as the
+  stereo source (at most 4 KiB; a period is split into 4 KiB BDL entries);
+  a 6-channel S32 frame is 24 bytes, so the old 12 KiB workaround is
+  gone. The 5.1 duplex profile exposes "What U Hear 5.1", while the
+  stereo profiles keep the two-channel source.
   `tests/zxr-v3-wuh.sh` checks the contract without writing anything.
 - **Direct Output switches Headphones/Speakers inside Direct.** A new
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps
   running. SBC's output radios use it while Direct is on, so changing
-  output no longer means leaving Direct.
+  output no longer means leaving Direct. It is registered immediately
+  after `Output Select`, so it moved the mixer numids of the controls
+  that followed it at that time (Mic Monitor, speaker tuning); Headphone
+  Jack and Master Playback Switch were appended later. Match saved mixer
+  state by name, not by number.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving
@@ -161,9 +172,11 @@ is on `main`; it is not a tagged release yet. The fork reports version
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0
   is a live card line, so the driver could toggle an undocumented output
-  with unknown side effects. It now writes only the converter rate and
-  clock source. Direct 96↔192 kHz measured working without the pulse:
-  2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
+  with unknown side effects. It now writes only the converter rate, the
+  clock source and GPIO 4, the INF's `192KSR_SelPin` (`0x104` at 192 kHz,
+  `0x004` at 96 kHz), after the clock write; that pin is part of the
+  documented rate switch. Direct 96↔192 kHz measured working without the
+  pulse: 2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
 - **Line In is mute-only, not a volume control.** ADC `0x08`'s input amp
   accepts 0..23 in 0.75 dB steps and reads back, but the captured level is
   bit-identical at every step: on this board the amp is not in the DBpro
@@ -219,7 +232,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
 - **Speaker tuning controls.** Six per-speaker levels (`0x21`..`0x26`),
   distances (`0x31`..`0x36`), Bass Redirect and its crossover
   (`0x15`/`0x16`) and Full-Range front/rear (`0x1a`..`0x1c`) are exposed
-  on Speakers, inside the `0x96/0x3a` mute. **Speaker Level is fixed and
+  on Speakers, inside the `0x96/0x3a` mute. Both full-range switches
+  start on, as upstream, so a fresh route sends `0.0` and only turning a
+  switch off redirects that pair's bass. **Speaker Level is fixed and
   verified at `5c8acb8`:** the DSP wants the dB number as an IEEE-754
   float (the CA0132 `float_vol_db_lookup` convention), not a linear
   gain. Measured through the ZxR front RCA loop into the DBpro line-in

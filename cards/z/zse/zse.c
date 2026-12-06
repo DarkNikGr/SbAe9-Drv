@@ -17,6 +17,8 @@ static int zse_identify(struct creative_chip *chip)
 
 static int zse_bringup(struct creative_chip *chip)
 {
+	dev_err(chip->dev,
+		"Z SE: bring-up not implemented yet (C5-C8 pending)\n");
 	return -EOPNOTSUPP;
 }
 

@@ -78,6 +78,16 @@ module_param(acm_heartbeat_ms, uint, 0444);
 MODULE_PARM_DESC(acm_heartbeat_ms, "Head-unit heartbeat poll interval (ms; 0 = off, used by tools/verbdiff; default 500)");
 
 /*
+ * First Z SE probe opt-in. Default 0: the id_table is unchanged and no Z
+ * card is bound unless a driver_override/new_id sends it here. Only the
+ * Sound Blaster Z SE (PCI 1102:0012 / subsystem 0028) is opened in this
+ * stage; Z/Zx remain refused.
+ */
+static bool z_family;
+module_param(z_family, bool, 0444);
+MODULE_PARM_DESC(z_family, "Enable the first Z SE probe path (default 0; bind with driver_override)");
+
+/*
  * The start-up tail: Windows' codec-1 boot stream from the first verb after
  * its MASTERCONTROL boot handshake (entries 1334-3164 of the captured
  * stream) is code, ae9_tail_run() (cards/ae/ae9/ae9_tail.c), as the verbs
@@ -300,30 +310,39 @@ MODULE_DEVICE_TABLE(pci, creative_pci_tbl);
 /* The full PCI/codec identification table lives in its own file. */
 #include "creative_board_id.c"
 
-static bool zxr_pci_match(const struct pci_dev *pdev)
+static bool z_pci_match(const struct pci_dev *pdev)
 {
-	return creative_board_identify(pdev).kind == CREATIVE_BOARD_ZXR;
+	struct creative_board_ident id = creative_board_identify(pdev);
+
+	if (id.kind == CREATIVE_BOARD_ZXR)
+		return true;
+	if (id.kind == CREATIVE_BOARD_ZSE && z_family)
+		return true;
+	return false;
 }
 static const struct creative_bar_layout *
-creative_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
+creative_board_lookup(struct pci_dev *pdev, bool z_candidate)
 {
 	static const struct creative_bar_layout creative_layout = {
 		.hda_bar = 0, .ext_bar = 2, .ext_min_size = 0x4000,
 	};
 	struct creative_board_ident id = creative_board_identify(pdev);
 
-	if (zxr_candidate) {
+	if (z_candidate) {
 		/*
 		 * The PCI subsystem says "Z family"; the codec SSID read in
-		 * zxr_identify() then confirms the ZxR (0x11020033) or
-		 * declines a plain Z with a clear message.
+		 * the card identify op then confirms the exact board or
+		 * declines it with a clear message.
 		 */
+		if (id.kind == CREATIVE_BOARD_ZSE)
+			dev_info(&pdev->dev,
+				 "Sound Blaster Z SE detected: first-probe opt-in enabled\n");
 		if (pci_resource_len(pdev, 0) < 0x4000 ||
 		    pci_resource_len(pdev, 2) < creative_layout.ext_min_size ||
 		    !(pci_resource_flags(pdev, 0) & IORESOURCE_MEM) ||
 		    !(pci_resource_flags(pdev, 2) & IORESOURCE_MEM)) {
 			dev_warn(&pdev->dev,
-				 "ZxR candidate has invalid BAR0/BAR2 resources\n");
+				 "Z candidate has invalid BAR0/BAR2 resources\n");
 			return NULL;
 		}
 		return &creative_layout;
@@ -3893,13 +3912,14 @@ static int creative_probe(struct pci_dev *pdev,
 			      const struct pci_device_id *ent)
 {
 	const struct creative_bar_layout *layout;
-	bool zxr_candidate = zxr_pci_match(pdev);
+	struct creative_board_ident id = creative_board_identify(pdev);
+	bool z_candidate = z_pci_match(pdev);
 	struct creative_chip *chip;
 	unsigned long flags;
 	int ret;
 
 	/* Select the board before enabling or mapping the function. */
-	layout = creative_board_lookup(pdev, zxr_candidate);
+	layout = creative_board_lookup(pdev, z_candidate);
 	if (!layout)
 		return -ENODEV;
 
@@ -3909,7 +3929,7 @@ static int creative_probe(struct pci_dev *pdev,
 		return ret;
 	}
 
-	if (!zxr_candidate)
+	if (!z_candidate)
 		pci_set_master(pdev);
 
 
@@ -3949,12 +3969,23 @@ static int creative_probe(struct pci_dev *pdev,
 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
 	if (!chip)
 		return -ENOMEM;
-	if (zxr_candidate)
+	switch (id.kind) {
+	case CREATIVE_BOARD_ZXR:
 		chip->board = &creative_board_zxr;
-	else if (pdev->subsystem_device == CREATIVE_SUBSYS_AE7)
-		chip->board = &creative_board_ae7;
-	else
-		chip->board = &creative_board_ae9;
+		break;
+	case CREATIVE_BOARD_ZSE:
+		if (!z_family) {
+			dev_err(chip->dev,
+				"Z SE probe reached board selection without the opt-in\n");
+			return -ENODEV;
+		}
+		chip->board = &creative_board_zse;
+		break;
+	default:
+		chip->board = pdev->subsystem_device == CREATIVE_SUBSYS_AE7 ?
+			      &creative_board_ae7 : &creative_board_ae9;
+		break;
+	}
 	chip->r51_sel = -1;	/* no router-chip parameter selected yet */
 	chip->rirb_send_wp = -1;
 	chip->rirb_wp0 = -1;
@@ -3983,7 +4014,7 @@ static int creative_probe(struct pci_dev *pdev,
 	chip->hu_display_to = -1;
 	chip->hda_regs = pcim_iomap_table(pdev)[layout->hda_bar];
 	chip->ext_regs = pcim_iomap_table(pdev)[layout->ext_bar];
-	if (!creative_is_zxr(chip) && vlog_buf) {
+	if (chip->board->family == CREATIVE_FAMILY_AE && vlog_buf) {
 		mutex_lock(&vlog_owner_lock);
 		if (!rcu_access_pointer(vlog_owner)) {
 			chip->trace_owner = true;
@@ -4047,14 +4078,18 @@ static int creative_probe(struct pci_dev *pdev,
 		 layout->hda_bar, chip->hda_regs,
 		 layout->ext_bar, chip->ext_regs);
 
-	if (creative_is_zxr(chip))
+	if (creative_has_op(chip, bringup))
+		ret = chip->board->ops->bringup(chip);
+	else if (creative_is_zxr(chip))
 		ret = zxr_bringup(chip);
 	else
 		ret = creative_hw_bringup_retry(chip, "probe");
 	if (ret < 0)
 		goto err_hw;
 	/* a DSP that never answered its boot handshake isn't a usable card */
-	if (!(chip->dsp_done && (creative_is_zxr(chip) || chip->hs_ok))) {
+	if (!(chip->dsp_done &&
+	      (creative_has_op(chip, bringup) || creative_is_zxr(chip) ||
+	       chip->hs_ok))) {
 		dev_err(chip->dev, "DSP did not start after %u attempt(s); not registering the card (reload the driver or power-cycle)\n",
 			CREATIVE_RESUME_TRIES);
 		ret = -EIO;
@@ -4070,9 +4105,12 @@ static int creative_probe(struct pci_dev *pdev,
 		goto err_hw;
 	}
 
-	strscpy(chip->card->driver, creative_is_zxr(chip) ? "SB-ZxR" :
-		CREATIVE_DRV_NAME,
-		sizeof(chip->card->driver));
+	if (chip->board->family == CREATIVE_FAMILY_Z)
+		strscpy(chip->card->driver, chip->board->driver_id,
+			sizeof(chip->card->driver));
+	else
+		strscpy(chip->card->driver, CREATIVE_DRV_NAME,
+			sizeof(chip->card->driver));
 	/* the board creative_board_lookup() let through (an AE-7 only with ae7=1) */
 	strscpy(chip->card->shortname, chip->board->name, sizeof(chip->card->shortname));
 	snprintf(chip->card->longname, sizeof(chip->card->longname),
@@ -4083,11 +4121,15 @@ static int creative_probe(struct pci_dev *pdev,
 	ret = creative_pcm_init(chip);
 	if (ret < 0) {
 		dev_warn(chip->dev, "PCM init failed: %d\n", ret);
-		if (creative_is_zxr(chip))
+		if (chip->board->family == CREATIVE_FAMILY_Z)
 			goto err_card;
 	}
 
-	if (creative_is_zxr(chip)) {
+	if (creative_has_op(chip, add_controls)) {
+		ret = chip->board->ops->add_controls(chip);
+		if (ret < 0)
+			goto err_card;
+	} else if (creative_is_zxr(chip)) {
 		ret = zxr_add_controls(chip);
 		if (ret < 0)
 			goto err_card;
@@ -4100,14 +4142,18 @@ static int creative_probe(struct pci_dev *pdev,
 	chip->mic_level = 99;	/* +9 dB, as Windows' capture blocks */
 	if (creative_has(chip, CREATIVE_CAP_INPUTS))
 		snd_ctl_add(chip->card, snd_ctl_new1(&mic_level_control, chip));
-	if (creative_has(chip, CREATIVE_CAP_ES9038))
+	if (chip->board->family == CREATIVE_FAMILY_AE &&
+	    creative_has(chip, CREATIVE_CAP_ES9038))
 		CREATIVE_CALL(chip, dac_filter_add, chip);
+	/* Keep the common FX state initialised for every board, as before. */
 	creative_fx_init(chip);
-	if (creative_has(chip, CREATIVE_CAP_SBX))
-		creative_fx_controls_add(chip);
 	chip->cv.sent_voicefx = chip->cv.sent_miceq = -1;
-	if (creative_has(chip, CREATIVE_CAP_CV))
-		ae_cv_controls_add(chip);
+	if (chip->board->family == CREATIVE_FAMILY_AE) {
+		if (creative_has(chip, CREATIVE_CAP_SBX))
+			creative_fx_controls_add(chip);
+		if (creative_has(chip, CREATIVE_CAP_CV))
+			ae_cv_controls_add(chip);
+	}
 
 	/* IRQ before the card goes public: playback/capture need period
 	 * interrupts, so a failure is fatal; sync_irq lets ALSA synchronise
@@ -4162,6 +4208,10 @@ static int creative_probe(struct pci_dev *pdev,
 	if (creative_is_zxr(chip)) {
 		zxr_debugfs_init(chip);
 		dev_info(chip->dev, "ZxR: ACM PCMs registered\n");
+		return 0;
+	}
+	if (chip->board->family == CREATIVE_FAMILY_Z) {
+		dev_info(chip->dev, "Z SE: first-probe card registered (no debugfs yet)\n");
 		return 0;
 	}
 

@@ -17,6 +17,11 @@ struct creative_chip;
 #define Z_MAIN_CAD		1
 #define Z_CODEC_ID		0x11020011
 #define Z_CODEC_SUBSYS_ZXR	0x11020033
+#define Z_ROUTE_WORDS		256
+#define Z_SR_16			0x04
+#define Z_SR_48			0x09
+#define Z_SR_96			0x0b
+#define Z_CAPTURE_ZERO_DB	0x5a
 
 struct snd_kcontrol;
 struct snd_pcm;
@@ -284,6 +289,43 @@ struct z_optical {
 	u8	in_nid;		/* 0x0e */
 };
 
+
+enum z_seq_pin {
+	Z_SEQ_FRONT_PIN, Z_SEQ_REAR_HP_PIN, Z_SEQ_ACM_HP_PIN,
+	Z_SEQ_CENTER_LFE_PIN, Z_SEQ_REAR_SURR_PIN,
+	Z_SEQ_MIC_PIN, Z_SEQ_ADC, Z_SEQ_WUH_PIN, Z_SEQ_WUH_ADC,
+	Z_SEQ_DAC, Z_SEQ_DIRECT_DAC, Z_SEQ_PIN_COUNT
+};
+
+enum z_seq_stream {
+	Z_SEQ_PLAYBACK_STREAM, Z_SEQ_DIRECT_REF_STREAM,
+	Z_SEQ_DSP_PLAYBACK_STREAM, Z_SEQ_PLAYBACK_CP,
+	Z_SEQ_RCA_SRC_CP, Z_SEQ_WUH_CONN, Z_SEQ_COUNT
+};
+
+struct z_seq_hw {
+	u8	main_cad, dbpro_cad;
+	u8	pins[Z_SEQ_PIN_COUNT];
+	u8	streams[Z_SEQ_COUNT];
+	u32	rca_src_ctl;
+	u8	src_clock_96, src_clock_192;
+	u8	pmr1_snsp, pmr1_pdsns;
+};
+
+struct creative_chip;
+
+struct z_seq_ops {
+	int (*pmr1)(struct creative_chip *chip);
+	int (*mute_pins)(struct creative_chip *chip);
+	int (*set_pin_configs)(struct creative_chip *chip);
+	int (*setup_output)(struct creative_chip *chip, bool speakers);
+	int (*direct_route)(struct creative_chip *chip, unsigned int rate);
+	int (*set_dsp_ref)(struct creative_chip *chip, bool on);
+	int (*dbpro_prepare)(struct creative_chip *chip);
+	int (*line_in_prepare)(struct creative_chip *chip);
+	void (*line_in_restore)(struct creative_chip *chip);
+};
+
 /*
  * One PCI/codec variant. Z has three PCI subsystems/codec SSIDs and shares
  * one board; Zx, Z SE and ZxR each have one.
@@ -297,6 +339,8 @@ struct z_card_desc {
 	u32		z_caps;		/* Z_CAP_* only; never CREATIVE_CAP_* */
 	const struct z_fx_profile *fx;	/* card-only InFX/FX profile, NULL = none */
 	const struct z_pcm_profile *pcm;	/* NULL = Z/Zx/Z SE default */
+	const struct z_seq_hw *seq_hw;	/* family pin/stream profile */
+	const struct z_seq_ops *seq_ops;	/* card-only sequence hooks */
 	const struct z_pincfg *pincfg;
 	unsigned int	pincfg_count;
 	const struct z_gpio *gpio;
@@ -333,6 +377,29 @@ struct creative_chip;
 
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 const struct z_card_desc *z_card(const struct creative_chip *chip);
+
+static inline const struct z_seq_hw *
+z_seq_hw(const struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d ? d->seq_hw : NULL;
+}
+
+static inline u8 z_pin_hw(const struct creative_chip *chip, enum z_seq_pin pin)
+{
+	const struct z_seq_hw *hw = z_seq_hw(chip);
+
+	return hw ? hw->pins[pin] : 0xff;
+}
+
+static inline u8 z_stream_hw(const struct creative_chip *chip,
+			     enum z_seq_stream stream)
+{
+	const struct z_seq_hw *hw = z_seq_hw(chip);
+
+	return hw ? hw->streams[stream] : 0xff;
+}
 int z_pcm_init_base(struct creative_chip *chip);
 const struct z_pcm_profile *z_pcm_profile(const struct creative_chip *chip);
 const struct creative_xcap *z_pcm_xcap_desc(const struct creative_chip *chip,

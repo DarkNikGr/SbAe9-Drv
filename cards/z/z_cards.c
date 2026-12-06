@@ -50,6 +50,36 @@ static const struct z_optical zxr_optical = { 2, 0x0c, 0, 0x0e };
 	.pmr1_snsp = 0, .pmr1_pdsns = 0, .line_out_clamp = true,		\
 }
 
+
+/* ZxR family sequence hardware profile (C6b2). */
+static const struct z_seq_hw zxr_seq_hw = {
+	.main_cad = 1, .dbpro_cad = 2,
+	.pins = {
+		[Z_SEQ_FRONT_PIN] = 0x0b,
+		[Z_SEQ_REAR_HP_PIN] = 0x0f,
+		[Z_SEQ_ACM_HP_PIN] = 0x10,
+		[Z_SEQ_CENTER_LFE_PIN] = 0x10,
+		[Z_SEQ_REAR_SURR_PIN] = 0x11,
+		[Z_SEQ_MIC_PIN] = 0x12,
+		[Z_SEQ_ADC] = 0x07,
+		[Z_SEQ_WUH_PIN] = 0x13,
+		[Z_SEQ_WUH_ADC] = 0x0a,
+		[Z_SEQ_DAC] = 0x02,
+		[Z_SEQ_DIRECT_DAC] = 0x06,
+	},
+	.streams = {
+		[Z_SEQ_PLAYBACK_STREAM] = 0x14,
+		[Z_SEQ_DIRECT_REF_STREAM] = 0x07,
+		[Z_SEQ_DSP_PLAYBACK_STREAM] = 0x0c,
+		[Z_SEQ_PLAYBACK_CP] = 0x48,
+		[Z_SEQ_RCA_SRC_CP] = 0x91,
+		[Z_SEQ_WUH_CONN] = 0x0a,
+	},
+	.rca_src_ctl = 0x18a020,
+	.src_clock_96 = 0x43, .src_clock_192 = 0x83,
+	.pmr1_pdsns = 1,
+};
+
 const struct z_card_desc z_cards[] = {
 	/* Sound Blaster Z: three PCI/codec subsystem pairs, one board. */
 	Z_PROFILE_ROW(Z_CARD_Z,   0x0023, 0x11020023, "Sound Blaster Z",
@@ -67,7 +97,7 @@ const struct z_card_desc z_cards[] = {
 	  .name = "Sound Blaster ZxR", .driver_id = "SB-ZxR",
 	  .z_caps = Z_ZXR_Z_CAPS,
 	  .fx = &zxr_fx_profile,
-	  .pcm = &zxr_pcm_profile,
+	  .pcm = &zxr_pcm_profile, .seq_hw = &zxr_seq_hw,
 	  .pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),
 	  .gpio = NULL, .optical = &zxr_optical,
 	  .out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },

@@ -1,7 +1,10 @@
 # Z-family naming and ownership cleanup
 
-The Z family files still carry many `zxr_`/`ZXR_` names that are either
-family-wide concepts or ZxR-only data. This is the cleanup map.
+The Z-family naming cleanup is complete: the family files no longer carry
+card-only `zxr_`/`ZXR_` tokens, and `tests/z-family-names.sh` is **PASS, 0**
+at `4385c88` and at HEAD. This document records the rules, the ownership map and
+the historical audit movement. The remaining Z-family work is card bring-up
+(C6c/C8b/C8c) and hardware S1, not renaming.
 
 ## Rules
 
@@ -24,6 +27,37 @@ tests/z-family-names.sh ; echo "exit=$?"
 
 This is source-only: no build, module load, hardware or QEMU. The audit
 counts offending *lines* (`token` and `include`), not occurrences.
+
+### HEAD `5c03bd0` / R3 source `4385c88` — PASS 0 (current)
+
+The R3 remainder landed as `4385c88` (`z: finish family ownership; naming
+audit PASS 0 (R3 remainder)`), tree
+`9599c60d6dfccf5b34c8398c72402d0fd740e71b`. At that commit the audit is
+9/9 clean. HEAD adds C6c+C8b (`69d2b92`, 14 files, `+512 / -202`), including
+`cards/z/z_bringup.c`; the audit remains **PASS, 0**, now 10/10 files.
+Observed at HEAD:
+
+```text
+Files checked: 10; all clean
+RESULT: PASS
+exit=0
+```
+
+That is ten family files checked, ten clean, **0 offending lines**. `69d2b92`
+is source, not a rename change; it builds with 0 warnings but has not been
+loaded or run on hardware. The live `EF66362E…` module is the `4385c88`
+build, so its identity does not prove the C6c+C8b delta.
+
+The tree was also verified from a clean `git archive` export of `4385c88`:
+clean `make -j4` rc 0, `snd-hda-codec-creative.ko` `9,235,032` bytes,
+srcversion `EF66362EC39D2EBEEA16A0A`. The live loaded module reports the
+same srcversion, and the live ZxR exposes **74** `scontrols` with PCM map
+0 duplex, 1 Direct playback, 2 WUH capture, 3 optical-in capture, 4
+optical-out playback, 5 passthrough playback, 6 rear-RCA capture
+(`03l-r3-verified.md` §5). The full hardware acceptance was not rerun
+on that build; see [READINESS.md](READINESS.md) §0 and §6 for the
+scope boundary. R5 had already landed as `642498d`; the R3 remainder is what
+took the audit **136 → PASS 0**, not a new rename pass.
 
 ### `b0b9ac7` — before R1/R2 (history)
 
@@ -62,7 +96,7 @@ scanned; both are clean (0 hits) at every revision below.
 ### `b358a62` — R2 applied (report basis)
 
 R2 landed as `b358a62` (`z: rename family zxr_* functions/types to z_*`).
-The audit still reports **FAIL**, exit 1:
+At `b358a62` the audit reports **FAIL**, exit 1:
 
 ```text
 Files checked: 9; clean: 2; offending lines: 688
@@ -102,10 +136,10 @@ R1, but overlap before it):
 - R3 data (`6fb1b2b`) moves 18 lowercase/data lines and leaves **165**
   offending lines: 72 card-only uppercase + 62 card-only lowercase + 29
   `creative_zxr_*` + 2 includes.
-- After the R3 remainder (card helpers/macros/descriptor and includes):
-  **29** token lines remain. All are `creative_zxr_*` family API
-  calls/definitions, which the audit also flags but R1/R3 do not rename
-  (see §R5).
+- R5 (`642498d`) removes the 29 `creative_zxr_*` family API lines and
+  leaves **136** (134 token + 2 include).
+- The R3 remainder (`4385c88`) clears the remaining 136: **PASS, 0**,
+  9/9 files clean.
 
 ## Accepted exceptions
 
@@ -158,13 +192,14 @@ Direct, line-in, ZxR pincfg/optical/profile data).
 | `z_fx.c` | `zxr_outfx_params[]`, `zxr_outfx_ranges[]`, `zxr_eq_curves[]`, `zxr_eq_scout[]`, `zxr_eq_names[]`, `zxr_sv_modes[]`, `zxr_spk_names[]`, `zxr_spk_cfgs[]`, `zxr_spk_delay_val()`, `creative_zxr_spk_follow()` | `zxr/zxr_data.c`/`zxr_fx.c` |
 | `z_core.c` | `zxr_direct_*`, ACM/RCA/600-ohm/line-in helpers, `zxr_headphone_jack`, and the card pin/DAC/jack/capture `ZXR_*` macros | `zxr/zxr_core.c`/`zxr/zxr.h` |
 | `z_pcm.c` | `zxr_optical_available/setup/error_locked`; the card xcap/line-in `ZXR_*` indices | `zxr/zxr_pcm.c`/`zxr/zxr.h` |
-| `z_seq.c` | `zxr_bar2_init` (ZxR BAR2 table) | `zxr/zxr_core.c` |
+| `z_seq.c` | `zxr_bar2_init` (ZxR BAR2 table) | `zxr/zxr_seq.c` |
 | `z.h` | `zxr_pcm_profile`/`zxr_fx_profile` externs and ZxR-only non-family macros | `zxr/zxr.h` |
 
 The family files keep only the descriptor pointer/ops hooks; the data lives
-in the card folder. The data half is `6fb1b2b`; R3's function half must
-still move the card-only uppercase macros and helpers listed above (see
-§R3). The descriptor row itself still spells five card names.
+in the card folder. This ownership map is now applied: the data half is
+`6fb1b2b`, and the function/helper/descriptor/include remainder is
+`4385c88`. `z_cards.c` now carries only `Z_CARD_ROW_ZXR,`; the row fields
+and the card macros live in `cards/z/zxr/zxr.h`.
 
 ## C. Keep as-is
 
@@ -174,17 +209,18 @@ still move the card-only uppercase macros and helpers listed above (see
 - The direct card include in `cards/z/z_family.c` (include-order file).
 - The descriptor `.z` pointer and `z_card()` API.
 - `creative_zxr_pcm_init`/`creative_zxr_optical_shutdown` (card-local,
-  unscanned); the family-facing `creative_zxr_*` API is R5's rename.
+  unscanned); the family-facing `creative_zxr_*` API was R5's rename.
 
 ## Implementation order
 
 R2 landed first as `b358a62`; R1 then landed as `71e446d`, taking the audit
 from 688 to 183. The R3 data half landed as `6fb1b2b`, taking it to **165**.
-R5 then landed as `642498d`, taking it to **136**. The R3 **remainder**
-(function/helper move, descriptor row and include-order) is the next rename
-commit. Each step is its own commit; no behavior change. The audit is
-expected to **FAIL** at 136 now; the R3 remainder is expected to reach
-**PASS, 0**.
+R5 then landed as `642498d` (+ `5f73811` for common/AE call sites), taking it
+to **136**. The R3 **remainder** (function/helper move, descriptor row and
+include-order) landed as `4385c88`, taking it to **PASS, 0**. Each step was
+its own commit; none was a behavior change. The rename stream is complete;
+the remaining Z-family work is card bring-up (C6c/C8b/C8c) and hardware S1,
+not naming.
 
 ### R1 — family `ZXR_*` macros/enums/types → `Z_*` (applied after this basis as `71e446d`)
 
@@ -308,7 +344,11 @@ PCM/InFX/OutFX profiles, EQ/scout/speaker tables and the Rear RCA control
 into `cards/z/zxr/zxr_data.c`; `zxr_fx.c` is deleted. The family descriptor
 keeps its pointer/ops entries, so the trigger-array/callback behaviour is
 unchanged. The commit message records 74 controls, 293 acceptance PASS and
-PipeWire sinks OK; that run is **not** independently reproduced here.
+PipeWire sinks OK; that run was not independently reproduced at that commit.
+A later independent run at `1fee56e` measured **295 PASS / 0 FAIL / 14 SKIP**
+(module srcversion `003B23E9…`, before the R3 remainder); the full suite was
+not rerun on the `EF66362E…` R3-remainder build. See
+[READINESS.md](READINESS.md) §0.
 
 The audit moves **183 → 165**: `z_cards.c` 9 → 6, `z_core.c` 91 → 89,
 `z_fx.c` 50 → 37; `z_pcm.c`, `z_seq.c`, `z.h` and the two direct includes
@@ -329,8 +369,8 @@ RESULT: FAIL
 | `cards/z/z_seq.c` | 0 | 1 | 4 | 1 | 6 |
 | **total** | **72** | **62** | **29** | **2** | **165** |
 
-The remaining card-only lines are the R3 **function half**: the
-Direct/ACM/RCA/line-in/headphone-jack helpers and pin/DAC/jack/capture
+At `6fb1b2b`, the remaining card-only lines were the R3 **function half**:
+the Direct/ACM/RCA/line-in/headphone-jack helpers and pin/DAC/jack/capture
 macros in `z_core.c`; the OutFX/EQ/scout/speaker data and
 `zxr_spk_delay_val` in `z_fx.c`; the optical helpers and xcap/line-in
 indices in `z_pcm.c`; `zxr_bar2_init` in `z_seq.c`; `Z_ZXR_Z_CAPS` and the
@@ -380,7 +420,8 @@ Work list after R1 (152 token lines):
 | `cards/z/z.h` | `zxr_pcm_profile`, `zxr_fx_profile` externs | 2 | 0 | 2 |
 | **total** | | **31** | **72** | **80** |
 
-Expected audit: **FAIL, 29 offending lines** (token only; no includes):
+Historical forecast for R3 without R5: **FAIL, 29 offending lines** (token
+only; no includes). R5 removed these lines before the remainder landed:
 
 | File | remaining `creative_zxr_*` lines |
 | --- | ---: |
@@ -390,7 +431,7 @@ Expected audit: **FAIL, 29 offending lines** (token only; no includes):
 | `cards/z/z_seq.c` | 4 |
 | **total** | **29** |
 
-R3 cannot reach `PASS` by itself. The 29 lines are the family API
+R3 data alone could not reach `PASS`. The 29 lines were the family API
 `creative_zxr_unbind_playback`, `creative_zxr_bind_playback`,
 `creative_zxr_stop_playback`, `creative_zxr_recover_capture`,
 `creative_zxr_bdl_fill`, `creative_zxr_prepare_wuh`,
@@ -399,28 +440,34 @@ R3 cannot reach `PASS` by itself. The 29 lines are the family API
 `creative_zxr_hold_reset`; R3 moves data but does not rename this API.
 
 The data half of this list is applied as `6fb1b2b`; the table above is the
-pre-move state. The remaining function half still assumes the card helpers
-(`zxr_direct_*`, ACM/RCA, line-in, optical, BAR2) are reached through ops
-rather than called directly from family code; the data move did not add
-those hooks.
+pre-move state. The function half landed as `4385c88`: the family code now
+reaches the card helpers (`zxr_direct_*`, ACM/RCA, line-in, optical, BAR2)
+through generic hooks (`z_set_volume`, `z_select_direct_output`,
+`z_pin_hw`, the PCM optical/xcap hooks and `z_outfx_tables`), and
+`zxr_bar2_init` moved to `zxr_seq.c`.
 
-The R3 data commit leaves **165** (163 token + 2 include), not 29; the
-pre-R1 `03i` measurement of **572** is history. Moving the
-`zxr_pcm.c`/`zxr_seq.c` includes into `z_family.c` remains blocked: it
-moves card code from `pcm.o` and can lose `cards/common/pcm.c` statics, so
-the include-order part needs a common-PCM rearrangement.
-
-The forecast of 29 above therefore assumes the R3 remainder (helpers
-reached through ops, descriptor row and `z.h` externs resolved, working
-include-order move) plus R1. Until those land, R3's data move alone leaves
-165.
+The R3 data commit left **165** (163 token + 2 include), not 29; the
+pre-R1 `03i` measurement of **572** is history. The include-order move was
+completed by the R3 remainder: `z_family.c` is now the single owner of the
+unity-build order, both direct includes are gone, and the common-PCM
+helpers (`creative_pcm_track`, `creative_spdif_verb`,
+`creative_spdif_out_verb`, `creative_opt_iec958_new`) plus
+`struct creative_xcap` were exported through `cards/common/creative.h`.
+The forecast of 29 was superseded by the actual remainder result:
+**PASS, 0** at `4385c88`. The 165/136 numbers are the data-half/R5
+intermediate states, not the current audit.
 
 ### R4 — final gate
 
 Build, ZxR acceptance and the audit. A clean `tests/z-family-names.sh`
-(9/9 files) requires the R3 function/include remainder: R5 (`642498d`)
-leaves **136** (134 token + 2 include), and the R3 remainder clears them
-to **PASS, 0**. R5 is naming-only and does not replace R3.
+(9/9 files at `4385c88`; 10/10 after `z_bringup.c`) required the R3
+function/include remainder: R5 (`642498d`) left **136** (134 token + 2
+include), and the R3 remainder (`4385c88`) cleared it to **PASS, 0**.
+That PASS is observed at `4385c88` and at HEAD, not a forecast. The clean archive build at `4385c88` is rc 0 with
+srcversion `EF66362EC39D2EBEEA16A0A`, and the live module matches that
+srcversion. R5 is naming-only and does not replace R3; the full ZxR
+acceptance on this build is still outstanding (the independent 295 PASS is
+at `1fee56e`, before the R3 remainder).
 
 ### R5 — `creative_zxr_*` family API naming (`04n-r5-creative-zxr.md`)
 
@@ -443,10 +490,12 @@ stale comments (`creative_zxr_core.c`, `creative_zxr_infx.c`) are fixed to
 added to `tests/z-family-names.sh`: a `creative_zxr_` hit in a family file
 is still a failure.
 
-R5 landed as `642498d`. At that commit the audit is **FAIL, 136** = 134
-token + 2 include; `PASS` needs the full R3 remainder as well. This is a
+R5 landed as `642498d`. At that commit the audit was **FAIL, 136** = 134
+token + 2 include; `PASS` still needed the full R3 remainder. This was a
 naming-only pass; no card behavior changes. See
-`01s-audit-after-r5.md` for the measured per-file split.
+`01s-audit-after-r5.md` for the measured per-file split. The R3 remainder
+(`4385c88`) subsequently took the audit to **PASS, 0**; the 136 is
+historical, not the current state.
 
 ## How to run
 
@@ -463,10 +512,13 @@ tests/z-family-names.sh ; echo "exit=$?"
 At commit `b358a62` (R2 applied): **FAIL**, exit 1, **688**
 offending lines (686 token + 2 include). Observed intermediate results:
 **183** after R1 (`71e446d`, 181 token + 2 include), **165** after the
-R3 data move (`6fb1b2b`, 163 token + 2 include) and **136** after R5
-(`642498d`, 134 token + 2 include). Expected next: **PASS, 0** after the
-R3 function/include remainder. Do not treat those intermediate results as
-regressions.
+R3 data move (`6fb1b2b`, 163 token + 2 include), **136** after R5
+(`642498d`, 134 token + 2 include), and **PASS, 0** after the R3
+remainder (`4385c88`, 9/9 files clean, rc 0). Those intermediate results
+are history, not regressions.
 
-The current source basis is `642498d` (R5, audit **136**); R3's function
-half and the include-order move are the next rename commit.
+The current source basis is HEAD `69d2b92` (`5c03bd0` is docs-only after
+it): R3 remainder `4385c88` plus C6c+C8b. The naming audit is **PASS, 0**
+(10/10 files) and no rename commit is outstanding. C6c+C8b build clean but
+have not been run on hardware; C8c and S1 remain. See
+[READINESS.md](READINESS.md) §4.

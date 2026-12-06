@@ -130,7 +130,7 @@ static bool zxr_dbpro_present(struct creative_chip *chip)
 	if (READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD))
 		return true;
 	if (!chip->corb_buf || pci_dev_is_disconnected(chip->pci) ||
-	    creative_ae9_dead(chip))
+	    creative_dead(chip))
 		return false;
 	statests = creative_hda_readw(chip, AZX_REG_STATESTS);
 	if (statests == U16_MAX || !(statests & BIT(ZXR_DBPRO_CAD)))
@@ -160,7 +160,7 @@ int creative_zxr_dbpro_ready(struct creative_chip *chip)
 	int err;
 
 	if (!chip->corb_buf || pci_dev_is_disconnected(chip->pci) ||
-	    creative_ae9_dead(chip) || READ_ONCE(chip->unloading))
+	    creative_dead(chip) || READ_ONCE(chip->unloading))
 		return -ENODEV;
 	if (!zxr_dbpro_present(chip)) {
 		WRITE_ONCE(chip->zxr_dbpro_gone, chip->zxr_dbpro_gone + 1);
@@ -307,7 +307,7 @@ static int zxr_volume_get(struct snd_kcontrol *kc,
 
 static int zxr_mixer_ready(struct creative_chip *chip)
 {
-	if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading))
+	if (creative_dead(chip) || READ_ONCE(chip->unloading))
 		return -ENODEV;
 	if (READ_ONCE(chip->suspended) || !READ_ONCE(chip->dsp_done))
 		return -EBUSY;
@@ -773,7 +773,7 @@ static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
 			return -EINVAL;
 		mutex_lock(&chip->zxr_mutex);
 		if (READ_ONCE(chip->suspended) || READ_ONCE(chip->unloading) ||
-		    pci_dev_is_disconnected(chip->pci) || creative_ae9_dead(chip)) {
+		    pci_dev_is_disconnected(chip->pci) || creative_dead(chip)) {
 			mutex_unlock(&chip->zxr_mutex);
 			return -ENODEV;
 		}
@@ -794,7 +794,7 @@ static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
 	mutex_lock(&chip->zxr_mutex);
 	if (!chip->corb_buf || READ_ONCE(chip->suspended) ||
 	    READ_ONCE(chip->unloading) || pci_dev_is_disconnected(chip->pci) ||
-	    creative_ae9_dead(chip)) {
+	    creative_dead(chip)) {
 		mutex_unlock(&chip->zxr_mutex);
 		return -ENODEV;
 	}
@@ -999,7 +999,7 @@ static int zxr_dbg_jack_show(struct seq_file *m, void *unused)
 
 	mutex_lock(&chip->zxr_mutex);
 	if (READ_ONCE(chip->suspended) || READ_ONCE(chip->unloading) ||
-	    pci_dev_is_disconnected(chip->pci) || creative_ae9_dead(chip) ||
+	    pci_dev_is_disconnected(chip->pci) || creative_dead(chip) ||
 	    !chip->corb_buf) {
 		seq_puts(m, "jack: not readable now (suspended, gone or not up)\n");
 		goto out;
@@ -1334,7 +1334,7 @@ static int zxr_jack_get(struct snd_kcontrol *kc,
 	int err;
 
 	mutex_lock(&chip->zxr_mutex);
-	if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading)) {
+	if (creative_dead(chip) || READ_ONCE(chip->unloading)) {
 		err = -ENODEV;
 		goto out;
 	}
@@ -1955,7 +1955,7 @@ static int zxr_hda_start(struct creative_chip *chip)
 	if (err)
 		return err;
 	chip->zxr_in_reset = false;
-	err = creative_ae9_hw_reset(chip);
+	err = creative_hw_reset(chip);
 	if (err)
 		return err;
 
@@ -2070,7 +2070,7 @@ static int zxr_bringup(struct creative_chip *chip)
 		err = zxr_apply_output(chip, ZXR_DIRECT);
 	else
 		err = zxr_setup_output(chip, chip->zxr_output == ZXR_SPEAKERS);
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		err = -ENODEV;
 	if (err) {
 		int mute_err;
@@ -2081,7 +2081,7 @@ static int zxr_bringup(struct creative_chip *chip)
 		}
 		/* Keep capture available only after confirming the outputs are off. */
 		mute_err = zxr_mute_pins(chip);
-		if (creative_ae9_dead(chip))
+		if (creative_dead(chip))
 			mute_err = -ENODEV;
 		if (mute_err) {
 			dev_err(chip->dev,
@@ -2097,7 +2097,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	}
 	memset(&chip->zxr_infx_applied, 0, sizeof(chip->zxr_infx_applied));
 	zxr_route_valid(chip, !chip->zxr_mic_needs_setup);
-	err = creative_ae9_dead(chip) ? -ENODEV : 0;
+	err = creative_dead(chip) ? -ENODEV : 0;
 	if (err)
 		goto out;
 	/*
@@ -2141,7 +2141,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	chip->zxr_jack_sampled = 0;
 	/* Never leave the internal mic loopbacks armed across suspend or
 	 * unload; the requested switch state is restored on the next bring-up. */
-	if (READ_ONCE(chip->dsp_done) && !creative_ae9_dead(chip)) {
+	if (READ_ONCE(chip->dsp_done) && !creative_dead(chip)) {
 		mon_err = zxr_monitor_write(chip, false);
 		if (mon_err)
 			dev_warn(chip->dev,
@@ -2154,10 +2154,10 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	if (chip->zxr_irq_registered)
 		synchronize_irq(chip->pci->irq);
 	/* Stop the optical-in signal watch before the DBpro powers down. */
-	creative_ae9_sense_stop(chip);
+	creative_sense_stop(chip);
 	creative_zxr_optical_shutdown(chip);
 	codec_io = chip->corb_buf && chip->zxr_codec_valid &&
-		   !creative_ae9_dead(chip);
+		   !creative_dead(chip);
 	was_valid = chip->zxr_hp_gain_valid;
 	was_high = chip->zxr_hp_high_gain;
 	if (codec_io) {

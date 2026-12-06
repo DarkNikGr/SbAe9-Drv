@@ -14,7 +14,7 @@
  * The Z family is all one PCI ID; the board is decided by the codec
  * (HDAUDIO) subsystem ID, exactly like sbz_detect_quirk() in the in-tree
  * driver.  This file only classifies; the probe policy (AE-7 opt-out,
- * zxr= slot restriction, BAR checks) stays in creative_ae9_core.c.
+ * zxr= slot restriction, BAR checks) stays in creative_core.c.
  */
 
 enum creative_board_kind {

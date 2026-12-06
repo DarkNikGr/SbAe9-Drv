@@ -2,8 +2,8 @@
 // Copyright (c) 2026 3xHelix
 //
 // Sound Blaster AE-7 (experimental): Windows' start-up for the AE-7, verb
-// by verb, on creative_ae9_seq.c's senders. #included at the end of
-// creative_ae9_seq.c (never compiled on its own), so the AE-9 steps it
+// by verb, on creative_seq.c's senders. #included at the end of
+// creative_seq.c (never compiled on its own), so the AE-9 steps it
 // shares are called as they are and stay static.
 //
 // The reference is the AE-7's Windows capture 2, first bring-up ("C2B1", a
@@ -913,7 +913,7 @@ static void ae7_dsp_loaded(struct creative_tl *tl)
 	tl_set(tl, CREATIVE_MID_FX_OUT, 0x29, 0);
 	tl_set(tl, CREATIVE_MID_FX_OUT, 0x2a, 0);
 	ae7_dac(chip, AE7_SW, SW_FRONT, AE7_SW_ON);
-	creative_ae9_gpio_set(chip, AE7_GPIO_AMP, false);
+	creative_gpio_set(chip, AE7_GPIO_AMP, false);
 	tl_set(tl, CREATIVE_MID_MASTER, 0x0d, 0);
 	tl_set(tl, CREATIVE_MID_MASTER, 0x0e, 0);
 	tl_ctl_param(c, CONTROL_PARAM_CONN_POINT_ID, 0x03);
@@ -1086,7 +1086,7 @@ static void ae7_routing(struct creative_tl *tl)
 	ae7_dac_init(chip);
 	if (creative_ae7_amp_on(chip) < 0)
 		c->errs++;
-	creative_ae9_gpio_set(chip, AE7_GPIO_LED, true);
+	creative_gpio_set(chip, AE7_GPIO_LED, true);
 	cold_chipio_write(c, 0x18b03c, ae7_chipio_value(c, 0x18b03c, 0) & ~0x80U);
 	ae7_routes(c);
 	ae7_pll_group(c);
@@ -1116,7 +1116,7 @@ static void ae7_spdif_bits(struct creative_cold *c)
  * 2, 3, -3, 4, 5 dB) in every AE-7 capture, Preset 7 in the AE-9's; then
  * the switches off (ae9_tail_crystalvoice_off: VoiceFX, Noise Reduction,
  * 0x47/0x00, Echo Cancellation, Mic Smart Volume, the mic EQ). The user's
- * switches and presets go after it (creative_ae9_cv_apply(): a control's
+ * switches and presets go after it (ae_cv_apply(): a control's
  * change, alsactl's restore, a resume).
  */
 #define AE7_CV_GAINS	11	/* ae9_tail_crystalvoice[11..18]: the mic EQ gains, 0x95 req 0x14-0x1b */
@@ -1145,7 +1145,7 @@ static void ae7_crystalvoice(struct creative_tl *tl)
 /*
  * Windows' AE-7 set-up after the DSP's boot handshake (C2B1 post_dsp to
  * spdif_bits; the output select follows: creative_ae7_select(), from
- * core.c's creative_ae7_post_fw()), as creative_ae9_tail() for the AE-9:
+ * core.c's creative_ae7_post_fw()), as ae9_tail_run() for the AE-9:
  * the same sender, counts and resend list; kit 11: then CrystalVoice's
  * settings (ae7_crystalvoice(); Windows' audio service sends them after
  * its first select). The DAC isn't clocked from the DSP's start until the

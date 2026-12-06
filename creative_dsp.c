@@ -968,7 +968,7 @@ static int dspio_scp(struct creative_chip *chip, int mod_id, int src_id,
 		return -EIO;
 	}
 	/* the voice processor was just routed in: hold the message until the
-	 * DSP had Windows' quiet time (creative_ae9_cv_route) */
+	 * DSP had Windows' quiet time (ae_cv_route) */
 	if (time_before(jiffies, chip->scp_quiet_until)) {
 		unsigned long left = chip->scp_quiet_until - jiffies;
 
@@ -1078,7 +1078,7 @@ static int dspio_scp_unlocked(struct creative_chip *chip, int mod_id,
 						mod_id, req, peeks, chip->scp_last_pr, chip->scp_last_st);
 					return -EIO;
 				}
-				if (creative_ae9_gone(chip, "SCP reply wait"))
+				if (creative_gone(chip, "SCP reply wait"))
 					return -ENODEV;
 				if (time_after(jiffies, quiet) && peeks < 3) {
 					u32 h;
@@ -1139,7 +1139,7 @@ static int dspio_scp_unlocked(struct creative_chip *chip, int mod_id,
 				break;
 			}
 			if (!time_before(jiffies, until) || dropped >= 8 ||
-			    creative_ae9_gone(chip, "SCP reply read"))
+			    creative_gone(chip, "SCP reply read"))
 				break;
 			if (got == -EAGAIN)
 				usleep_range(200, 400);
@@ -1194,7 +1194,7 @@ have_reply:
 		bool matched = false;
 
 		do {
-			if (creative_ae9_gone(chip, "SCP reply poll"))
+			if (creative_gone(chip, "SCP reply poll"))
 				break;
 			if (dspio_read(chip, &hdr) == 0) {
 				reads++;
@@ -1610,7 +1610,7 @@ out:
 	if (stuck) {
 		dev_warn(chip->dev, "overlay: the transfer stream didn't stop; its buffer and BDL are kept, not freed (%d kept)\n",
 			 atomic_inc_return(&chip->bdl_leaks));
-		creative_ae9_health_notify(chip);
+		ae9_health_notify(chip);
 	}
 	if (buf && !stuck)
 		dma_free_coherent(chip->dev, creative_dma_size(chip, OVL_BUF_BYTES), buf, buf_dma);
@@ -2785,7 +2785,7 @@ static int dspxfr_one_seg(struct creative_chip *chip,
 			 chip_addx, run_size_words, lpib0, lpib1,
 			 readl(chip->hda_regs + dspload_stream_base(chip) +
 			       AZX_REG_SD_CTL));
-		if (creative_ae9_gone(chip, "firmware chunk start"))
+		if (creative_gone(chip, "firmware chunk start"))
 			return -ENODEV;
 
 		if (remainder_words != 0) {
@@ -2816,7 +2816,7 @@ static int dspxfr_one_seg(struct creative_chip *chip,
 		timeout = jiffies + msecs_to_jiffies(2000);
 		flicker = 0;
 		do {
-			if (creative_ae9_gone(chip, "firmware chunk"))
+			if (creative_gone(chip, "firmware chunk"))
 				return -ENODEV;
 			if (!dsp_is_dma_active(chip, dma_chan)) {
 				if (!dsp_dma_active_again(chip, dma_chan))
@@ -3141,7 +3141,7 @@ static int ca0113_list(struct creative_chip *chip, const u8 (*cmds)[3],
 	late = s->late != late0;
 	mutex_unlock(&chip->ca0113_mutex);
 	if (late)	/* Driver Health [8] (core.c) */
-		creative_ae9_health_notify(chip);
+		ae9_health_notify(chip);
 	return bad;
 }
 
@@ -3349,7 +3349,7 @@ static void dsp_soft_reset(struct creative_chip *chip, unsigned int attempt,
 		 attempt, why, chip->hs_done && !chip->hs_ok ? ", boot handshake" : "",
 		 r, r == -EIO ? " (still busy after 1 s)" : "");
 	msleep(500);
-	creative_ae9_dl_prefix(chip);	/* Windows' verbs at the top of a download */
+	creative_dl_prefix(chip);	/* Windows' verbs at the top of a download */
 	creative_dsp_chipio_addr_invalidate();
 	chip->hs_done = 0;
 	chip->hs_ok = false;
@@ -3703,7 +3703,7 @@ static int dspio_set_uint_param(struct creative_chip *chip, int mod_id,
  * VoiceFx, Creative's installer; names from its string table). Value 0 is
  * the on switch (0x95/0x0a), then Creative's 8 values for reqs 0x0b-0x12.
  * Robot matches Windows' captured values. */
-static const struct creative_ae9_voicefx_preset cv_voicefx[] = {
+static const struct creative_voicefx_preset cv_voicefx[] = {
 	{ "Neutral",       { 0x00000000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3F800000, 0x3F800000, 0x3F800000, 0x00000000, 0x00000000 } },
 	{ "Male",          { 0x3F800000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3F19999A, 0x3F866666, 0x3F800000, 0x00000000, 0x00000000 } },
 	{ "Female",        { 0x3F800000, 0x43C80000, 0x44AF0000, 0x450AC000, 0x4017AE14, 0x3F6B851F, 0x3F800000, 0x00000000, 0x00000000 } },
@@ -3724,8 +3724,8 @@ static const struct creative_ae9_voicefx_preset cv_voicefx[] = {
 	{ "Robot",         { 0x3F800000, 0x43C80000, 0x44AF0000, 0x44FA0000, 0x3FB26E98, 0x3F800000, 0xBC070111, 0x00000000, 0x00000000 } },
 };
 
-const struct creative_ae9_voicefx_preset *
-creative_ae9_voicefx_presets(unsigned int *count)
+const struct creative_voicefx_preset *
+creative_voicefx_presets(unsigned int *count)
 {
 	*count = ARRAY_SIZE(cv_voicefx);
 	return cv_voicefx;
@@ -3801,7 +3801,7 @@ static void cv_conns(struct creative_chip *chip, bool on)
  * on scrambled the 8051 router: tinny DSP mode, 2026-11-05 21:14).
  * Windows' timing: in ~0.1 s after the stream is set up, before the ADC
  * is bound; out ~30 ms after it is unbound; ~2-3 ms between messages. */
-void creative_ae9_cv_route(struct creative_chip *chip, bool on)
+void ae_cv_route(struct creative_chip *chip, bool on)
 {
 	if (!chip->dsp_done)
 		return;
@@ -3851,7 +3851,7 @@ void creative_ae9_cv_route(struct creative_chip *chip, bool on)
  * path, ~30 ms after the ADC unbind as at a recording stop, and the mic
  * connections back to 96 kHz (Voice Clarity off), so nothing of it is
  * left in the DSP or the router for the next start. */
-void creative_ae9_cv_down(struct creative_chip *chip)
+void ae_cv_down(struct creative_chip *chip)
 {
 	bool conns = CREATIVE_CV_WANT(chip) || chip->cv.route_on;
 
@@ -3859,7 +3859,7 @@ void creative_ae9_cv_down(struct creative_chip *chip)
 		return;
 	if (chip->cv.route_on) {
 		msleep(30);
-		creative_ae9_cv_route(chip, false);
+		ae_cv_route(chip, false);
 	}
 	if (conns) {
 		mutex_lock(&chip->replay_mutex);
@@ -3872,9 +3872,9 @@ void creative_ae9_cv_down(struct creative_chip *chip)
 /* Send the whole Voice Clarity state, in Windows' order: the master
  * (module 0x95 req 4 and module 0x47 req 0), Voice Morphing, each effect
  * (off unless the master is on), Mic EQ, then the mic connections. */
-void creative_ae9_cv_apply(struct creative_chip *chip)
+void ae_cv_apply(struct creative_chip *chip)
 {
-	struct creative_ae9_cv *cv = &chip->cv;
+	struct ae_cv *cv = &chip->cv;
 	bool routed_in = false;
 	unsigned int i;
 
@@ -3944,7 +3944,7 @@ void creative_ae9_cv_apply(struct creative_chip *chip)
 
 			creative_corb_send_verb_sync(chip, 0x10770600, &resp);
 			msleep(20);	/* Windows: ~20 ms after the unbind */
-			creative_ae9_cv_route(chip, in);	/* in: + Windows' 60 ms */
+			ae_cv_route(chip, in);	/* in: + Windows' 60 ms */
 			creative_corb_send_verb_sync(chip, 0x10770600 |
 							 (CREATIVE_CAP_STREAM_TAG << 4), &resp);
 			routed_in = in;
@@ -4004,10 +4004,10 @@ static int cv_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 static int cv_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	struct creative_ae9_cv *cv = &chip->cv;
+	struct ae_cv *cv = &chip->cv;
 	unsigned long k = kc->private_value;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (k == 4 || k == 5) {
@@ -4029,7 +4029,7 @@ static int cv_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	}
 	/* effect changes only act with the master on; the master always */
 	if (k == 0 || cv->on)
-		creative_ae9_cv_apply(chip);
+		ae_cv_apply(chip);
 	return 1;
 }
 
@@ -4049,7 +4049,7 @@ static int cv_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
  * mute stays 1.0 (monitor silent). Windows never turns this monitor on, so
  * it has no such message to copy.
  */
-void creative_ae9_mic_monitor_apply(struct creative_chip *chip)
+void ae_mic_monitor_apply(struct creative_chip *chip)
 {
 	bool restored;
 
@@ -4061,7 +4061,7 @@ void creative_ae9_mic_monitor_apply(struct creative_chip *chip)
 	 * played). Without a recording, bind it with Windows' record start
 	 * block and no DMA; the headphone-profile wait checks running DMA,
 	 * so it doesn't hold uploads back. A recording takes it over and
-	 * its stop gives it back (creative_ae9_cap_hw_free).
+	 * its stop gives it back (creative_cap_hw_free).
 	 *
 	 * Order: on = bind the mic, let it settle, then mix it in; off = stop
 	 * mixing, then release it. Mixing first played the half-started
@@ -4069,7 +4069,7 @@ void creative_ae9_mic_monitor_apply(struct creative_chip *chip)
 	 * (2026-11-09 uv1i A2).
 	 */
 	if (chip->cv.monitor && !chip->capture_substream && !chip->cv.mon_bound) {
-		creative_ae9_capture_seq(chip, true);	/* level block once per DSP load */
+		creative_capture_seq(chip, true);	/* level block once per DSP load */
 		chip->cv.mon_bound = true;
 		msleep(50);
 	}
@@ -4092,7 +4092,7 @@ void creative_ae9_mic_monitor_apply(struct creative_chip *chip)
 	if (chip->cv.monitor)
 		chip->cv.mon_used = true;	/* since this DSP load */
 	if (!chip->cv.monitor && chip->cv.mon_bound && !chip->capture_substream) {
-		creative_ae9_capture_seq(chip, false);
+		creative_capture_seq(chip, false);
 		chip->cv.mon_bound = false;
 	}
 	dev_info(chip->dev, "Mic Monitor %s%s%s\n", chip->cv.monitor ? "on" : "off",
@@ -4113,20 +4113,20 @@ static int mic_monitor_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *u
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	bool on = !!uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (on == chip->cv.monitor)
 		return 0;
 	chip->cv.monitor = on;
-	creative_ae9_mic_monitor_apply(chip);
+	ae_mic_monitor_apply(chip);
 	return 1;
 }
 
 /*
  * Read-only, 0.12.3: "the monitor has been on since the DSP load, so Voice
  * Clarity records wrong with it off". Since 0.12.7 the monitor-off path
- * puts the DSP back (creative_ae9_mic_monitor_apply), so that never holds:
+ * puts the DSP back (ae_mic_monitor_apply), so that never holds:
  * always 0. Kept so SbAe9-SBC (which shows a "power off" note while it
  * reads 1) and scripts reading it keep working.
  */
@@ -4153,7 +4153,7 @@ static const struct snd_kcontrol_new mic_monitor_control = {
 	.put = mic_monitor_put,
 };
 
-int creative_ae9_cv_controls_add(struct creative_chip *chip)
+int ae_cv_controls_add(struct creative_chip *chip)
 {
 	if (creative_has(chip, CREATIVE_CAP_MIC_MON))	/* the DSP's mic monitor: the AE-9's */
 		snd_ctl_add(chip->card, snd_ctl_new1(&mic_monitor_control, chip));

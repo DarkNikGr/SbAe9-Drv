@@ -2,7 +2,7 @@
 // Copyright (c) 2026 3xHelix
 //
 // Creative Sound Blaster AE-9: Windows' command sequences, written as code
-// (as creative_ae9_seq.c, which has the start-up's): the ones sent as blocks
+// (as creative_seq.c, which has the start-up's): the ones sent as blocks
 // while the card runs (recording, playback, DSP mode, the output switch, the
 // shutdown) and the head unit's and BAR2's (their set-up after the DSP's
 // start, the poll, the set-up resend, Windows' BAR2 init). tools/tablesc
@@ -232,7 +232,7 @@ static void creative_cap_stop_block(struct creative_chip *chip)
  *   recording's own format goes there, before the bind (changing it after
  *   left a 96 kHz recording getting 48 kHz-rate data, 2026-11-06);
  * - route_vc: the voice processor in (Voice Clarity), then Windows' 60 ms
- *   (creative_ae9_cv_route). Windows routes in after the format and binds
+ *   (ae_cv_route). Windows routes in after the format and binds
  *   51-66 ms later with no DSP message in between (18 recording starts in
  *   4 captures, e.g. 2026-11-05 21:31); we used to route in first and send
  *   the 18 level messages + the start block's message within 1 ms of it:
@@ -240,7 +240,7 @@ static void creative_cap_stop_block(struct creative_chip *chip)
  *   messages);
  * - the ADC bind.
  */
-void creative_ae9_cap_start(struct creative_chip *chip, bool route_vc)
+void creative_cap_start(struct creative_chip *chip, bool route_vc)
 {
 	u16 format = chip->cap_format ?: CREATIVE_CAP_FMT_48K;
 
@@ -250,21 +250,21 @@ void creative_ae9_cap_start(struct creative_chip *chip, bool route_vc)
 		creative_cap_level_block(chip);
 		chip->cap_level_sent = true;
 		if (chip->mic_level != 99)
-			creative_ae9_mic_level_apply(chip);
+			ae_mic_level_apply(chip);
 	}
 	creative_cap_start_block(chip, format);
 	if (route_vc)
-		creative_ae9_cv_route(chip, true);
+		ae_cv_route(chip, true);
 	creative_cap_bind(chip);
 }
 
 /* Windows' record start (no Voice Clarity route) or stop */
-void creative_ae9_capture_seq(struct creative_chip *chip, bool start)
+void creative_capture_seq(struct creative_chip *chip, bool start)
 {
 	if (!chip->corb_buf)
 		return;
 	if (start)
-		creative_ae9_cap_start(chip, false);
+		creative_cap_start(chip, false);
 	else
 		creative_cap_stop_block(chip);
 }
@@ -775,7 +775,7 @@ static void creative_pb_start(struct creative_chip *chip, unsigned int rate, u16
  * context and sleep (replay_mutex, the stop's 50 ms, the router walk, the
  * DAC list's mutex): never from the trigger callback.
  */
-void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
+void creative_playback_seq(struct creative_chip *chip, bool start,
 			       unsigned int rate, u16 format)
 {
 	if (!chip->corb_buf)
@@ -1279,7 +1279,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 /*
  * Windows' output switch: to the headphones (hp), with Line Out
  * Virtualization to the card's RCA out (lo_virt), or to the speakers. From
- * the heartbeat (core.c creative_ae9_hu_route(), which decides lo_virt);
+ * the heartbeat (core.c ae9_hu_route(), which decides lo_virt);
  * process context, sleeps (replay_mutex per block, ca0113_mutex per DAC
  * command, the head unit's replies).
  *
@@ -1297,7 +1297,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
  * No codec pin senses the head unit's jacks; only the head unit reports
  * the 3.5 mm one.
  */
-void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
+void ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
 {
 	if (hp && !lo_virt)
 		sw_to_hp(chip);
@@ -1318,7 +1318,7 @@ void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
  * messages (config 8, unmute), the switch-table state of the output-switch
  * fault. lo: to the card's RCA out (Line Out Virtualization on).
  */
-void creative_ae9_out_jack(struct creative_chip *chip, bool lo)
+void ae9_out_jack(struct creative_chip *chip, bool lo)
 {
 	const char *what = lo ? "head unit: headphone mode to the card's RCA out" :
 				"head unit: headphone mode to the headphone jack";
@@ -1501,11 +1501,11 @@ static void pd_codecs_d3(struct creative_chip *chip, bool cold)
  *   unit's power off);
  * - >= 1.08 s, as Windows between the two halves;
  * - the codecs to D3 (cold: D3cold, power-off; else D3hot).
- * From creative_ae9_win_shutdown() (core.c: unload, reboot/power-off, a
+ * From creative_win_shutdown() (core.c: unload, reboot/power-off, a
  * probe failure, bring-up and resume retries), with the CORB running;
  * process context, sleeps.
  */
-void creative_ae9_power_down(struct creative_chip *chip, bool cold)
+void creative_power_down(struct creative_chip *chip, bool cold)
 {
 	CREATIVE_HOOK(chip, power_down, chip, cold);
 	pd_stop(chip);
@@ -1552,7 +1552,7 @@ static void bar2_init_w(struct creative_chip *chip, u16 reg, u32 val)
 /*
  * Windows' BAR2 init (the cold-boot trace's first writes, lines 1-114;
  * WINDOWS-CAPTURE-ANALYSIS §12-13), at every bring-up before the controller
- * reset, as Windows does it (creative_ae9_hw_bringup(), core.c): the I2S
+ * reset, as Windows does it (creative_hw_bringup(), core.c): the I2S
  * block on with its four channels' transmit and interrupts off, the
  * transmitter on; pins 4-7 to GPIO (BAR2 0x100 = 0x600); the I2S clock
  * configured and on; 0x100 = 0x60f, 0x70f; the DACs' I2C master: its
@@ -1564,7 +1564,7 @@ static void bar2_init_w(struct creative_chip *chip, u16 reg, u32 val)
  * pulsed 0 and back (before the codec IDs are read). Each write read back.
  * Then the log line with the card's ID register and 0x1c.
  */
-void creative_ae9_bar2_init_windows(struct creative_chip *chip)
+void creative_bar2_init_windows(struct creative_chip *chip)
 {
 	unsigned int ch;
 
@@ -1631,7 +1631,7 @@ void creative_ae9_bar2_init_windows(struct creative_chip *chip)
  */
 
 /* One GPIO pin, as hu_gpio() (Windows' CtxHdb FUN_00013d10: BAR2 0x320 = pin | level << 8) */
-void creative_ae9_gpio_set(struct creative_chip *chip, u8 pin, bool on)
+void creative_gpio_set(struct creative_chip *chip, u8 pin, bool on)
 {
 	hu_gpio(chip, pin, on);
 }

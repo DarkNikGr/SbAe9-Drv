@@ -3,9 +3,9 @@
 //
 // Sound Blaster AE-7 (experimental): the card's BAR2 init,
 // the output select, the levels, the DAC's mute gate and the shutdown, on
-// creative_ae9_seq_run.c's senders (a block per run of verbs under
+// creative_seq_run.c's senders (a block per run of verbs under
 // replay_mutex, each DAC or switch-chip command its own list). #included at
-// the end of creative_ae9_seq_run.c.
+// the end of creative_seq_run.c.
 //
 // References: the AE-7's Windows captures (C2B1: capture 2's cold boot,
 // headphones; C1B3: capture 1's third bring-up, speakers; the restart
@@ -20,7 +20,7 @@
 
 /*
  * Windows' BAR2 init on the AE-7 (C2B1 bar2_init, its first 38 writes):
- * creative_ae9_bar2_init_windows()'s writes with BAR2 0x1c = 0x880680 in
+ * creative_bar2_init_windows()'s writes with BAR2 0x1c = 0x880680 in
  * its three places (the AE-9's 0x880480 with bit 9, "SDI2 off", set: the
  * AE-7 has one codec), the UART set up as on the AE-9 (configured, never
  * used: the ACM's knob is analog). Each write read back, as the AE-9's.

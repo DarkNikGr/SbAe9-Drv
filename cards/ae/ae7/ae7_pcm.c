@@ -2,11 +2,11 @@
 // Copyright (c) 2026 3xHelix
 //
 // Sound Blaster AE-7 (experimental): playback on stream
-// descriptor 4 (tag 1, converter 0x02), on creative_ae9_pcm.c's stream
+// descriptor 4 (tag 1, converter 0x02), on creative_pcm.c's stream
 // helpers and pointer; since kit 10 recording from the Line-in / Mic-in
 // jack (input stream descriptor 0, tag 1, ADC 0x07: the AE-9's capture)
 // and What U Hear (PCM device 2: the AE-9's). #included at the end of
-// creative_ae9_pcm.c.
+// creative_pcm.c.
 //
 // The channels: stereo (format 0x31: 48 kHz, 24 bits in 32) at level 2;
 // 6 channels (0x35, Windows' DSP-mode format) at level 3; at level 4
@@ -73,7 +73,7 @@ static bool ae7_pcm_ch_ok(struct creative_chip *chip, unsigned int rate, unsigne
 /* the stream must be ready: the DSP up (not during a resume's bring-up), the card answering */
 static int ae7_pcm_ready(struct creative_chip *chip)
 {
-	if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading))
+	if (creative_dead(chip) || READ_ONCE(chip->unloading))
 		return -ENODEV;
 	if (READ_ONCE(chip->suspended) || !READ_ONCE(chip->dsp_done))
 		return -EBUSY;
@@ -92,7 +92,7 @@ static int ae7_pcm_fence(struct creative_chip *chip, const char *why)
 		return 0;
 	pci_clear_master(chip->pci);
 	WRITE_ONCE(chip->card_hung, true);
-	creative_ae9_dead_notify(chip);
+	creative_dead_notify(chip);
 	dev_err(chip->dev, "AE-7: playback DMA didn't stop (%s): bus mastering off; reload the driver\n",
 		why);
 	return -EIO;
@@ -290,7 +290,7 @@ static int creative_ae7_pcm_trigger(struct snd_pcm_substream *substream, int cmd
 	case SNDRV_PCM_TRIGGER_START:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 	case SNDRV_PCM_TRIGGER_RESUME:
-		if (creative_ae9_dead(chip) || !READ_ONCE(chip->pb_format))
+		if (creative_dead(chip) || !READ_ONCE(chip->pb_format))
 			return -ENODEV;
 		creative_stream_start(chip, base);
 		if (cmd == SNDRV_PCM_TRIGGER_START)
@@ -321,8 +321,8 @@ static const struct snd_pcm_ops creative_ae7_pcm_ops = {
  * Recording (kit 10): the Line-in / Mic-in jack (pin 0x12, its only
  * connection ADC 0x07; the Audio Control Module's mic lead plugs in there
  * too), Windows' AE-7 recording verb for verb (W3 part 1, 32 starts): the
- * AE-9's capture as it is (creative_ae9_cap_ops: input stream 0, tag 1;
- * creative_ae9_cap_start(): the level block once per DSP load, then the
+ * AE-9's capture as it is (creative_cap_ops: input stream 0, tag 1;
+ * creative_cap_start(): the level block once per DSP load, then the
  * user's level, the DSP's output unmuted, ADC 0x07's format, the VIP source
  * read, the bind; the stop: unmuted, unbound, read). Windows' AE-7 level
  * block has the AE-9's steps and ends at the user's level; the AE-9's ends
@@ -335,8 +335,8 @@ static const struct snd_pcm_ops creative_ae7_pcm_ops = {
  * messages, W3 part 2): an effect on at the open offers 48 kHz only, as
  * the AE-9 (Windows records 0x31 with it); the prepare routes the voice
  * processor in before the bind, the release out ~30 ms after the unbind
- * (creative_ae9_cap_start(), creative_ae9_cap_hw_free()), both under
- * path_mutex, as a control's change (creative_ae9_cv_apply(), the fx_lock
+ * (creative_cap_start(), creative_cap_hw_free()), both under
+ * path_mutex, as a control's change (ae_cv_apply(), the fx_lock
  * op). No mic monitor (CREATIVE_CAP_MIC_MON): nothing recorded reaches an
  * output.
  */
@@ -382,7 +382,7 @@ static int creative_ae7_cap_open(struct snd_pcm_substream *substream)
 		return err;
 	}
 	line = chip->ae7.input == AE7_IN_LINE;
-	err = creative_ae9_cap_open(substream);
+	err = creative_cap_open(substream);
 	if (!err)
 		chip->cap_adc = line ? AE7_NID_LINE_ADC : 0;
 	mutex_unlock(&chip->ae7.path_mutex);
@@ -401,7 +401,7 @@ static int creative_ae7_cap_close(struct snd_pcm_substream *substream)
 	int err;
 
 	mutex_lock(&chip->ae7.path_mutex);
-	err = creative_ae9_cap_close(substream);
+	err = creative_cap_close(substream);
 	chip->cap_adc = 0;
 	mutex_unlock(&chip->ae7.path_mutex);
 	return err;
@@ -425,7 +425,7 @@ static int creative_ae7_cap_prepare(struct snd_pcm_substream *substream)
 	mutex_lock(&chip->ae7.path_mutex);
 	err = chip->cap_adc ? ae7_cap_input(chip) : 0;
 	if (!err)
-		err = creative_ae9_cap_prepare(substream);
+		err = creative_cap_prepare(substream);
 	mutex_unlock(&chip->ae7.path_mutex);
 	return err;
 }
@@ -437,7 +437,7 @@ static int creative_ae7_cap_hw_free(struct snd_pcm_substream *substream)
 	int err;
 
 	mutex_lock(&chip->ae7.path_mutex);
-	err = creative_ae9_cap_hw_free(substream);
+	err = creative_cap_hw_free(substream);
 	mutex_unlock(&chip->ae7.path_mutex);
 	return err;
 }
@@ -445,11 +445,11 @@ static int creative_ae7_cap_hw_free(struct snd_pcm_substream *substream)
 static const struct snd_pcm_ops creative_ae7_cap_ops = {
 	.open		= creative_ae7_cap_open,
 	.close		= creative_ae7_cap_close,
-	.hw_params	= creative_ae9_cap_hw_params,
+	.hw_params	= creative_cap_hw_params,
 	.hw_free	= creative_ae7_cap_hw_free,
 	.prepare	= creative_ae7_cap_prepare,
-	.trigger	= creative_ae9_cap_trigger,
-	.pointer	= creative_ae9_cap_pointer,
+	.trigger	= creative_cap_trigger,
+	.pointer	= creative_cap_pointer,
 };
 
 /*
@@ -587,7 +587,7 @@ int creative_ae7_pcm_init(struct creative_chip *chip)
 	if (ret < 0)
 		dev_warn(chip->dev, "Optical Out control not added (%d)\n", ret);
 	chip->spdif_mirror = false;
-	creative_ae9_opt_new(chip);
+	creative_opt_new(chip);
 	dev_info(chip->dev, "AE-7: PCM device 0: recording from Line-in / Mic-in (Microphone: ADC 0x07, Line-In: ADC 0x08) at 44.1/48/96 kHz (16 and 88.2 kHz: test)\n");
 	dev_info(chip->dev, "AE-7: PCM device 0: playback, %s, DSP mode at %s%s\n",
 		 ae9_ae7_mode >= AE7_MODE_DIRECT ? "2 or 6 channels (6: DSP mode)" :

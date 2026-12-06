@@ -1087,7 +1087,7 @@ static void zxr_line_in_restore_locked(struct creative_chip *chip)
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_line_in_prepared &&
 	    (chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)) &&
-	    !creative_ae9_dead(chip))
+	    !creative_dead(chip))
 		err = zxr_line_in_write(chip, false);
 	if (err)
 		dev_warn_ratelimited(chip->dev,
@@ -1458,11 +1458,11 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	chip->zxr_dsp_ref_bindings = bindings;
 	command_err = zxr_stream(chip, ZXR_DSP_PLAYBACK_STREAM, on);
 	err = read_poll_timeout(creative_8051_xram_byte, actual,
-				actual == expected || creative_ae9_dead(chip), 1000, 100000,
+				actual == expected || creative_dead(chip), 1000, 100000,
 				false, chip, CREATIVE_XRAM_STREAM0C_REFS);
 	if (!err && command_err && actual == expected)
 		actual = zxr_idle_stream_refs(chip, CREATIVE_XRAM_STREAM0C_REFS);
-	if (!err && actual == expected && !creative_ae9_dead(chip)) {
+	if (!err && actual == expected && !creative_dead(chip)) {
 		chip->zxr_dsp_playback_ref = target;
 		return 0;
 	}
@@ -1662,7 +1662,7 @@ static int zxr_route_init(struct creative_chip *chip, int *clock_err)
 	zxr_log_mic_state(chip, "after-start");
 	*clock_err = zxr_write_src_clock(chip, ZXR_SRC_CLOCK_96);
 	*clock_err = *clock_err ?: zxr_gpio_command(chip, 0x004);
-	if (*clock_err == -ENODEV || creative_ae9_dead(chip))
+	if (*clock_err == -ENODEV || creative_dead(chip))
 		return -ENODEV;
 	if (!*clock_err) {
 		chip->zxr_src_clock = ZXR_SRC_CLOCK_96;

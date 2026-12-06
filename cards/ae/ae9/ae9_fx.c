@@ -140,7 +140,7 @@ static unsigned int spk_count(void)
 }
 
 /* the config in use: a saved 4.0+ falls back to 2.1 without surround */
-static unsigned int spk_idx(const struct creative_ae9_fx *fx)
+static unsigned int spk_idx(const struct ae_fx *fx)
 {
 	return fx->spk < spk_count() ? fx->spk : 1;
 }
@@ -394,7 +394,7 @@ static void hp_profile_id(unsigned int e, char *key, size_t klen,
 
 /* the DSP holds the picked profile, as it is now (a custom slot may have
  * been rewritten since it was loaded) */
-static bool fx_hp_current(const struct creative_ae9_fx *fx)
+static bool fx_hp_current(const struct ae_fx *fx)
 {
 	unsigned int gen;
 
@@ -449,7 +449,7 @@ u32 fx_f32(s32 num, u32 den)
 static int __fx_send(struct creative_chip *chip, u8 mid, u8 req, u32 val,
 		     bool log, bool soft)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	int ret;
 
 	if (fx->dead)
@@ -485,7 +485,7 @@ static int fx_send(struct creative_chip *chip, u8 mid, u8 req, u32 val,
  * so a refusal doesn't count towards "stopped answering". */
 static void fx_send_redirect(struct creative_chip *chip, bool log)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 
 	__fx_send(chip, FX_MID_OUT, 0x16, fx_f32(fx->xover, 1), log, true);
 	__fx_send(chip, FX_MID_OUT, 0x1e, fx_f32(fx->sub_gain, 1), log, true);
@@ -498,7 +498,7 @@ static bool fx_ae7(const struct creative_chip *chip)
 }
 
 /* One speaker's calibration: level 0x21+i (dB), delay 0x31+i (seconds). */
-static u32 spk_level_val(const struct creative_ae9_fx *fx, unsigned int i)
+static u32 spk_level_val(const struct ae_fx *fx, unsigned int i)
 {
 	return fx->direct ? 0 : fx_f32(fx->spk_level[i], 1);
 }
@@ -512,7 +512,7 @@ static u32 spk_level_val(const struct creative_ae9_fx *fx, unsigned int i)
  */
 static u32 spk_delay_val(const struct creative_chip *chip, unsigned int i)
 {
-	const struct creative_ae9_fx *fx = &chip->fx;
+	const struct ae_fx *fx = &chip->fx;
 	s32 base = fx_ae7(chip) && i >= 2 ? SOUND_CM_S : 0;	/* 100 us = 3.4029 cm */
 
 	return fx->direct ? 0 : fx_f32(fx->spk_dist[i] * 10000 + base, SOUND_CM_S * 10000U);
@@ -525,7 +525,7 @@ static int spk_lvl_max(const struct creative_chip *chip)
 }
 
 /* the Speaker Config has a sub (the ".1": 2.1, 4.1, 5.1) */
-static bool spk_has_sub(const struct creative_ae9_fx *fx)
+static bool spk_has_sub(const struct ae_fx *fx)
 {
 	return spk_names[spk_idx(fx)][2] == '1';
 }
@@ -548,7 +548,7 @@ static bool fx_redir_on(const struct creative_chip *chip)
  */
 static bool fx_eq_path(struct creative_chip *chip)
 {
-	const struct creative_ae9_fx *fx = &chip->fx;
+	const struct ae_fx *fx = &chip->fx;
 
 	if (fx->direct)
 		return false;
@@ -571,7 +571,7 @@ static bool fx_eq_live(struct creative_chip *chip)
  * DSP's range below it is untested). The control keeps the user's value.
  * Every pre-gain send goes through here.
  */
-static s32 fx_pregain_tenths(const struct creative_ae9_fx *fx)
+static s32 fx_pregain_tenths(const struct ae_fx *fx)
 {
 	s32 v = fx->eq[0];
 
@@ -580,7 +580,7 @@ static s32 fx_pregain_tenths(const struct creative_ae9_fx *fx)
 	return v;
 }
 
-static u32 fx_pregain(const struct creative_ae9_fx *fx)
+static u32 fx_pregain(const struct ae_fx *fx)
 {
 	return fx_f32(fx_pregain_tenths(fx), 10);
 }
@@ -593,7 +593,7 @@ static u32 fx_pregain(const struct creative_ae9_fx *fx)
  */
 static void fx_hp_set_locked(struct creative_chip *chip, bool on, bool log)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	bool was = fx->hp_on;
 	bool eq = fx_eq_live(chip);
 
@@ -657,7 +657,7 @@ static void fx_hp_block(struct creative_chip *chip, const char *why)
  */
 static enum hp_sync fx_hp_sync_locked(struct creative_chip *chip, bool log)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	bool want = !fx->direct && chip->hu_output && fx->hp_profile;
 	enum hp_sync st = HP_IDLE;
 	char name[64];
@@ -698,7 +698,7 @@ static enum hp_sync fx_hp_sync_locked(struct creative_chip *chip, bool log)
 
 
 /* Effects run only with Direct Mode off and SBX on. */
-static bool fx_eff(const struct creative_ae9_fx *fx)
+static bool fx_eff(const struct ae_fx *fx)
 {
 	return !fx->direct && fx->sbx;
 }
@@ -791,7 +791,7 @@ void creative_fx_unmute(struct creative_chip *chip)
 
 static void fx_apply_all_locked(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i;
 
 	bool on;
@@ -926,7 +926,7 @@ static bool fx_live_eq_path(struct creative_chip *chip)
 
 static void fx_live_effect(struct creative_chip *chip, unsigned int i)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 
 	fx_live_begin(chip);
 	fx_send(chip, FX_MID_OUT, fx_req_on[i], fx_f32(fx->on[i], 1), true);
@@ -946,7 +946,7 @@ static void fx_live_effect(struct creative_chip *chip, unsigned int i)
  */
 static void fx_live_eq(struct creative_chip *chip, bool values, bool onoff, bool lower)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i;
 
 	fx_live_begin(chip);
@@ -1067,7 +1067,7 @@ void creative_fx_defer(struct creative_chip *chip)
 
 void creative_fx_init(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i;
 
 	memset(fx, 0, sizeof(*fx));
@@ -1106,7 +1106,7 @@ void creative_fx_hp_work(struct work_struct *w)
 {
 	struct creative_chip *chip = container_of(to_delayed_work(w),
 						  struct creative_chip, hp_work);
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned long next = chip->hp_last + msecs_to_jiffies(HP_GAP_MS);
 	enum hp_sync st;
 
@@ -1192,7 +1192,7 @@ static int fx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 static int fx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i = PV_I(kc->private_value);
 	long *v = uv->value.integer.value;
 
@@ -1219,7 +1219,7 @@ static int fx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 
 static void fx_scout(struct creative_chip *chip, bool on)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 
 	if (on) {
 		fx->saved_sv_on = fx->on[FX_SMARTVOL];
@@ -1251,7 +1251,7 @@ static void fx_scout(struct creative_chip *chip, bool on)
  */
 static void fx_update_active(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i;
 
 	for (i = 0; i < fx->nkc; i++) {
@@ -1285,13 +1285,13 @@ static void fx_notify_others(struct creative_chip *chip, struct snd_kcontrol *se
 static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i = PV_I(kc->private_value);
 	long v = uv->value.integer.value[0];
 	unsigned int e = uv->value.enumerated.item[0];
 	bool eq, lower;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	switch (PV_K(kc->private_value)) {
@@ -1357,7 +1357,7 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 				dev_info(chip->dev, "Direct Mode on: restarting the running stream\n");
 				chip->pcm_start_sent = 0;
 				chip->dac_start_key = 0;
-				/* from a work: see creative_ae9_pb_restart_work */
+				/* from a work: see creative_pb_restart_work */
 				if (!READ_ONCE(chip->unloading))
 					queue_work(chip->wq, &chip->pb_restart_work);
 			}
@@ -1365,7 +1365,7 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 		/* Line Out Virtualization is DSP mode only: re-route after
 		 * the mode switch, from the heartbeat */
 		if (chip->lo_virt && chip->hu_output)
-			creative_ae9_hu_reroute_request(chip);
+			ae9_hu_reroute_request(chip);
 		fx_update_active(chip);
 		return 1;
 	case K_SBX:
@@ -1558,7 +1558,7 @@ void creative_fx_spk_follow_work(struct work_struct *w)
 
 void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int want = fx->spk, i;
 
 	if (creative_is_zxr(chip)) {
@@ -1610,7 +1610,7 @@ void creative_fx_output_changed(struct creative_chip *chip)
  */
 void creative_fx_sbx_toggle(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	unsigned int i;
 
 	if (fx->direct) {
@@ -1680,7 +1680,7 @@ static int hp_virt_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	bool on = !!uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	/*

@@ -50,7 +50,7 @@ static bool post_step(struct creative_post *p, char type, u16 off, u32 val)
 {
 	if (p->gone)
 		return false;
-	if (creative_ae9_gone(p->chip, "post-boot head-unit replay")) {
+	if (creative_gone(p->chip, "post-boot head-unit replay")) {
 		p->gone = true;
 		if (!p->step) {	/* "last step sent": the first one's own, as before */
 			p->type = type;
@@ -253,11 +253,11 @@ static const struct ae9_hu_frame hu_press3 = { 5, { 0xf0, 0xb1, 0x01, 0x03, 0xf7
  * the attach marker read between the unlock and the relock; the knob,
  * status 2, 2, 7, phantom power, status 2, 7; the press reports of items
  * 1-3. The set-up after the DSP's start sends it 15 times (post_poll()),
- * the heartbeat every 500 ms (core.c creative_ae9_hb_windows(), which reads
+ * the heartbeat every 500 ms (core.c ae9_hb_windows(), which reads
  * the replies: knob, buttons, plugs, the marker). Windows always got the
  * same replies with the knob untouched, so a reply that changes is an event.
  */
-const struct ae9_hu_frame *const creative_ae9_hu_poll[] = {
+const struct ae9_hu_frame *const ae9_hu_poll[] = {
 	&hu_identify,
 	&hu_unlock1, &hu_unlock2, &hu_marker_read, &hu_relock,
 	&hu_knob_query, &hu_status2, &hu_status2, &hu_status7, &hu_status85,
@@ -266,7 +266,7 @@ const struct ae9_hu_frame *const creative_ae9_hu_poll[] = {
 };
 
 /* every user loops to the count: a frame left out would be a NULL one */
-static_assert(ARRAY_SIZE(creative_ae9_hu_poll) == CREATIVE_HU_POLL_FRAMES);
+static_assert(ARRAY_SIZE(ae9_hu_poll) == CREATIVE_HU_POLL_FRAMES);
 
 /* the poll's frames 1-4: the marker read with its unlock and relock */
 #define CREATIVE_HU_POLL_MARKER	1
@@ -408,7 +408,7 @@ static void post_hu_setup(struct creative_post *p)
 	post_frame(p, &hu_knob_light_on);
 	post_frame(p, &hu_jack_off);
 	if (post_frame(p, display ? &hu_label_ae9 : &hu_label_blank) && display)
-		creative_ae9_hu_ae9_hold(p->chip);
+		ae9_hu_hold(p->chip);
 	post_frame(p, &hu_blink_off);
 	post_frame(p, &hu_status2);
 	post_frame(p, &hu_status7);
@@ -435,7 +435,7 @@ static void post_unmute(struct creative_post *p)
 }
 
 /*
- * One of Windows' head-unit polls (creative_ae9_hu_poll[], as the heartbeat
+ * One of Windows' head-unit polls (ae9_hu_poll[], as the heartbeat
  * sends it): GPIO pin 5 on, then its frames; without marker, the marker read
  * and its unlock and relock left out (Windows skipped them in 2 of the 15
  * polls of this window). Windows ended its polls 9-15 with the output's name
@@ -452,12 +452,12 @@ static void post_poll(struct creative_post *p, bool marker)
 		if (!marker && i >= CREATIVE_HU_POLL_MARKER &&
 		    i < CREATIVE_HU_POLL_MARKER + CREATIVE_HU_POLL_MARKER_N)
 			continue;
-		post_frame(p, creative_ae9_hu_poll[i]);
+		post_frame(p, ae9_hu_poll[i]);
 	}
 }
 
 /*
- * The head unit's set-up sent again (core.c creative_ae9_hu_reattach(): the
+ * The head unit's set-up sent again (core.c ae9_hu_reattach(): the
  * attach marker read 0xaaaaaaaa in a poll, the head unit powered up again or
  * got the stop frame, uv55), as Windows sends it then (FUN_0003fe68, only
  * when the marker reads 0xaaaaaaaa), from post_hu_setup()'s marker write on,
@@ -469,7 +469,7 @@ static void post_poll(struct creative_post *p, bool marker)
  * its 4.6 s hold only with the display on (Windows). Returns the number of
  * frames without a reply.
  */
-int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
+int ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
 				bool display)
 {
 	const struct ae9_hu_frame knob_light = {
@@ -494,7 +494,7 @@ int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jac
 	lost += hu_frame(chip, &jack) < 0;
 	if (display) {
 		lost += hu_frame(chip, &hu_label_ae9) < 0;
-		creative_ae9_hu_ae9_hold(chip);
+		ae9_hu_hold(chip);
 	}
 	return lost;
 }
@@ -505,11 +505,11 @@ int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jac
  * the DACs' I2C master, the DACs' set-up, the head unit's UART, its set-up,
  * the DACs unmuted, then the 15 polls Windows made before its first
  * playback. Then the summary line; the frame count and the unanswered
- * frames stay for debugfs "state". From creative_ae9_post_fw() (core.c) at
+ * frames stay for debugfs "state". From ae9_post_fw() (core.c) at
  * every bring-up that loaded the firmware; process context, sleeps (the DAC
  * commands, the head unit's replies, the first frame's retries).
  */
-void creative_ae9_post_dsp_setup(struct creative_chip *chip)
+void ae9_post_dsp_setup(struct creative_chip *chip)
 {
 	struct creative_post p = { .chip = chip };
 	unsigned int i;

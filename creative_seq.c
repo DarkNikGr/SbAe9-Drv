@@ -11,8 +11,8 @@
 //
 // Here: the start-up's, sent verb by verb (before the firmware download, the
 // recovery cycle, the start-up tail). The ones sent as blocks while the card
-// runs, and the head unit's and BAR2's, are in creative_ae9_seq_run.c; the
-// names both use in creative_ae9_seq.h.
+// runs, and the head unit's and BAR2's, are in creative_seq_run.c; the
+// names both use in creative_seq.h.
 //
 
 #include <linux/build_bug.h>
@@ -35,7 +35,7 @@
  * immediate command before. The start-up's pre-download sequence and the
  * recovery cycle send this way, one verb at a time, nothing held.
  */
-int creative_ae9_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp)
+int creative_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp)
 {
 	return chip->corb_buf ? creative_corb_send_verb_sync(chip, verb, resp) :
 				creative_icw_send_verb(chip, verb, resp);
@@ -60,7 +60,7 @@ static int cold_count(struct creative_cold *c, int ret)
 
 static int cold_verb(struct creative_cold *c, u32 verb, u32 *resp)
 {
-	return cold_count(c, creative_ae9_cold_verb(c->chip, verb, resp));
+	return cold_count(c, creative_cold_verb(c->chip, verb, resp));
 }
 
 /*
@@ -118,11 +118,11 @@ static void cold_widget_wake(struct creative_cold *c, u8 nid)
 
 	if (cold_verb(c, get, &was) < 0 || (was & ~0x7ffU) || !(was & AC_PWRST_SETTING))
 		return;
-	ret = creative_ae9_cold_verb(c->chip, creative_verb(CREATIVE_CAD, nid,
+	ret = creative_cold_verb(c->chip, creative_verb(CREATIVE_CAD, nid,
 								AC_VERB_SET_POWER_STATE,
 								AC_PWRST_D0), &now);
 	for (i = 0; ret >= 0 && i < 50; i++) {
-		ret = creative_ae9_cold_verb(c->chip, get, &now);
+		ret = creative_cold_verb(c->chip, get, &now);
 		if (ret >= 0 && !(now & ~0x7ffU) && !(now & (AC_PWRST_SETTING | AC_PWRST_ACTUAL))) {
 			dev_info(c->chip->dev, "codec 1 node 0x%02x was asleep (0x%x): woken\n",
 				 nid, was);
@@ -347,7 +347,7 @@ static void cold_ramp_read(struct creative_cold *c, int ramp[CREATIVE_RAMP_N])
 /*
  * One pass of Windows' codec recovery cycle (CtxHda FUN_0001e0c0), sent at
  * start-up before the download prefix (Windows' entry 795) when a ramp
- * status byte reads "ramp failed" (creative_ae9_predownload(): up to 3
+ * status byte reads "ramp failed" (creative_predownload(): up to 3
  * passes). The verbs are the 108 the warm Windows start sent there and the
  * cold one didn't (warm capture creative_corb_capture_raw.log, tap seq
  * 1538-1752; Windows' ramp bytes read 04 04 00 00 00 04 00 before it, all
@@ -366,7 +366,7 @@ static void cold_ramp_read(struct creative_cold *c, int ramp[CREATIVE_RAMP_N])
  * with the bytes read at the end (-1: the read failed); returns true when
  * one still reads "ramp failed".
  */
-bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[CREATIVE_RAMP_N])
+bool creative_recovery_pass(struct creative_chip *chip, int ramp[CREATIVE_RAMP_N])
 {
 	struct creative_cold c = { .chip = chip };
 	unsigned int polls;
@@ -523,7 +523,7 @@ bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[CREATIVE_RA
  * (0.12.16), a read it didn't acknowledge tried once more 10 ms later, a
  * wrong ID told apart from no acknowledge.
  */
-static void creative_ae9_board_d0(struct creative_chip *chip)
+static void creative_board_d0(struct creative_chip *chip)
 {
 	static const u8 mute[][3] = { { 0x48, 0x07, 0x81 }, { 0x49, 0x0a, 0x07 } };
 	static const u8 front[][3] = { { 0x48, 0x1d, 0x40 } };
@@ -580,13 +580,13 @@ static void creative_codec2_wake(struct creative_chip *chip)
 	u32 get_power = creative_verb(CREATIVE_CAD2, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
 	u32 resp = 0;
 
-	if (creative_ae9_cold_verb(chip, get_power, &resp) < 0 || !(resp & 0xf))
+	if (creative_cold_verb(chip, get_power, &resp) < 0 || !(resp & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD2, CREATIVE_NID_AFG,
+	creative_cold_verb(chip, creative_verb(CREATIVE_CAD2, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);	/* as codec 1's wake (Windows' 2 s) */
-	creative_ae9_cold_verb(chip, get_power, &resp);
+	creative_cold_verb(chip, get_power, &resp);
 	dev_info(chip->dev, "warm start: codec 2 was asleep, woken to D0 (now 0x%x) + 2 s\n", resp);
 }
 
@@ -603,11 +603,11 @@ static void creative_codec1_wake(struct creative_chip *chip, u32 f05)
 
 	if (f05 == ~0U || !(f05 & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
+	creative_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);
-	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
+	creative_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_GET_POWER_STATE, 0), &resp);
 	dev_info(chip->dev, "warm start: codec 1 was in D%u, woken (now 0x%x) + 2 s\n",
 		 f05 & 0x7, resp);
@@ -625,13 +625,13 @@ static void creative_dsp_init(struct creative_cold *c)
 	u32 resp = 0;
 	int ret;
 
-	ret = creative_ae9_cold_verb(c->chip, verb, &resp);
+	ret = creative_cold_verb(c->chip, verb, &resp);
 	if (ret == 0 && resp == 1) {
 		unsigned int n = 0;
 
 		while (ret == 0 && resp == 1 && n++ < 50) {
 			usleep_range(20000, 21000);
-			ret = creative_ae9_cold_verb(c->chip, verb, &resp);
+			ret = creative_cold_verb(c->chip, verb, &resp);
 		}
 		dev_info(c->chip->dev, "DSP_INIT at start-up: busy, %u more tries -> %u\n",
 			 n, resp);
@@ -643,7 +643,7 @@ static void creative_dsp_init(struct creative_cold *c)
  * Windows' two start-up checks, as read (memory windows-bringup-branches,
  * notes 42/42v): codec 1's power state before its resets (creative_codec1_wake())
  * and the 7 ramp status bytes before the download (bit 2 set in any:
- * Windows' recovery cycle, creative_ae9_recovery_pass())
+ * Windows' recovery cycle, creative_recovery_pass())
  */
 static void creative_boot_checks_log(struct creative_chip *chip, u32 f05, const int ramp[CREATIVE_RAMP_N])
 {
@@ -683,7 +683,7 @@ static void creative_recovery(struct creative_chip *chip, u32 f05, int ramp[CREA
 
 	creative_boot_checks_log(chip, f05, ramp);
 	for (pass = 1; failed && pass <= 3; pass++) {
-		failed = creative_ae9_recovery_pass(chip, ramp);
+		failed = creative_recovery_pass(chip, ramp);
 		dev_info(chip->dev, "warm start: recovery cycle %u: ramp status %02x %02x %02x %02x %02x %02x %02x (%s)\n",
 			 pass, ramp[0] & 0xff, ramp[1] & 0xff, ramp[2] & 0xff, ramp[3] & 0xff,
 			 ramp[4] & 0xff, ramp[5] & 0xff, ramp[6] & 0xff,
@@ -1671,7 +1671,7 @@ static void pre_dl_prefix(struct creative_cold *c)
  * as Windows: its dsp_reset FUN_0001b024 and 0.5 s, then FUN_0012d914 from
  * the top). Every verb waits for its answer; none is checked.
  */
-void creative_ae9_dl_prefix(struct creative_chip *chip)
+void creative_dl_prefix(struct creative_chip *chip)
 {
 	struct creative_cold c = { .chip = chip };
 
@@ -1688,7 +1688,7 @@ void creative_ae9_dl_prefix(struct creative_chip *chip)
  * immediate commands before); none stops the sequence; the log line counts
  * Windows' verbs and the failed ones.
  */
-void creative_ae9_predownload(struct creative_chip *chip)
+void creative_predownload(struct creative_chip *chip)
 {
 	struct creative_cold c = { .chip = chip };
 	int ramp[CREATIVE_RAMP_N];
@@ -1702,7 +1702,7 @@ void creative_ae9_predownload(struct creative_chip *chip)
 	pre_codec2_widgets(&c);
 	pre_codec2_pins(&c);
 	pre_codec2_setup(&c);
-	creative_ae9_board_d0(chip);
+	creative_board_d0(chip);
 	f05 = pre_codec1_start(&c);
 	creative_codec1_wake(chip, f05);
 	pre_codec1_reset(&c);
@@ -1787,7 +1787,7 @@ void creative_ae9_predownload(struct creative_chip *chip)
  * once 8 messages in a row have failed, the DSP is taken to have stopped
  * taking commands and every later message is skipped (each would wait out
  * its timeout); failed and skipped messages, up to CREATIVE_TAIL_RETRY_MAX, are
- * kept and sent once more by creative_ae9_tail_resend() after the summary
+ * kept and sent once more by ae9_tail_resend() after the summary
  * line (no list if it couldn't be allocated: nothing is sent again).
  */
 struct creative_tl {
@@ -2469,7 +2469,7 @@ static void tail_user_volume_sbx(struct creative_tl *tl)
 
 /*
  * The output switched to the headphones (entries 1507-1678; Creative's
- * software, as creative_ae9_out_switch() has it from a later capture): the
+ * software, as ae9_out_switch() has it from a later capture): the
  * DSP's output muted, the port map 0xa1, a volume change to -24.5 dB; the
  * line out's pins off (0x0b's EAPD and pin, 0x0f), pin 0x10 out with its
  * headphone amp; each channel's speaker level and delay 0 (front L/R,
@@ -2550,14 +2550,14 @@ static void tail_user_to_sp(struct creative_tl *tl)
 
 /*
  * Windows' set-up after its DSP's boot handshake (the start-up "tail"):
- * from creative_ae9_post_fw() (core.c) at every bring-up that loaded the
+ * from ae9_post_fw() (core.c) at every bring-up that loaded the
  * firmware (probe and its retries, resume), process context, sleeps (the
  * DSP messages wait on the DSP's queue). Fills *t: the counts for the
  * summary line (a good load: 340 DSP messages, 6 of them dropped, and 417
- * verbs) and the messages for creative_ae9_tail_resend(), which frees the
+ * verbs) and the messages for ae9_tail_resend(), which frees the
  * list. The ChipIO address cache is invalidated at the end.
  */
-void creative_ae9_tail(struct creative_chip *chip, struct ae9_tail *t)
+void ae9_tail_run(struct creative_chip *chip, struct ae9_tail *t)
 {
 	struct creative_tl tl = { .c.chip = chip, .t = t };
 
@@ -2584,7 +2584,7 @@ void creative_ae9_tail(struct creative_chip *chip, struct ae9_tail *t)
 }
 
 /* The tail's failed and skipped DSP messages sent once more; the list freed */
-void creative_ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t)
+void ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t)
 {
 	unsigned int k, ok = 0;
 

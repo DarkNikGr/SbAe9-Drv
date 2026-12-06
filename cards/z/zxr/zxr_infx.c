@@ -57,7 +57,7 @@ static bool zxr_voice_param_changed(const s16 *old, const s16 *next,
 static int zxr_voice_morph(struct creative_chip *chip, const s16 *next,
 			   const s16 *old)
 {
-	const struct creative_ae9_voicefx_preset *presets;
+	const struct creative_voicefx_preset *presets;
 	unsigned int count, i, preset = next[ZXR_INFX_MORPH_PRESET];
 	int err = 0;
 
@@ -68,7 +68,7 @@ static int zxr_voice_morph(struct creative_chip *chip, const s16 *next,
 		return 0;
 	}
 
-	presets = creative_ae9_voicefx_presets(&count);
+	presets = creative_voicefx_presets(&count);
 	if (preset >= count)
 		return -EINVAL;
 	if (old && old[ZXR_INFX_MORPH])
@@ -271,7 +271,7 @@ static void zxr_infx_range(enum zxr_infx_control id, int *min, int *max)
 	case ZXR_INFX_MORPH_PRESET: {
 		unsigned int count;
 
-		creative_ae9_voicefx_presets(&count);
+		creative_voicefx_presets(&count);
 		*max = count - 1;
 		break;
 	}
@@ -283,12 +283,12 @@ static void zxr_infx_range(enum zxr_infx_control id, int *min, int *max)
 
 static int zxr_infx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *info)
 {
-	const struct creative_ae9_voicefx_preset *presets;
+	const struct creative_voicefx_preset *presets;
 	unsigned int count, item;
 	int min, max;
 
 	if (kc->private_value == ZXR_INFX_MORPH_PRESET) {
-		presets = creative_ae9_voicefx_presets(&count);
+		presets = creative_voicefx_presets(&count);
 		item = min_t(unsigned int, info->value.enumerated.item, count - 1);
 		info->type = SNDRV_CTL_ELEM_TYPE_ENUMERATED;
 		info->count = 1;

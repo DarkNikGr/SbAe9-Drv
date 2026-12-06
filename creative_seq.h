@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (c) 2026 3xHelix */
 /*
- * Creative Sound Blaster AE-9: the names creative_ae9_seq.c and
- * creative_ae9_seq_run.c share (codecs, nodes, vendor verbs, DSP streams and
+ * Creative Sound Blaster AE-9: the names creative_seq.c and
+ * creative_seq_run.c share (codecs, nodes, vendor verbs, DSP streams and
  * connection points, DSP floats). Private to those two files.
  */
 #ifndef __CREATIVE_AE9_SEQ_H

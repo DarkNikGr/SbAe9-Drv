@@ -4,7 +4,7 @@
 // Sound Blaster AE-7 (experimental): the board, its checks, its start
 // after the firmware, its controls and their apply, its part of the AE-9
 // lifecycle (shutdown, suspend, resume). #included at the end of
-// creative_ae9_core.c, so it uses core.c's helpers (the router-chip waits,
+// creative_core.c, so it uses core.c's helpers (the router-chip waits,
 // the stream drain, the DSP health line, the "Card Answering" and "Driver
 // Health" controls) without exporting them.
 //
@@ -178,7 +178,7 @@ static int creative_ae7_identify_only(struct creative_chip *chip)
 	u32 ssid = 0;
 	int ret;
 
-	ret = creative_ae9_hw_reset(chip);
+	ret = creative_hw_reset(chip);
 	if (ret < 0)
 		goto out;
 	creative_hda_writel(chip, AZX_REG_GCTL, AZX_GCTL_RESET | AZX_GCTL_UNSOL);
@@ -187,7 +187,7 @@ static int creative_ae7_identify_only(struct creative_chip *chip)
 	creative_hda_writeb(chip, AZX_REG_IRS, 0x0);
 	creative_hda_writeb(chip, AZX_REG_IRS, 0x4);
 	chip->last_irs_ack = 0x6;
-	creative_ae9_detect_codecs(chip);
+	creative_detect_codecs(chip);
 	if (chip->codec_ok_mask & BIT(1))
 		creative_icw_send_verb(chip, creative_verb(1, 1, AC_VERB_GET_SUBSYSTEM_ID, 0),
 					   &ssid);
@@ -288,7 +288,7 @@ static void ae7_plug_kick(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 
 /*
- * The AE-7's start after its firmware (creative_ae9_post_fw()'s op): the
+ * The AE-7's start after its firmware (ae9_post_fw()'s op): the
  * boot handshake if not done, the stream drain (ours: a warm card holds
  * the last run's references), Windows' AE-7 set-up (creative_ae7_tail()),
  * the summary and DSP health lines, the failed DSP messages again; then
@@ -319,7 +319,7 @@ static void creative_ae7_post_fw(struct creative_chip *chip)
 		 "AE-7: start-up done: %u SCP msgs (%u failed, %u skipped), %u verbs (%u failed); DBGCNTL 0x%08x\n",
 		 tail.msgs, tail.msg_err, tail.msg_skipped, tail.verbs, tail.verb_err, dbg);
 	creative_dsp_health(chip, dbg);
-	creative_ae9_tail_resend(chip, &tail);
+	ae9_tail_resend(chip, &tail);
 
 	/* the start-up's path: DSP mode at 96 kHz, as Windows' (phase 2's
 	 * switches start from here; a resume's bring-up too) */
@@ -840,7 +840,7 @@ void creative_ae7_play_stop(struct creative_chip *chip)
 }
 
 /*
- * The AE-7's heartbeat (creative_ae9_hb_work()'s op): only when something
+ * The AE-7's heartbeat (ae9_hb_work()'s op): only when something
  * is pending (no traffic when idle, as Windows). In order: an output
  * switch (the DAC muted first, then the new output's volume, then the
  * select), the headphone gain, the DSP's output block with the effects (a
@@ -930,7 +930,7 @@ static void ae7_tick(struct creative_chip *chip)
 	 * Phase 2: the Direct Mode switch moved while a stream is started for
 	 * the other path (start_direct: what its start asked for, so a start
 	 * whose switch failed isn't restarted again). The DAC muted (checked) and the stream stopped with
-	 * an xrun (core.c's creative_ae9_pb_restart_work(), as the AE-9's
+	 * an xrun (core.c's creative_pb_restart_work(), as the AE-9's
 	 * Direct Mode switch does it): its player prepares it again and the
 	 * prepare switches (creative_ae7_play_start()); the gate waits for that
 	 * start. A stream at 192 or 384 kHz has no DSP path: it stays in Direct Mode
@@ -989,7 +989,7 @@ done:
 
 static void creative_ae7_tick(struct creative_chip *chip)
 {
-	if (!chip->dsp_done || chip->suspended || !chip->corb_buf || creative_ae9_dead(chip))
+	if (!chip->dsp_done || chip->suspended || !chip->corb_buf || creative_dead(chip))
 		return;
 	mutex_lock(&chip->ae7.path_mutex);
 	ae7_tick(chip);
@@ -1047,7 +1047,7 @@ static int ae7_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned long flags;
 	bool changed;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v < 0 || v > AE7_ATT_MAX)
 		return -EINVAL;
@@ -1078,7 +1078,7 @@ static int ae7_mute_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned long flags;
 	bool changed;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	spin_lock_irqsave(&chip->lock, flags);
 	changed = mute != chip->hu_mute;
@@ -1125,7 +1125,7 @@ static int ae7_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned int v = uv->value.enumerated.item[0], cur;
 	unsigned long flags;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v > 1)
 		return -EINVAL;
@@ -1171,7 +1171,7 @@ static int ae7_gain_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = uv->value.enumerated.item[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v >= AE7_GAINS)
 		return -EINVAL;
@@ -1203,7 +1203,7 @@ static int ae7_filter_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = uv->value.enumerated.item[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v >= AE7_FILTERS)
 		return -EINVAL;
@@ -1243,7 +1243,7 @@ static int ae7_input_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned int v = uv->value.enumerated.item[0];
 	int ret = 1;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v > AE7_IN_LINE)
 		return -EINVAL;
@@ -1288,7 +1288,7 @@ static int ae7_direct_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	bool v = !!uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (v == chip->ae7.direct_want)
 		return 0;
@@ -1348,7 +1348,7 @@ static const struct snd_kcontrol_new ae7_controls[] = {
 };
 
 /*
- * The AE-7's controls (creative_ae9_hu_controls_add()'s op): Master
+ * The AE-7's controls (ae9_hu_controls_add()'s op): Master
  * volume and switch, Head Unit Output, Headphone Gain, DAC Filter, the
  * AE-9's read-only Card Answering and Driver Health, and the jacks'
  * read-only "Card ... Plugged". Nothing of the head unit, SBX, CrystalVoice
@@ -1477,7 +1477,7 @@ static void ae7_plugs_read(struct creative_chip *chip)
 static void ae7_plug_scan(struct creative_chip *chip)
 {
 	if (!READ_ONCE(chip->ae7.plug_armed) || READ_ONCE(chip->unloading) || !chip->dsp_done ||
-	    chip->suspended || !chip->corb_buf || creative_ae9_dead(chip))
+	    chip->suspended || !chip->corb_buf || creative_dead(chip))
 		return;
 	creative_corb_scan_unsol(chip);
 	if (atomic_read(&chip->ae7.plug_pending))
@@ -1571,7 +1571,7 @@ static void ae7_sd_off(struct creative_chip *chip, unsigned int base)
  * recording's the same way (kit 10: input stream 0, then Windows' record
  * stop, ADC 0x07 unbound; the AE-9's part of this step); kit 11: then
  * Voice Clarity's route out and the mic connections back at 96 kHz
- * (creative_ae9_cv_down(), as the AE-9's step). The DSP streams are the
+ * (ae_cv_down(), as the AE-9's step). The DSP streams are the
  * power-down's (Windows' stop).
  */
 static void creative_ae7_streams_down(struct creative_chip *chip)
@@ -1584,10 +1584,10 @@ static void creative_ae7_streams_down(struct creative_chip *chip)
 	chip->pcm_start_sent = 0;
 	if (chip->cap_start_sent) {
 		ae7_sd_off(chip, AE7_CAP_SD);
-		creative_ae9_capture_seq(chip, false);
+		creative_capture_seq(chip, false);
 		chip->cap_start_sent = 0;
 	}
-	creative_ae9_cv_down(chip);
+	ae_cv_down(chip);
 }
 
 /*
@@ -1600,7 +1600,7 @@ static void creative_ae7_streams_down(struct creative_chip *chip)
  */
 static void creative_ae7_quiesce(struct creative_chip *chip)
 {
-	if (chip->corb_buf && chip->dsp_done && !creative_ae9_dead(chip))
+	if (chip->corb_buf && chip->dsp_done && !creative_dead(chip))
 		creative_ae7_power_down(chip, false);
 }
 
@@ -1614,11 +1614,11 @@ static void creative_ae7_quiesce(struct creative_chip *chip)
  */
 static void creative_ae7_resumed(struct creative_chip *chip)
 {
-	creative_ae9_mic_boost_apply(chip);
+	ae_mic_boost_apply(chip);
 	if (chip->mic_level != 99)
-		creative_ae9_mic_level_apply(chip);
+		ae_mic_level_apply(chip);
 	if (chip->cv.on)
-		creative_ae9_cv_apply(chip);	/* takes path_mutex (the fx_lock op) */
+		ae_cv_apply(chip);	/* takes path_mutex (the fx_lock op) */
 	snd_power_change_state(chip->card, SNDRV_CTL_POWER_D0);
 	dev_info(chip->dev, "AE-7: resume done, output %s, volume att 0x%02x%s, DAC %s\n",
 		 chip->hu_output ? "headphones" : "speakers", chip->hu_att,
@@ -1634,7 +1634,7 @@ static void creative_ae7_resumed(struct creative_chip *chip)
  */
 static void ae7_cv_show(struct seq_file *m, struct creative_chip *chip)
 {
-	const struct creative_ae9_cv *cv = &chip->cv;
+	const struct ae_cv *cv = &chip->cv;
 
 	seq_printf(m, "AE-7 CrystalVoice: Voice Clarity %s (Echo Cancellation %d, Noise Reduction %d, Smart Volume %d), Mic EQ item %u, Voice Morphing item %u; %s; voice processor %s the mic route; DSP holds Mic EQ %d, Voice Morphing %d\n",
 		   cv->on ? "on" : "off", cv->fx[0], cv->fx[1], cv->fx[2], cv->miceq, cv->voicefx,
@@ -1712,7 +1712,7 @@ static void creative_ae7_pins_show(struct seq_file *m, struct creative_chip *chi
 		u32 r = 0;
 		int ret = -ENODEV;
 
-		if (chip->corb_buf && !creative_ae9_dead(chip)) {
+		if (chip->corb_buf && !creative_dead(chip)) {
 			mutex_lock(&chip->replay_mutex);
 			ret = creative_corb_send_verb_sync(chip,
 				creative_verb(1, nid[i], AC_VERB_GET_PIN_WIDGET_CONTROL, 0), &r);
@@ -1852,7 +1852,7 @@ static const struct creative_board_ops ae7_ops = {
  * (CREATIVE_CAP_SPK_SETUP) and optical out (CREATIVE_CAP_OPTICAL, PCM device 4). Not
  * yet: DSD64, the encoder, the mic monitor; their caps
  * stay off (docs/dev/AE7.md lists what each needs). AE7_BOARD_CAPS
- * (creative_ae9_board.h): tools/tablesc's glue uses the same.
+ * (creative_board.h): tools/tablesc's glue uses the same.
  */
 const struct creative_board creative_board_ae7 = {
 	.subsys = CREATIVE_SUBSYS_AE7,

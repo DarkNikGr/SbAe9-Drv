@@ -72,14 +72,14 @@ struct creative_board_ops {
 	int (*bringup_check)(struct creative_chip *chip, bool *bus_reset);
 	/* hw_bringup(), after the codec detect: < 0 stops the bring-up */
 	int (*codecs_check)(struct creative_chip *chip);
-	void (*bar2_init)(struct creative_chip *chip);		/* creative_ae9_bar2_init_windows() */
-	void (*predownload)(struct creative_chip *chip);	/* creative_ae9_predownload() */
-	void (*post_fw)(struct creative_chip *chip);		/* creative_ae9_post_fw() */
-	void (*power_down)(struct creative_chip *chip, bool cold); /* creative_ae9_power_down() */
+	void (*bar2_init)(struct creative_chip *chip);		/* creative_bar2_init_windows() */
+	void (*predownload)(struct creative_chip *chip);	/* creative_predownload() */
+	void (*post_fw)(struct creative_chip *chip);		/* ae9_post_fw() */
+	void (*power_down)(struct creative_chip *chip, bool cold); /* creative_power_down() */
 	void (*streams_down)(struct creative_chip *chip);	/* creative_streams_down() */
 	void (*quiesce)(struct creative_chip *chip);		/* suspend: before the rings go */
-	void (*tick)(struct creative_chip *chip);		/* creative_ae9_hb_work() */
-	void (*controls_add)(struct creative_chip *chip);	/* creative_ae9_hu_controls_add() */
+	void (*tick)(struct creative_chip *chip);		/* ae9_hb_work() */
+	void (*controls_add)(struct creative_chip *chip);	/* ae9_hu_controls_add() */
 	int (*pcm_init)(struct creative_chip *chip);		/* creative_pcm_init() */
 	void (*resumed)(struct creative_chip *chip);		/* resume_work(), after the bring-up */
 	void (*state_show)(struct seq_file *m, struct creative_chip *chip); /* debugfs state */
@@ -89,7 +89,7 @@ struct creative_board_ops {
 	 * of the AE-9's speaker / headphone block (replay_mutex held), then the
 	 * effects; fx_out_done: its end, after the closing unmute
 	 * (fx_unmute_verify()); fx_lock: fx_apply_all() and fx_apply_spk()
-	 * around their replay_mutex, kit 11 also creative_ae9_cv_apply()
+	 * around their replay_mutex, kit 11 also ae_cv_apply()
 	 * (true: take, false: release; a board lock ordered before
 	 * replay_mutex); probe_done: creative_probe() before
 	 * snd_card_register(), after fx_init() and the controls.

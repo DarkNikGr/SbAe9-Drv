@@ -477,7 +477,7 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 			dev_warn_ratelimited(chip->dev,
 					     "head unit: UART transmit FIFO stayed full (status 0x%02x): frame %02x dropped after %d of %d bytes\n",
 					     usr & 0xff, tx_len > 1 ? tx[1] : 0, i, tx_len);
-			creative_ae9_hu_frame_note(chip, -ETIMEDOUT, cmd, CREATIVE_HU_MISS_TXFULL,
+			ae9_hu_frame_note(chip, -ETIMEDOUT, cmd, CREATIVE_HU_MISS_TXFULL,
 						   i, usr & 0xff);
 			return -ETIMEDOUT;
 		}
@@ -529,7 +529,7 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 			 * seen) times out; a longer one ends at the first f7 past its length.
 			 */
 			if (b == I2C_STOP && n > 1 && (!total || n >= total)) {
-				creative_ae9_hu_frame_note(chip, n, cmd, 0, 0, 0);
+				ae9_hu_frame_note(chip, n, cmd, 0, 0, 0);
 				return n;
 			}
 			continue;
@@ -537,7 +537,7 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 		if (ktime_after(ktime_get(), deadline)) {
 			/* a: n | skipped bytes << 8 | the first << 16 | the echo
 			 * after the f7 << 24; b: USR after the f7 | odd LSR << 8 */
-			creative_ae9_hu_frame_note(chip, -ETIMEDOUT, cmd,
+			ae9_hu_frame_note(chip, -ETIMEDOUT, cmd,
 						   n ? CREATIVE_HU_MISS_SHORT :
 						   nskip ? CREATIVE_HU_MISS_NOF0 : CREATIVE_HU_MISS_NONE,
 						   min_t(u32, n, 255) | min_t(u32, nskip, 255) << 8 |

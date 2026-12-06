@@ -157,7 +157,7 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	/*
 	 * Windows' Bass Management "Subwoofer Gain" is a checkbox and the
 	 * driver's eParamBassManagement_SubwooferBoost is sent as
-	 * 0x96/0x1e = 0 or 1.0 (creative_ae9_fx.c K_SUBGAIN). It belongs to
+	 * 0x96/0x1e = 0 or 1.0 (ae_fx.c K_SUBGAIN). It belongs to
 	 * the speaker block and only reaches the DSP with bass redirection
 	 * on in a layout that has an LFE channel.
 	 */

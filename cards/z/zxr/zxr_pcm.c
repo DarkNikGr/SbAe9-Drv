@@ -117,7 +117,7 @@ static u16 *zxr_pcm_configured(struct creative_chip *chip,
 
 static int zxr_card_ready(struct creative_chip *chip)
 {
-	if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading) ||
+	if (creative_dead(chip) || READ_ONCE(chip->unloading) ||
 	    pci_dev_is_disconnected(chip->pci))
 		return -ENODEV;
 	if (READ_ONCE(chip->suspended) || !READ_ONCE(chip->dsp_done))
@@ -376,14 +376,14 @@ int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare)
 	}
 	if (reprepare)
 		zxr_pcm_format(chip, ZXR_PCM_PLAYBACK, 0);
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 	if (!zxr_stop_sd(chip, chip->playback_stream_base)) {
 		dev_warn_ratelimited(chip->dev, "ZxR: PCM stop failed at base %#x\n",
 				     chip->playback_stream_base);
-		return creative_ae9_gone(chip, "ZxR playback stop") ? -ENODEV : -EIO;
+		return creative_gone(chip, "ZxR playback stop") ? -ENODEV : -EIO;
 	}
-	return creative_ae9_dead(chip) ? -ENODEV : 0;
+	return creative_dead(chip) ? -ENODEV : 0;
 }
 
 static int zxr_adc_verb(struct creative_chip *chip, enum zxr_pcm_path path,
@@ -498,7 +498,7 @@ static void zxr_pcm_free_bdl(struct creative_chip *chip, enum zxr_pcm_path path)
 	} else if (path == ZXR_PCM_WUH) {
 		creative_xcap_bdl_free(chip, CREATIVE_XCAP_WUH);
 	} else if (path == ZXR_PCM_MIC) {
-		creative_ae9_cap_bdl_free(chip);
+		creative_cap_bdl_free(chip);
 	} else if (chip->playback_bdl_raw) {
 		dma_free_coherent(chip->dev, chip->playback_bdl_size,
 				  chip->playback_bdl_raw, chip->playback_bdl_dma);
@@ -630,11 +630,11 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	}
 	if (path == ZXR_PCM_OPTICAL) {
 		zxr_pcm_free_bdl(chip, path);
-		err = creative_ae9_opt_hw_params(substream, params);
+		err = creative_opt_hw_params(substream, params);
 	} else if (path == ZXR_PCM_WUH) {
 		err = creative_xcap_hw_params(substream, params);
 	} else if (path == ZXR_PCM_MIC) {
-		err = creative_ae9_cap_hw_params(substream, params);
+		err = creative_cap_hw_params(substream, params);
 	} else {
 		err = creative_pcm_hw_params(substream, params);
 	}
@@ -874,7 +874,7 @@ static snd_pcm_uframes_t zxr_pcm_pointer(struct snd_pcm_substream *substream)
 	unsigned int base = zxr_pcm_base(chip, zxr_pcm_path(substream));
 	unsigned int pos;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return SNDRV_PCM_POS_XRUN;
 	pos = creative_hda_readl(chip, base + AZX_REG_SD_LPIB);
 	if (pos >= snd_pcm_lib_buffer_bytes(substream))
@@ -1008,7 +1008,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 	err = snd_pcm_new(chip->card, "Sound Blaster ZxR DBpro Optical Out", ZXR_OPTICAL_PCM,
 			  1, 0, &pcm);
 	if (!err) {
-		err = creative_ae9_opt_iec958_new(chip, pcm->device);
+		err = creative_opt_iec958_new(chip, pcm->device);
 		if (err)
 			snd_device_free(chip->card, pcm);
 	}
@@ -1093,7 +1093,7 @@ static int zxr_optical_clear_locked(struct creative_chip *chip)
 	if (!chip->zxr_optical_touched)
 		return 0;
 	if (!chip->corb_buf || !(chip->codec_ok_mask & BIT(CREATIVE_SPDIF_CAD)) ||
-	    pci_dev_is_disconnected(chip->pci) || creative_ae9_dead(chip))
+	    pci_dev_is_disconnected(chip->pci) || creative_dead(chip))
 		return -ENODEV;
 
 	/* A command can take effect even if its response was lost. */

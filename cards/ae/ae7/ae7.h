@@ -172,14 +172,14 @@ struct ae7_rate {
 /* "DAC Filter": K2M register 7 bits 6:5 with bit 7 set */
 #define AE7_FILTERS		3
 
-/* creative_ae7_seq.c (creative_ae9_seq.c's senders) */
+/* creative_ae7_seq.c (creative_seq.c's senders) */
 extern const u8 ae7_lane_win[AE7_REMAP_SLOTS];
 void creative_ae7_predownload(struct creative_chip *chip);
 void creative_ae7_tail(struct creative_chip *chip, struct ae9_tail *t);
 int creative_ae7_remap(struct creative_chip *chip);
 unsigned int creative_ae7_direct_walk(struct creative_chip *chip, unsigned int nslots);
 unsigned int creative_ae7_ports_off(struct creative_chip *chip, u8 src_lo, u8 src_hi);
-/* creative_ae7_run.c (creative_ae9_seq_run.c's senders) */
+/* creative_ae7_run.c (creative_seq_run.c's senders) */
 const struct ae7_rate *creative_ae7_rate_row(unsigned int rate, int mode);
 int creative_ae7_mute_checked(struct creative_chip *chip);
 int creative_ae7_conv_mute(struct creative_chip *chip);
@@ -211,7 +211,7 @@ extern const u32 ae7_gain_trim[AE7_GAINS];
 extern const u8 ae7_filter_bits[AE7_FILTERS];
 /* creative_ae7_pcm.c */
 int creative_ae7_pcm_init(struct creative_chip *chip);
-/* creative_ae7_fx.c (creative_ae9_fx.c's senders) */
+/* creative_ae7_fx.c (ae_fx.c's senders) */
 void creative_ae7_fx_out_block(struct creative_chip *chip);
 void creative_ae7_fx_out_done(struct creative_chip *chip);
 void creative_ae7_fx_lock(struct creative_chip *chip, bool lock);

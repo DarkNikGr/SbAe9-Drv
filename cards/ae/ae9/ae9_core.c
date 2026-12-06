@@ -46,7 +46,7 @@ static const u8 dac_filter_values[] = {
 
 #define DAC_FILTER_SLOW_BITS		0x20	/* the one with 49/0e = 0 */
 
-static void creative_ae9_dac_filter_apply(struct creative_chip *chip)
+static void ae9_dac_filter_apply(struct creative_chip *chip)
 {
 	u8 cmd[2][3];
 
@@ -81,7 +81,7 @@ static int dac_filter_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = uv->value.enumerated.item[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (v >= ARRAY_SIZE(dac_filter_values))
@@ -90,7 +90,7 @@ static int dac_filter_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv
 		return 0;
 	chip->dac_filter = v;
 	chip->dac_filter_bits = dac_filter_values[v];
-	creative_ae9_dac_filter_apply(chip);
+	ae9_dac_filter_apply(chip);
 	return 1;
 }
 
@@ -112,7 +112,7 @@ void ae9_dac_filter_init(struct creative_chip *chip)
 
 void ae9_dac_filter_reapply(struct creative_chip *chip)
 {
-	creative_ae9_dac_filter_apply(chip);
+	ae9_dac_filter_apply(chip);
 }
 
 int ae9_dac_filter_add(struct creative_chip *chip)
@@ -239,14 +239,14 @@ static const struct snd_kcontrol_new hu_auto_control = {
 };
 
 
-void creative_ae9_hu_ae9_hold(struct creative_chip *chip)
+void ae9_hu_hold(struct creative_chip *chip)
 {
 	chip->hu_ae9_hold = true;
 	chip->hu_ae9_until = jiffies + msecs_to_jiffies(HU_AE9_HOLD_MS);
 }
 
 
-void creative_ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
+void ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
 				u32 a, u32 b)
 {
 	unsigned int k;
@@ -265,7 +265,7 @@ void creative_ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 
 }
 
 
-void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
+void ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
 {
 	static const char *const why[] = { "transmit FIFO full", "no reply", "no f0", "short" };
 	unsigned int i, n = min_t(unsigned int, chip->hu_miss_pos, ARRAY_SIZE(chip->hu_miss_ring));
@@ -291,7 +291,7 @@ void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
 }
 
 
-void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
+void ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
 {
 	const struct ae9_dac_i2c *s = &chip->dac_i2c;
 
@@ -313,7 +313,7 @@ void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
 }
 
 
-void creative_ae9_acm_work(struct work_struct *work)
+void ae9_acm_work(struct work_struct *work)
 {
 	struct creative_chip *chip =
 		container_of(work, struct creative_chip, acm_work.work);
@@ -324,7 +324,7 @@ void creative_ae9_acm_work(struct work_struct *work)
 	/*
 	 * The head unit sets itself up from its own MCU firmware; Windows
 	 * sends it no I2C init (both MMIO captures), and ours disrupted it.
-	 * Windows' post-boot replay (creative_ae9_post_dsp_setup) did the
+	 * Windows' post-boot replay (ae9_post_dsp_setup) did the
 	 * rest, so only the heartbeat runs here, without the GPIO4 toggle.
 	 */
 	dev_info(chip->dev, "ACM work: post_windows, heartbeat only (no GPIO4 toggle)\n");
@@ -335,7 +335,7 @@ void creative_ae9_acm_work(struct work_struct *work)
 }
 
 
-static void creative_ae9_hu_apply_volume(struct creative_chip *chip)
+static void ae9_hu_apply_volume(struct creative_chip *chip)
 {
 	static const u8 regs[6][2] = {
 		{ 0x48, 0x0f }, { 0x48, 0x10 }, { 0x49, 0x04 },
@@ -365,17 +365,17 @@ static void creative_ae9_hu_apply_volume(struct creative_chip *chip)
 }
 
 
-static void creative_ae9_hu_vol_resend(struct creative_chip *chip)
+static void ae9_hu_vol_resend(struct creative_chip *chip)
 {
-	if (!chip->hu_vol_fails || chip->hu_vol_fails > HU_VOL_RESENDS || creative_ae9_dead(chip))
+	if (!chip->hu_vol_fails || chip->hu_vol_fails > HU_VOL_RESENDS || creative_dead(chip))
 		return;
 	creative_dbg(chip, "head unit: volume not acknowledged by the DACs: sent again (%u of %u)\n",
 		chip->hu_vol_fails, HU_VOL_RESENDS);
-	creative_ae9_hu_apply_volume(chip);
+	ae9_hu_apply_volume(chip);
 }
 
 
-static void creative_ae9_hu_amp_track(struct creative_chip *chip, u8 st)
+static void ae9_hu_amp_track(struct creative_chip *chip, u8 st)
 {
 	bool want = chip->hu_output && !chip->lo_virt_phys;
 
@@ -406,7 +406,7 @@ static void creative_ae9_hu_amp_track(struct creative_chip *chip, u8 st)
 }
 
 
-static void creative_ae9_hu_amp_hold(struct creative_chip *chip)
+static void ae9_hu_amp_hold(struct creative_chip *chip)
 {
 	chip->hu_amp_since = 0;
 	chip->hu_amp_fix = false;
@@ -414,7 +414,7 @@ static void creative_ae9_hu_amp_hold(struct creative_chip *chip)
 }
 
 
-static void creative_ae9_hu_amp_fix(struct creative_chip *chip)
+static void ae9_hu_amp_fix(struct creative_chip *chip)
 {
 	bool want = chip->hu_output && !chip->lo_virt_phys;
 	u8 f[7] = { 0xf0, 0x03, 0x03, 0x02, want ? 0x40 : 0x00, 0x40, 0xf7 }, resp[24];
@@ -430,7 +430,7 @@ static void creative_ae9_hu_amp_fix(struct creative_chip *chip)
 }
 
 
-static int creative_ae9_hu_parse(struct creative_chip *chip, const u8 *r,
+static int ae9_hu_parse(struct creative_chip *chip, const u8 *r,
 				 int n, int *press_ms)
 {
 	if (r[1] == 0xc2 && n >= 6 && r[4])
@@ -482,7 +482,7 @@ static int creative_ae9_hu_parse(struct creative_chip *chip, const u8 *r,
 		 * as Windows: a 5 s hold switches the display instead */
 		if (chip->hu_status_valid && (chg & 0x08) && (st & 0x08))
 			creative_dbg(chip, "head unit: SBX button down\n");
-		creative_ae9_hu_amp_track(chip, st);
+		ae9_hu_amp_track(chip, st);
 		chip->hu_status = st;
 		chip->hu_status_valid = true;
 
@@ -569,7 +569,7 @@ static int creative_ae9_hu_parse(struct creative_chip *chip, const u8 *r,
 }
 
 
-static void creative_ae9_hu_label(struct creative_chip *chip)
+static void ae9_hu_label(struct creative_chip *chip)
 {
 	u8 resp[24], label[13] = { 0xf0, 0x11, 0x09 };
 	char text[9] = "";
@@ -605,25 +605,25 @@ static void creative_ae9_hu_label(struct creative_chip *chip)
 }
 
 
-static void creative_ae9_hu_route(struct creative_chip *chip, bool hp)
+static void ae9_hu_route(struct creative_chip *chip, bool hp)
 {
 	chip->hu_amp_since = 0;		/* a fresh jack frame: the amp check starts over */
 	chip->hu_amp_fix = false;
 	chip->lo_virt_phys = hp && ae9_lo_virt_on(chip);
-	creative_ae9_out_switch(chip, hp, chip->lo_virt_phys);
+	ae9_out_switch(chip, hp, chip->lo_virt_phys);
 }
 
 
-static void creative_ae9_hu_jack(struct creative_chip *chip, bool lo)
+static void ae9_hu_jack(struct creative_chip *chip, bool lo)
 {
 	chip->hu_amp_since = 0;		/* a fresh jack frame: the amp check starts over */
 	chip->hu_amp_fix = false;
 	chip->lo_virt_phys = lo;
-	creative_ae9_out_jack(chip, lo);
+	ae9_out_jack(chip, lo);
 }
 
 
-static unsigned int *creative_ae9_hu_att_slot(struct creative_chip *chip)
+static unsigned int *ae9_hu_att_slot(struct creative_chip *chip)
 {
 	int to = chip->hu_switch_to;	/* caller holds chip->lock */
 
@@ -633,7 +633,7 @@ static unsigned int *creative_ae9_hu_att_slot(struct creative_chip *chip)
 }
 
 
-void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
+void ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
 {
 	if (hp == chip->hu_att_for)
 		return;
@@ -643,7 +643,7 @@ void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
 }
 
 
-static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
+static void ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 {
 	unsigned long flags;
 	u8 resp[24];
@@ -654,7 +654,7 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	/* the volume first (hu_update already did it for a pending switch;
 	 * the knob's switch comes here directly) */
 	spin_lock_irqsave(&chip->lock, flags);
-	creative_ae9_hu_att_swap(chip, hp);
+	ae9_hu_att_swap(chip, hp);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	/* native DSD (pcm_dsd): stopped and off first; the app's restart
 	 * brings it up again on the new output, once the switch is done (its
@@ -662,12 +662,12 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	 * output while the route below changed under it) */
 	WRITE_ONCE(chip->dsd_switching, true);
 	creative_dsd_abort(chip, "output switch");
-	creative_ae9_hu_route(chip, hp);
+	ae9_hu_route(chip, hp);
 	chip->hu_output = hp;
 	creative_fx_output_changed(chip);	/* headphone profile back on */
 	chip->hu_name_until = chip->hu_ticks + HU_SP_TICKS;
-	creative_ae9_hu_label(chip);
-	creative_ae9_hu_apply_volume(chip);
+	ae9_hu_label(chip);
+	ae9_hu_apply_volume(chip);
 	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
 	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x22, 0x02, 0x01, 0x01, 0xf7 },
@@ -687,7 +687,7 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 }
 
 
-static void creative_ae9_hu_light(struct creative_chip *chip, unsigned int on)
+static void ae9_hu_light(struct creative_chip *chip, unsigned int on)
 {
 	u8 f[6] = { 0xf0, 0x22, 0x02, 0x02, !!on, 0xf7 }, resp[24];
 
@@ -698,7 +698,7 @@ static void creative_ae9_hu_light(struct creative_chip *chip, unsigned int on)
 }
 
 
-static void creative_ae9_hu_display(struct creative_chip *chip, bool on)
+static void ae9_hu_display(struct creative_chip *chip, bool on)
 {
 	static const u8 blank[13] = { 0xf0, 0x11, 0x09, ' ', ' ', ' ', ' ',
 				      ' ', ' ', ' ', ' ', 0x00, 0xf7 };
@@ -707,7 +707,7 @@ static void creative_ae9_hu_display(struct creative_chip *chip, bool on)
 	chip->hu_display = on;
 	chip->hu_ae9_hold = false;
 	if (on)
-		creative_ae9_hu_label(chip);
+		ae9_hu_label(chip);
 	else
 		creative_spi_frame_win(chip, blank, sizeof(blank), resp, sizeof(resp));
 	if (chip->hu_disp_ctl)
@@ -716,7 +716,7 @@ static void creative_ae9_hu_display(struct creative_chip *chip, bool on)
 }
 
 
-static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
+static void ae9_hu_update(struct creative_chip *chip, int steps,
 				   int press_ms)
 {
 	unsigned long flags;
@@ -732,13 +732,13 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 
 		chip->hu_display_to = -1;
 		if (on != chip->hu_display)
-			creative_ae9_hu_display(chip, on);
+			ae9_hu_display(chip, on);
 	}
 	/* knob light, when it isn't what the head unit last got (after a
 	 * resume): sent from here, the heartbeat, so its frames can't
 	 * interleave with the poll's */
 	if (chip->hu_light_sent != (int)chip->hu_light)
-		creative_ae9_hu_light(chip, chip->hu_light);
+		ae9_hu_light(chip, chip->hu_light);
 	/* SBX LED: lit while the effects can run (Direct Mode off, SBX on) */
 	sbx_led = !chip->fx.direct && chip->fx.sbx;
 	if (sbx_led != chip->hu_sbx_led) {
@@ -784,16 +784,16 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 				 want ? "headphones" : "speakers", want ? "in" : "out");
 	}
 	/* a pending switch: taken, and the volume swapped to its output, in
-	 * one go (see creative_ae9_hu_att_slot) */
+	 * one go (see ae9_hu_att_slot) */
 	spin_lock_irqsave(&chip->lock, flags);
 	to = chip->hu_switch_to;
 	chip->hu_switch_to = -1;
 	if (to >= 0)
-		creative_ae9_hu_att_swap(chip, to);
+		ae9_hu_att_swap(chip, to);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	if (to >= 0) {
 		chip->hu_reroute = false;	/* the switch routes it */
-		creative_ae9_hu_switch(chip, to);
+		ae9_hu_switch(chip, to);
 	}
 	/* Line Out Virtualization or Direct Mode changed while on headphones:
 	 * route the headphone mode to the jack it now belongs on */
@@ -801,7 +801,7 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 		chip->hu_reroute = false;
 		if (chip->hu_output &&
 		    chip->lo_virt_phys != ae9_lo_virt_on(chip)) {
-			creative_ae9_hu_jack(chip, ae9_lo_virt_on(chip));
+			ae9_hu_jack(chip, ae9_lo_virt_on(chip));
 			creative_fx_output_changed(chip);	/* Windows' pass B */
 			dev_info(chip->dev, "head unit: headphones on the %s\n",
 				 chip->lo_virt_phys ? "card's RCA out (Line Out Virtualization)" :
@@ -810,16 +810,16 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 	}
 	/* the headphone amp disagreed with our jack frame (hu_amp_track) */
 	if (chip->hu_amp_fix)
-		creative_ae9_hu_amp_fix(chip);
+		ae9_hu_amp_fix(chip);
 	/* a knob turn or button press ends "AE-9" at once (Windows keeps
 	 * it; showing the change feels better) */
 	if (steps || press_ms >= 0)
 		chip->hu_ae9_hold = false;
 	if (press_ms >= 1500 && press_ms < 3000) {
-		creative_ae9_hu_switch(chip, !chip->hu_output);
+		ae9_hu_switch(chip, !chip->hu_output);
 		press_ms = -1;
 	} else if (press_ms >= 3000) {
-		creative_ae9_hu_light(chip, !chip->hu_light);
+		ae9_hu_light(chip, !chip->hu_light);
 		press_ms = -1;
 	} else if (press_ms >= 1000) {
 		press_ms = -1;	/* between mute and switch: ignore */
@@ -845,20 +845,20 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 		chip->hu_dirty = 1;
 	}
 	if (!chip->hu_dirty) {
-		creative_ae9_hu_vol_resend(chip);
+		ae9_hu_vol_resend(chip);
 		return;
 	}
 	chip->hu_dirty = 0;
 	chip->hu_name_until = 0;
-	creative_ae9_hu_label(chip);
-	creative_ae9_hu_apply_volume(chip);
+	ae9_hu_label(chip);
+	ae9_hu_apply_volume(chip);
 	/* Windows sends this right after a volume change */
 	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
 }
 
 
-static void creative_ae9_hb_fast(struct creative_chip *chip)
+static void ae9_hb_fast(struct creative_chip *chip)
 {
 	static const u8 q_knob[] = { 0xf0, 0xc2, 0x00, 0xf7 };
 	static const u8 q_btn[] = { 0xf0, 0x83, 0x01, 0x02, 0xf7 };
@@ -868,15 +868,15 @@ static void creative_ae9_hb_fast(struct creative_chip *chip)
 	creative_ext_writew(chip, 0x320, 0x105);
 	n = creative_spi_frame_win(chip, q_knob, sizeof(q_knob), resp, sizeof(resp));
 	if (n > 0)
-		steps += creative_ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
+		steps += ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
 	n = creative_spi_frame_win(chip, q_btn, sizeof(q_btn), resp, sizeof(resp));
 	if (n > 0 && !chip->hu_unattached && !chip->hu_quiet)
-		steps += creative_ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
-	creative_ae9_hu_update(chip, steps, press_ms);
+		steps += ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
+	ae9_hu_update(chip, steps, press_ms);
 }
 
 
-static void creative_ae9_hu_reattach(struct creative_chip *chip)
+static void ae9_hu_reattach(struct creative_chip *chip)
 {
 	u8 resp[24];
 	int lost;
@@ -888,11 +888,11 @@ static void creative_ae9_hu_reattach(struct creative_chip *chip)
 			 HU_REATTACH_TRIES - 1);
 		return;
 	}
-	/* the frames (creative_ae9_seq_run.c), "AE-9" and its hold only with the display on */
-	lost = creative_ae9_hu_setup_again(chip, chip->hu_light,
+	/* the frames (creative_seq_run.c), "AE-9" and its hold only with the display on */
+	lost = ae9_hu_setup_again(chip, chip->hu_light,
 					   chip->hu_output && !chip->lo_virt_phys,
 					   chip->hu_display);
-	creative_ae9_hu_apply_volume(chip);
+	ae9_hu_apply_volume(chip);
 	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
 	chip->hu_sbx_led = -1;		/* the poll sends it again */
@@ -909,7 +909,7 @@ static void creative_ae9_hu_reattach(struct creative_chip *chip)
 }
 
 
-static int creative_ae9_hu_marker(const u8 *r, int n)
+static int ae9_hu_marker(const u8 *r, int n)
 {
 	static const u8 head[6] = { 0xf0, 0xd5, 0x07, 0x00, 0x20, 0x04 };
 
@@ -919,15 +919,15 @@ static int creative_ae9_hu_marker(const u8 *r, int n)
 }
 
 
-static void creative_ae9_hb_windows(struct creative_chip *chip)
+static void ae9_hb_windows(struct creative_chip *chip)
 {
 	int i, n, fails = 0, steps = 0, press_ms = -1;
 	u8 resp[24];
 
 	creative_ext_writew(chip, 0x320, 0x105);	/* GPIO pin 5 on: the head unit's power */
-	/* Windows' poll frames (creative_ae9_seq_run.c, shared with the start-up's polls) */
+	/* Windows' poll frames (creative_seq_run.c, shared with the start-up's polls) */
 	for (i = 0; i < CREATIVE_HU_POLL_FRAMES; i++) {
-		const struct ae9_hu_frame *f = creative_ae9_hu_poll[i];
+		const struct ae9_hu_frame *f = ae9_hu_poll[i];
 
 		n = creative_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
 		if (n < 0) {
@@ -936,7 +936,7 @@ static void creative_ae9_hb_windows(struct creative_chip *chip)
 		}
 		n = min_t(int, n, sizeof(resp));
 		if (f->d[1] == 0xd5) {
-			int aa = creative_ae9_hu_marker(resp, n);
+			int aa = ae9_hu_marker(resp, n);
 
 			if (aa >= 0)
 				chip->hu_quiet = false;	/* answering again */
@@ -961,7 +961,7 @@ static void creative_ae9_hb_windows(struct creative_chip *chip)
 		 */
 		if ((chip->hu_unattached || chip->hu_quiet) && resp[1] == 0x83)
 			continue;
-		steps += creative_ae9_hu_parse(chip, resp, n, &press_ms);
+		steps += ae9_hu_parse(chip, resp, n, &press_ms);
 	}
 	/*
 	 * A dark head unit (unplugged, powering up) misses most frames of
@@ -984,11 +984,11 @@ static void creative_ae9_hb_windows(struct creative_chip *chip)
 					     fails, (size_t)CREATIVE_HU_POLL_FRAMES);
 	}
 	if (chip->hu_unattached) {
-		creative_ae9_hu_reattach(chip);
+		ae9_hu_reattach(chip);
 		chip->hu_unattached = false;	/* the next read says */
 	}
-	creative_ae9_hu_update(chip, steps, press_ms);
-	creative_ae9_hu_label(chip);
+	ae9_hu_update(chip, steps, press_ms);
+	ae9_hu_label(chip);
 	chip->hu_ticks++;
 }
 
@@ -1009,7 +1009,7 @@ int hu_vol_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned long flags;
 
 	spin_lock_irqsave(&chip->lock, flags);
-	uv->value.integer.value[0] = 254 - *creative_ae9_hu_att_slot(chip);
+	uv->value.integer.value[0] = 254 - *ae9_hu_att_slot(chip);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	return 0;
 }
@@ -1023,11 +1023,11 @@ int hu_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned long flags;
 	int changed = 0;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	spin_lock_irqsave(&chip->lock, flags);
-	slot = creative_ae9_hu_att_slot(chip);
+	slot = ae9_hu_att_slot(chip);
 	if (*slot != att) {
 		*slot = att;
 		/* the live volume: the heartbeat sends it; a pending
@@ -1055,7 +1055,7 @@ int hu_mute_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int mute = !uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (mute == chip->hu_mute)
@@ -1096,18 +1096,18 @@ int mic_boost_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = clamp_t(long, uv->value.integer.value[0], 0, mic_boost_max(chip));
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (v == chip->mic_boost)
 		return 0;
 	chip->mic_boost = v;
-	creative_ae9_mic_boost_apply(chip);
+	ae_mic_boost_apply(chip);
 	return 1;
 }
 
 
-void creative_ae9_mic_boost_apply(struct creative_chip *chip)
+void ae_mic_boost_apply(struct creative_chip *chip)
 {
 	u32 resp;
 
@@ -1118,7 +1118,7 @@ void creative_ae9_mic_boost_apply(struct creative_chip *chip)
 }
 
 
-void creative_ae9_mic_level_apply(struct creative_chip *chip)
+void ae_mic_level_apply(struct creative_chip *chip)
 {
 	int db = (int)chip->mic_level - 90;
 	u32 amp = chip->mic_level ? chip->mic_level : 0x80;
@@ -1163,13 +1163,13 @@ int mic_level_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = clamp_t(long, uv->value.integer.value[0], 0, 99);
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (v == chip->mic_level)
 		return 0;
 	chip->mic_level = v;
-	creative_ae9_mic_level_apply(chip);
+	ae_mic_level_apply(chip);
 	return 1;
 }
 
@@ -1202,7 +1202,7 @@ int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	unsigned int v = uv->value.enumerated.item[0], cur;
 	unsigned long flags;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (v > 1)
@@ -1223,7 +1223,7 @@ int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-void creative_ae9_health_notify(struct creative_chip *chip)
+void ae9_health_notify(struct creative_chip *chip)
 {
 	if (chip->health_ctl && chip->card && !chip->unloading)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &chip->health_ctl->id);
@@ -1250,7 +1250,7 @@ int hu_disp_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	int on = !!uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (on == hu_disp_get_cur(chip))
@@ -1260,7 +1260,7 @@ int hu_disp_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-void creative_ae9_hu_reroute_request(struct creative_chip *chip)
+void ae9_hu_reroute_request(struct creative_chip *chip)
 {
 	chip->hu_reroute = true;
 }
@@ -1282,7 +1282,7 @@ int hu_phantom_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	int on = !!uv->value.integer.value[0];
 	unsigned long flags;
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	/*
@@ -1328,7 +1328,7 @@ int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	bool on = !!uv->value.integer.value[0];
 
-	if (creative_ae9_dead(chip))
+	if (creative_dead(chip))
 		return -ENODEV;
 
 	if (on == chip->hu_auto_hp)
@@ -1339,7 +1339,7 @@ int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-void creative_ae9_hu_controls_add(struct creative_chip *chip)
+void ae9_hu_controls_add(struct creative_chip *chip)
 {
 	int i;
 
@@ -1397,7 +1397,7 @@ void creative_ae9_hu_controls_add(struct creative_chip *chip)
 }
 
 
-void creative_ae9_hb_work(struct work_struct *work)
+void ae9_hb_work(struct work_struct *work)
 {
 	struct creative_chip *chip =
 		container_of(work, struct creative_chip, hb_work.work);
@@ -1438,7 +1438,7 @@ void creative_ae9_hb_work(struct work_struct *work)
 				/* a jack frame by hand (the uv33-36 method): the amp
 				 * safety net leaves it until the amp agrees again */
 				if (tx[p + 1] == 0x03 && f >= 5 && tx[p + 3] == 0x02)
-					creative_ae9_hu_amp_hold(chip);
+					ae9_hu_amp_hold(chip);
 				n = creative_spi_frame_win(chip, tx + p, f, rx, sizeof(rx));
 				hex[0] = '\0';
 				for (j = 0, o = 0; j < min(n, 16); j++)
@@ -1462,9 +1462,9 @@ void creative_ae9_hb_work(struct work_struct *work)
 		}
 		if (time_after_eq(jiffies, chip->hu_next_full)) {
 			chip->hu_next_full = jiffies + msecs_to_jiffies(acm_heartbeat_ms);
-			creative_ae9_hb_windows(chip);
+			ae9_hb_windows(chip);
 		} else {
-			creative_ae9_hb_fast(chip);
+			ae9_hb_fast(chip);
 		}
 		if (acm_heartbeat_ms)
 			queue_delayed_work(chip->wq, &chip->hb_work,

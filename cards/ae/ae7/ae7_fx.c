@@ -3,8 +3,8 @@
 //
 // Sound Blaster AE-7 (experimental): SBX on the AE-7 and the
 // DSP's output block per output, Speaker Config and path, on
-// creative_ae9_fx.c's effects (fx_apply_all_locked() and its senders).
-// #included at the end of creative_ae9_fx.c.
+// ae_fx.c's effects (fx_apply_all_locked() and its senders).
+// #included at the end of ae_fx.c.
 //
 // What Windows sends on the AE-7 (the W2 trace, docs/dev/AE7.md): the same
 // SBX / EQ / headphone-profile messages as on the AE-9, and inside every
@@ -60,7 +60,7 @@ static const struct ae7_spk {
 /* the X-Bass state every block carries: 18 = on (in the DSP's path only), 19 = its level */
 static void ae7_fx_xbass(struct creative_chip *chip, bool lvl)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 
 	if (lvl)
 		fx_send(chip, FX_MID_OUT, 0x19, fx_f32(fx->level[FX_BASS], 100), false);
@@ -78,7 +78,7 @@ static void ae7_fx_xbass(struct creative_chip *chip, bool lvl)
  */
 void creative_ae7_fx_out_block(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 	const struct ae7_spk *spk = &ae7_spk[spk_idx(fx)];
 	unsigned int i;
 
@@ -218,7 +218,7 @@ void creative_ae7_fx_direct(struct creative_chip *chip, bool direct)
  */
 void creative_ae7_probe_done(struct creative_chip *chip)
 {
-	struct creative_ae9_fx *fx = &chip->fx;
+	struct ae_fx *fx = &chip->fx;
 
 	mutex_lock(&chip->ae7.path_mutex);
 	fx->direct = chip->ae7.direct;

@@ -12,13 +12,13 @@ struct seq_file;
 struct work_struct;
 struct snd_kcontrol_new;
 #define HU_SP_TICKS 10
-void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip);
-void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip);
-void creative_ae9_acm_work(struct work_struct *work);
-void creative_ae9_hb_work(struct work_struct *work);
-void creative_ae9_hu_controls_add(struct creative_chip *chip);
-void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp);
-void creative_ae9_mic_boost_apply(struct creative_chip *chip);
+void ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip);
+void ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip);
+void ae9_acm_work(struct work_struct *work);
+void ae9_hb_work(struct work_struct *work);
+void ae9_hu_controls_add(struct creative_chip *chip);
+void ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp);
+void ae_mic_boost_apply(struct creative_chip *chip);
 int hu_vol_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui);
 int hu_vol_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv);
 int hu_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv);
@@ -41,7 +41,7 @@ int hu_auto_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv);
 int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv);
 extern const struct snd_kcontrol_new mic_boost_control;
 extern const struct snd_kcontrol_new mic_level_control;
-struct creative_ae9_fx {		/* SBX effects, creative_ae9_fx.c */
+struct ae_fx {		/* SBX effects, ae_fx.c */
 		bool		direct;		/* Windows' Direct Mode (default on) */
 		bool		sbx;		/* the SBX button; acts with Direct Mode off */
 		bool		on[5];		/* Surround, Dialog+, Smart Vol, Crystalizer, Bass */
@@ -75,7 +75,7 @@ struct creative_ae9_fx {		/* SBX effects, creative_ae9_fx.c */
 		struct snd_kcontrol *kc[48];
 		unsigned int	nkc;
 	};
-struct creative_ae9_cv {		/* Voice Clarity / Voice Morphing, creative_ae9_dsp.c */
+struct ae_cv {		/* Voice Clarity / Voice Morphing, creative_dsp.c */
 		bool		on;		/* "Voice Clarity": mic through the voice processor */
 		bool		fx[3];		/* Acoustic Echo Cancellation, Noise Reduction, Smart Volume */
 		unsigned int	voicefx;	/* Voice Morphing preset, 0 = Neutral (off) */
@@ -86,7 +86,7 @@ struct creative_ae9_cv {		/* Voice Clarity / Voice Morphing, creative_ae9_dsp.c 
 		bool		monitor;	/* "Mic Monitor": the DSP mixes the mic into the output */
 		bool		mon_bound;	/* ADC 0x07 bound for the monitor, no recording */
 		/* the monitor has been on since this DSP load: its off then also
-		 * sends 0x37/0x23 = 1.0 (creative_ae9_mic_monitor_apply) */
+		 * sends 0x37/0x23 = 1.0 (ae_mic_monitor_apply) */
 		bool		mon_used;
 	};
 struct ae9_dac_i2c {
@@ -115,19 +115,19 @@ struct ae9_tail {
 	struct ae9_tail_msg *retry;		/* CREATIVE_TAIL_RETRY_MAX, or NULL: none kept */
 };
 
-/* a head-unit frame: f0 <command> <length> <length bytes> f7 (i2c.c; creative_ae9_seq_run.c) */
+/* a head-unit frame: f0 <command> <length> <length bytes> f7 (i2c.c; creative_seq_run.c) */
 struct ae9_hu_frame {
 	u8 len;
 	u8 d[13];
 };
 
 
-#define CREATIVE_HU_POLL_FRAMES	15	/* Windows' head-unit poll: creative_ae9_hu_poll[] */
+#define CREATIVE_HU_POLL_FRAMES	15	/* Windows' head-unit poll: ae9_hu_poll[] */
 
 /* sized by its initializer, checked in seq_run.c */
-extern const struct ae9_hu_frame *const creative_ae9_hu_poll[];
+extern const struct ae9_hu_frame *const ae9_hu_poll[];
 
-int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
+int ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
 				bool display);
 
 #endif

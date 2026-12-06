@@ -47,7 +47,7 @@ int creative_corb_init(struct creative_chip *chip)
 	u32 ctl;
 
 	/* a new ring: whatever the router chip had selected is unknown now */
-	creative_ae9_r51_reset(chip);
+	creative_r51_reset(chip);
 
 	/* Reuse the rings parked by corb_free() (suspend/resume) */
 	if (!chip->corb_buf && chip->corb_keep) {
@@ -265,7 +265,7 @@ int creative_corb_init(struct creative_chip *chip)
 		 (unsigned long long)chip->corb_dma,
 		 (unsigned long long)chip->rirb_dma);
 
-	if (creative_ae9_gone(chip, "CORB/RIRB start"))
+	if (creative_gone(chip, "CORB/RIRB start"))
 		return -ENODEV;
 	return 0;
 }
@@ -554,7 +554,7 @@ static bool rirb_take(struct creative_chip *chip, struct creative_rirb_entry *ri
 		}
 		if (*fl == RIRB_MARK) {
 			chip->rirb_never++;
-			creative_ae9_health_notify(chip);
+			ae9_health_notify(chip);
 			dev_info_ratelimited(chip->dev, "RIRB entry %u not landed after %u us: given up, watched\n",
 					     i, RIRB_LATE_US);
 			goto give_up;
@@ -639,9 +639,9 @@ static bool rirb_wp_bad(struct creative_chip *chip, u16 raw, const char *where)
 {
 	if (raw != 0xffff)
 		return false;
-	if (!creative_ae9_gone(chip, where)) {
+	if (!creative_gone(chip, where)) {
 		chip->rirb_badwp++;
-		creative_ae9_health_notify(chip);
+		ae9_health_notify(chip);
 		dev_warn_ratelimited(chip->dev, "RIRB: write pointer read all-ones (%s), card still there (%u so far)\n",
 				     where, chip->rirb_badwp);
 	}
@@ -738,7 +738,7 @@ static void creative_corb_hung_check(struct creative_chip *chip, u32 verb)
 	 * own timeouts re-queued it, use-after-free) */
 	if (!chip->unloading)
 		schedule_work(&chip->dead_work);
-	creative_ae9_dead_notify(chip);
+	creative_dead_notify(chip);
 	dev_err(chip->dev, "card stopped answering: %u command timeouts in a row (last verb 0x%08x, %u in all); no more commands until the driver is reloaded (sudo modprobe -r snd-hda-codec-creative && sudo modprobe snd-hda-codec-creative) or the PC is powered off\n",
 		chip->corb_to_run, verb, chip->corb_timeouts);
 }
@@ -809,7 +809,7 @@ static void creative_r51_wait_idle(struct creative_chip *chip)
 }
 
 /* a new router chip (bring-up): nothing selected yet */
-void creative_ae9_r51_reset(struct creative_chip *chip)
+void creative_r51_reset(struct creative_chip *chip)
 {
 	chip->r51_sel = -1;
 	chip->r51_owner = NULL;
@@ -919,7 +919,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 	if (hung_inject_take(chip)) {
 		dev_err(chip->dev, "CORB verb response timeout (verb=0x%08x, injected)\n", verb);
 		chip->corb_timeouts++;
-		creative_ae9_health_notify(chip);
+		ae9_health_notify(chip);
 		creative_corb_hung_check(chip, verb);
 		mutex_unlock(&chip->corb_mutex);
 		return -ETIMEDOUT;
@@ -944,7 +944,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 			/* counts like a timeout: a card whose registers stay
 			 * unreadable still ends up "stopped answering" */
 			chip->corb_timeouts++;
-			creative_ae9_health_notify(chip);
+			ae9_health_notify(chip);
 			creative_corb_hung_check(chip, verb);
 		}
 		mutex_unlock(&chip->corb_mutex);
@@ -1015,7 +1015,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 				 * ours; the marks keep those out by timing */
 				if (!(fl & 0x10) && (fl & 0xf) != (verb >> 28)) {
 					chip->rirb_stray++;
-					creative_ae9_health_notify(chip);
+					ae9_health_notify(chip);
 					dev_warn_ratelimited(chip->dev, "RIRB: answer 0x%08x from codec %u while waiting for codec %u (verb 0x%08x): skipped\n",
 							     res, fl & 0xf, verb >> 28, verb);
 					continue;
@@ -1036,7 +1036,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 		} while (--timeout);
 	}
 
-	if (creative_ae9_gone(chip, "CORB verb")) {
+	if (creative_gone(chip, "CORB verb")) {
 		chip->rirb_send_wp = -1;
 		mutex_unlock(&chip->corb_mutex);
 		return -ENODEV;
@@ -1044,7 +1044,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 	dev_err(chip->dev,
 		"CORB verb response timeout (verb=0x%08x)\n", verb);
 	chip->corb_timeouts++;
-	creative_ae9_health_notify(chip);
+	ae9_health_notify(chip);
 	if (chip->dsp_done && !chip->dma_dumped) {	/* the first timeout of this load */
 		chip->dma_dumped = true;
 		creative_dma_dump(chip, "first command timeout");

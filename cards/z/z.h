@@ -138,6 +138,18 @@ struct z_fx_profile {
 	const struct zxr_infx_state *infx_defaults;
 	bool infx;
 	bool mic_eq;
+	/*
+	 * OutFX profile/defaults. NULL/outfx=false means no OutFX controls and
+	 * no effect requests; Z/Zx/Z SE stay here until measured. The ZxR
+	 * profile lives in cards/z/zxr/zxr_fx.c.
+	 */
+	bool outfx;
+	const s16 *outfx_defaults;
+	unsigned int outfx_default_count;
+	u8 outfx_spk_cfg;
+	s16 outfx_xover;
+	s16 outfx_xbass_spk[3];
+	s16 outfx_xbass_hp[3];
 };
 
 

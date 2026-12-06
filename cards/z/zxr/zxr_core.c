@@ -586,7 +586,6 @@ static int zxr_headphone_config(struct creative_chip *chip);
 #include "zxr_seq.c"
 #include "zxr_fx.c"
 #include "../z_fx.c"
-#include "zxr_outfx.c"
 
 int creative_zxr_unbind_playback(struct creative_chip *chip)
 {

@@ -43,7 +43,7 @@ Z SE is **new in the 2020 INF** (`0028`/`11020028`); it is absent from the
 | Main-codec optical in/out | yes | `Z_CAP_MAIN_OPTICAL`; PCM 3/4 |
 | Alternate DAC map `0xff010200` | yes | `Z_CAP_ALT_DACMAP`, `UseAltDACMapping=1` |
 | ACM / front-panel bundle | **no** | no `Z_CAP_FRONT_PANEL`; header/detect only |
-| 3-source input mux | yes | `SupportedMultiplexInputs=0x7` |
+| 3-source input mux | yes | `SupportedMultiplexInputs=0x7`: front mic, front aux, rear line-in |
 | 600 Ω relay | **no** | no `HPLoad_SelPin`; ZxR only |
 | DBpro second codec | **no** | ZxR only |
 | Direct Stereo / Direct 192 | **[?]** | no `Z_CAP_DIRECT` |
@@ -111,19 +111,21 @@ Do **not** expose these AE-only names:
 Do **not** expose these ZxR-only controls/PCMs:
 
 `Direct Output`, `ACM 600 Ohm Gain`, `Rear RCA In Mute Switch`,
-`Direct Stereo` (`Output Select` item), `Headphone Jack` (unless rear-jack
-detect is confirmed), `ZxR ACM`, `ZxR Direct Stereo`,
+`Direct Stereo` (`Output Select` item), `ZxR ACM`, `ZxR Direct Stereo`,
 `Sound Blaster ZxR DBpro Optical In/Out/Passthrough`,
 `Sound Blaster ZxR DBpro Rear RCA In`, `line_in`, `rear_rca`, `hw:%f,6`,
 `hw:%f,1`. `ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not a Z SE control.
+
+`Headphone Jack` is not in the Z SE golden map; add it only if rear-jack
+detect is confirmed.
 
 ## PCM map
 
 | PCM | Name (target) | Direction | Notes |
 | ---: | --- | --- | --- |
-| 0 | `Sound Blaster Z SE` | playback + capture | 2/6 ch; 44.1/48/88.2/96, 192 kHz for 2 ch; mic capture |
+| 0 | `Sound Blaster Z SE` | playback + capture | 2/6 ch; 44.1/48/88.2/96; 192 kHz for 2 ch and 6-ch ≤96 kHz are targets `[?]`; mic capture |
 | 1 | — | — | Direct Stereo reserved for ZxR |
-| 2 | `Sound Blaster Z SE What U Hear` | capture | 48 kHz, S32, 2/6 ch (6 ch conditional) |
+| 2 | `Sound Blaster Z SE What U Hear` | capture | 48 kHz, S32, 2/6 ch; `what_u_hear_51` only when 6-ch WUH exists, else `what_u_hear` |
 | 3 | `Sound Blaster Z SE Optical In` | capture | main-codec S/PDIF, 44.1–96 kHz |
 | 4 | `Sound Blaster Z SE Optical Out` | playback | main-codec S/PDIF, 44.1–96 kHz, IEC958 |
 | 5 | `Sound Blaster Z SE Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]` |

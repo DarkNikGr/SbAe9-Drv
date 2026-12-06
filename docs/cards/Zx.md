@@ -43,7 +43,7 @@ same pair. The ZxR is the separate `0033`/`11020033` card with the DBpro.
 | Main-codec optical in/out | yes | `Z_CAP_MAIN_OPTICAL`; PCM 3/4 |
 | Alternate DAC map `0xff010200` | yes | `Z_CAP_ALT_DACMAP`, `UseAltDACMapping=1` |
 | ACM / front-panel bundle | yes | `Z_CAP_FRONT_PANEL`, `SupportDriveBay=1` |
-| 3-source input mux | yes | `SupportedMultiplexInputs=0x7` |
+| 3-source input mux | yes | `SupportedMultiplexInputs=0x7`: front mic, front aux, rear line-in |
 | 600 Ω relay | **no** | no `HPLoad_SelPin`; ZxR only |
 | DBpro second codec | **no** | ZxR only |
 | Direct Stereo / Direct 192 | **[?]** | no `Z_CAP_DIRECT`; UI exists but hardware unproven |
@@ -102,16 +102,17 @@ Do **not** expose these ZxR-only controls/PCMs:
 `Sound Blaster ZxR DBpro Rear RCA In`, `line_in`, `rear_rca`, `hw:%f,6`,
 `hw:%f,1`.
 
-`Headphone Jack` is optional on Zx only; it is forbidden on Z and Z SE.
+`Headphone Jack` is optional on Zx only; it is not in the Z/Z SE golden map
+and is only valid there if rear-jack detect is confirmed.
 `ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not the Zx ACM bundle.
 
 ## PCM map
 
 | PCM | Name (target) | Direction | Notes |
 | ---: | --- | --- | --- |
-| 0 | `Sound Blaster Zx` | playback + capture | 2/6 ch; 44.1/48/88.2/96, 192 kHz for 2 ch; ACM/mic capture |
+| 0 | `Sound Blaster Zx` | playback + capture | 2/6 ch; 44.1/48/88.2/96; 192 kHz for 2 ch and 6-ch ≤96 kHz are targets `[?]`; ACM/mic capture |
 | 1 | — | — | Direct Stereo reserved for ZxR |
-| 2 | `Sound Blaster Zx What U Hear` | capture | 48 kHz, S32, 2/6 ch (6 ch conditional) |
+| 2 | `Sound Blaster Zx What U Hear` | capture | 48 kHz, S32, 2/6 ch; `what_u_hear_51` only when 6-ch WUH exists, else `what_u_hear` |
 | 3 | `Sound Blaster Zx Optical In` | capture | main-codec S/PDIF, 44.1–96 kHz |
 | 4 | `Sound Blaster Zx Optical Out` | playback | main-codec S/PDIF, 44.1–96 kHz, IEC958 |
 | 5 | `Sound Blaster Zx Optical Passthrough` | playback | optional, S16, 44.1–96 kHz `[?]` |

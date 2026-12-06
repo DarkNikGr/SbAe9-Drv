@@ -1146,6 +1146,18 @@ static int zxr_set_mic_boost(struct creative_chip *chip, u8 boost)
 				AC_AMP_SET_INPUT | AC_AMP_SET_RIGHT | boost);
 }
 
+/* Master volume through the DSP, as Windows' Mixer/Playback slider does. */
+static int zxr_dsp_spk_volume(struct creative_chip *chip, const u8 volume[2])
+{
+	u32 left = ae9_int_f32((int)volume[0] - ZXR_CAPTURE_ZERO_DB);
+	u32 right = ae9_int_f32((int)volume[1] - ZXR_CAPTURE_ZERO_DB);
+	int err;
+
+	err = zxr_scp(chip, 0x32, 0x02, 0);
+	err = err ?: zxr_scp(chip, 0x32, 0x03, left);
+	return err ?: zxr_scp(chip, 0x32, 0x04, right);
+}
+
 static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
 			   bool enabled)
 {

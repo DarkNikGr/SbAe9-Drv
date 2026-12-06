@@ -75,19 +75,17 @@ be reproduced.
 
 | Control | Windows command(s) | Driver | SBC | Status |
 |---|---|---|---|---|
-| Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp (`SET_AMP_GAIN_MUTE`) | Master | **MISMATCH** |
+| Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp by default; `zxr_dsp_volume=1` sends the 0x32 block | Master | PARTIAL (opt-in exact path) |
 | Digital (S/PDIF) out | **0 SCP** | ALSA endpoint | S/PDIF | HOST |
-| Microphone | `0x37/01/02/03` | HDA amp | Capture | **MISMATCH** |
+| Microphone | `0x37/01/02/03` | `zxr_set_capture()` sends the same 0x37 block + ADC amp | Capture | MATCH |
 | Digital (S/PDIF) in | **0 SCP** | ALSA endpoint | — | HOST |
 | What U Hear | **0 SCP** | ALSA endpoint | — | HOST |
 
-The two mismatches are real: Windows routes the Speakers and Microphone
-mixer sliders through the DSP (`0x32`, `0x37`), while our driver uses the
-HDA converter amp. The audible result is similar, but it is not the same
-path and not sample-for-sample parity. Fixing it requires moving Master to
-`0x32/02..04` (float dB) and Capture to `0x37/01..03`, keeping the DAC amp at
-0 dB, then a hardware A/B. Left unchanged pending hardware (the ZxR is in
-VFIO during this session).
+Windows routes both sliders through the DSP. Capture already matches
+(`0x37/01..03` plus the ADC amp). For playback, the new `zxr_dsp_volume=1`
+option sends `0x32/02..04` and keeps every DAC amp at 0 dB, reproducing the
+Windows path; the default remains the DAC-amp path until the hardware A/B
+(the ZxR is in VFIO during this session).
 
 ## 5. Encoder / Settings
 
@@ -114,6 +112,11 @@ VFIO during this session).
 `sbcommand/card.py`:
 5. Added the **Bookshelf** speaker type (80 Hz crossover), as in the
    Windows Speakers Configuration.
+
+`creative_zxr_core.c` / `creative_zxr_seq.c`:
+6. New `zxr_dsp_volume` module option: routes Master through
+   `0x32/02..04` (float dB) like Windows, with the DAC amps at unity.
+   Default off for the existing path.
 
 Verification: module builds clean (`make`, rc=0); SBC 593 tests OK;
 AudioMon 149 tests OK; `zxr-final` working tree contains the change.

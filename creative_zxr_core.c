@@ -72,6 +72,19 @@ MODULE_PARM_DESC(zxr_d0_wait,
 		 "ZxR: wait 2000 ms after D0 on initial probe (diagnostic)");
 
 /*
+ * Windows routes the Mixer/Playback "Speakers" slider through the DSP
+ * (module 0x32, requests 2/3/4, float dB) and keeps the DAC amp at unity.
+ * Our default keeps the long-standing DAC-amp path; this option selects the
+ * Windows path for an A/B on hardware.
+ */
+static bool zxr_dsp_volume;
+module_param(zxr_dsp_volume, bool, 0644);
+MODULE_PARM_DESC(zxr_dsp_volume,
+		 "ZxR: Master volume through the DSP 0x32 block like Windows (default: DAC amp)");
+static int zxr_dsp_spk_volume(struct creative_chip *chip,
+			      const u8 volume[2]);
+
+/*
  * Direct Stereo follows the output that was selected before it: Headphones
  * routes converter 0x06 to the ACM pin 0x10 (DAC2PORT 0x21, headphone relay),
  * Speakers keeps the front RCA pin 0x0b (DAC2PORT 0x24). This is decided at
@@ -262,6 +275,22 @@ static int zxr_set_dac_volume(struct creative_chip *chip, u8 nid,
 static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 {
 	int err;
+
+	if (zxr_dsp_volume) {
+		u8 unity[2] = { ZXR_VOLUME_MAX, ZXR_VOLUME_MAX };
+
+		/* Windows: DSP 0x32 does the attenuation, DAC amp stays 0 dB. */
+		err = zxr_dsp_spk_volume(chip, volume);
+		err = err ?: zxr_set_dac_volume(chip, ZXR_DAC, unity);
+		err = err ?: zxr_set_dac_volume(chip, ZXR_ACM_PIN_DAC, unity);
+		if (err)
+			return err;
+		err = zxr_set_dac_volume(chip, ZXR_REAR_DAC, unity);
+		if (err)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: rear DAC volume not applied (%d)\n", err);
+		return 0;
+	}
 
 	/* Front and Center/Sub were already programmed by the stereo path. */
 	err = zxr_set_dac_volume(chip, ZXR_DAC, volume);

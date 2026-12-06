@@ -86,8 +86,8 @@ host-only/app data (no driver control).
 | 10 | `Direct Output` | ENUMERATED | `Headphones`, `Speakers` | `Speakers` (inactive until Direct) | O | ZxR | `z_core.c` |
 | 11 | `Headphone Jack` | BOOLEAN, RO | 0/1 (pin sense) | pin-dependent | J | ZxR proven; Z3 [?] | `zxr/zxr.c` / `z_core.c` |
 | 12 | `ACM 600 Ohm Gain` | BOOLEAN | 0/1 | 0 | O | ZxR | `zxr/zxr.c` |
-| 13 | `Mic Monitor Playback Switch` | BOOLEAN | 0/1 | 0 | M | all | `z_core.c` |
-| 14 | `Mic Monitor Playback Volume` | INTEGER, 1 ch | 0..100 | 100 | M | all | `z_core.c` |
+| 13 | `Mic Monitor Playback Switch` | BOOLEAN | 0/1 | 0 | M | all* | `z_core.c` |
+| 14 | `Mic Monitor Playback Volume` | INTEGER, 1 ch | 0..100 | 100 | M | all* | `z_core.c` |
 | 15 | `Input Select` (planned name) | ENUMERATED | Z3: front mic / front aux / rear line-in (3); not exposed on ZxR (1 hardware mux) | [?] | M | Z3 | `z_core.c` + `z/z.c` |
 
 Notes:
@@ -105,7 +105,10 @@ Notes:
   Z/Zx/Z SE 3-source mux (`SupportedMultiplexInputs=0x7`, 02 §4.2). Do not
   call it `Multipurpose Input Select`; that is the AE name.
 - `Headphone Jack` is the ZxR ACM pin 0xf9 sense. Z/Zx/Z SE jack detection
-  is not proven; `Z_CAP_FP_DETECT` is front-panel detect, not HP jack.
+  is not proven; `Z_CAP_FP_DETECT` is front-panel detect, not HP jack. If Zx
+  is confirmed, its ACM jack belongs in `cards/z/zx/zx.c`, not `z_core.c`.
+- `Mic Monitor` is `CREATIVE_CAP_MIC_MON` on AE, but `Z_COMMON_CAPS` does not
+  set it. The ZxR loopback is proven; Z/Zx/Z SE loopback hardware is [?].
 - `ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not a gain stage. Z/Zx/Z SE
   do not have `Z_CAP_600OHM` in `z_cards.c`.
 
@@ -361,6 +364,7 @@ not a 10-band curve. The driver currently exposes only
 | Mic EQ (8 bands) | yes | yes | yes | yes | code shared; §2.2 |
 | Mic EQ presets (`VoiceEq`) | 11 | 0 | 11 | 0 | §4.3 |
 | Speaker setup (level/distance/polarity/bass redirect) | yes | yes | yes | yes | `CREATIVE_CAP_SPK_SETUP` |
+| Mic monitor (DSP loopback) | [?] | [?] | [?] | yes | ZxR proven; `Z_COMMON_CAPS` has no `CREATIVE_CAP_MIC_MON` |
 | Speaker EQ model list | no | no | 33 files | no | §4.4; app-side |
 | Direct Stereo | [?] | [?] | [?] | yes | `CREATIVE_CAP_DIRECT` only ZxR |
 | 600 Ω relay | no | no | no | yes | `Z_CAP_600OHM` only ZxR |
@@ -372,7 +376,8 @@ not a 10-band curve. The driver currently exposes only
 
 | Item | Family-shared (all four) | Card-only |
 | --- | --- | --- |
-| Master volume/switch, capture, InFX, OutFX, speaker setup, Scout, SBX, Mic EQ, monitor, Output Select | yes | — |
+| Master volume/switch, capture, InFX, OutFX, speaker setup, Scout, SBX, Mic EQ, Output Select | yes | — |
+| Mic monitor | all* (ZxR proven; Z3 loopback [?]) | — |
 | `Direct Output` | — | ZxR (`CAP_DIRECT`) |
 | `ACM 600 Ohm Gain` | — | ZxR (`Z_CAP_600OHM`, GPIO 1) |
 | `Headphone Jack` | — | ZxR proven; Z3 [?] |
@@ -384,6 +389,7 @@ not a 10-band curve. The driver currently exposes only
 | DBpro PCM 3/6 | — | ZxR |
 | Optical PCM 3/4/5 | family (main-codec vs DBpro path) | ZxR path DBpro; Z3 path main codec |
 | `Speaker Distance` base | family control | ZxR 220 µs; Z3 198 µs |
+| Line-out max clamp | — | Z/Zx/Z SE −1 dB (`LineOutEx*_MaxVolume`); ZxR none |
 | 600 Ω, DBpro, I²S/ASI | — | ZxR (`zxr.c`, `zxr_pcm.c`) |
 
 ### 4.7 Host-only / app-only

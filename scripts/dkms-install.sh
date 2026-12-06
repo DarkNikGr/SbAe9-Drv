@@ -184,6 +184,10 @@ ZXR_UDEV=/etc/udev/rules.d/00-zxr-override.rules
 ZXR_PW_RULE=/etc/udev/rules.d/89-zxr-pipewire.rules
 PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
 PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
+Z_PW_RULE=/etc/udev/rules.d/89-z-pipewire.rules
+Z_PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-z.conf
+Z_PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-z-output.conf
+Z_SHARE=/usr/share/creative-ae9/z
 DRACUT=/etc/dracut.conf.d/ae9-omit.conf
 ML=/etc/modules-load.d/creative-ae9.conf
 MLSRC=$SRC/config/ae/ae9/ae9-modules-load.conf
@@ -191,7 +195,7 @@ MANIFEST=/var/lib/creative-ae9/installed-files
 BIN=/usr/local/bin
 DDL_SRC=$SRC/scripts/z/zxr/zxr-ddl-bridge.sh
 DDL_BRIDGE=$BIN/zxr-ddl-bridge
-CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$DRACUT")
+CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$Z_PW_RULE" "$Z_PROFILE_SET" "$Z_PROFILE_PATH" "$Z_SHARE/00-z-override.rules" "$Z_SHARE/README.md" "$DRACUT")
 MANAGED=("${CONFIG_FILES[@]}" "$ML" "$DDL_BRIDGE")
 
 TOUCHED=()
@@ -603,9 +607,19 @@ zxr_config_install() {
 	install_copy "$SRC/config/z/zxr/creative-zxr-output.conf" "$PROFILE_PATH" 644
 }
 
+z_config_install() {
+	echo "Z-family config (profile active; driver override inactive until Z support):"
+	install_copy "$SRC/config/z/z/89-z-pipewire.rules" "$Z_PW_RULE" 644
+	install_copy "$SRC/config/z/z/creative-z.conf" "$Z_PROFILE_SET" 644
+	install_copy "$SRC/config/z/z/creative-z-output.conf" "$Z_PROFILE_PATH" 644
+	install_copy "$SRC/config/z/z/00-z-override.rules" "$Z_SHARE/00-z-override.rules" 644
+	install_copy "$SRC/config/z/z/README.md" "$Z_SHARE/README.md" 644
+}
+
 shared_config_install() {
 	echo "initramfs/early-load wiring:"
 	install_copy "$SRC/config/ae/ae9/ae9-omit.conf" "$DRACUT" 644
+	z_config_install
 }
 
 config_remove() {

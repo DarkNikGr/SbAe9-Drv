@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Sound Blaster Z family: hand the card (PCI 1102:0012, subsystem
+# 0023/0024/0025/0027/0028) to snd-hda-codec-creative instead of
+# snd_hda_intel.
+#
+# INACTIVE: the Z-family bring-up is not enabled yet, so this file is shipped
+# under /usr/share/creative-ae9/z/, not /etc/udev/rules.d/. Copy it (and the
+# matching modprobe override) only when the driver advertises Z support;
+# otherwise the card would be claimed by a driver that refuses it and would
+# lose audio. The ZxR (0033) has its own active rule.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0012", ATTR{subsystem_device}=="0x002[34578]", ATTR{driver_override}="snd-hda-codec-creative", RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"

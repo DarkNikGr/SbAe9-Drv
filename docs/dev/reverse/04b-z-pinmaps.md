@@ -11,12 +11,12 @@ which is newer than the 0074 INF used by 04.
 |---|---|
 | `INF75` | `/tmp/opencode/zxr0075/pf/Creative/Sound Blaster Z Series Driver/SBZZxRDriver/Driver/ctHda.inf` — extracted with `innoextract -s -d /tmp/opencode/zxr0075 /home/darknik/work/zxr-v2-win/master_x/tmp/ZDriver/SBZxRDriverInstaller.exe`; sha256 `ec3b57aabe9f6a58310cbeb4d8238bd7af513d14865b0fae8e768ef04a17c2f3`; `DriverVer=12/01/2020, 6.0.102.0075` (`:17`) |
 | `INI75` | same directory, `ctHda.ini`; sha256 `308e0d1970073adf950a2d3dc4a1833ef1e2d34505e7651f2661c458ca9522a6`; `Ver=1.02.0075` (`:6`) |
-| `INF74` | `/home/darknik/work/zxr-v2-win/release/SBZxRDriverInstaller_x/pf/Creative/Sound Blaster Z Series Driver/SBZZxRDriver/Driver/ctHda.inf` — sha256 of the payload is the 0074 package |
+| `INF74` | `/home/darknik/work/zxr-v2-win/release/SBZxRDriverInstaller_x/pf/Creative/Sound Blaster Z Series Driver/SBZZxRDriver/Driver/ctHda.inf` — 0074 INF, used only for the 0074→0075 diff |
 | `INF14` | `/home/darknik/work/zxr-v2-win/cd/Audio/program files/Creative/Sound Blaster Z-Series/Program/Driver/ctHda.inf` — 2014 `6.0.102.0032`; `grep -c "PinConfig\11020027"` → `0` |
 | `CA617` | upstream `sound/hda/codecs/ca0132.c`, Linux `v6.17`, local copy `/tmp/opencode/ca0132_617.c`; no in-tree source exists on this host (`find /usr/src /home/darknik/work -name patch_ca0132.c` → empty) |
 | `ZXR` | `/home/darknik/work/zxr-final/cards/z/zxr/` — the working ZxR reference |
-| `ZH` | `/home/darknik/work/zxr-final/cards/z/z.h` — current planned descriptor |
-| `ZC` | `/home/darknik/work/zxr-final/cards/z/z_cards.c` — current empty table |
+| `ZH` | `/home/darknik/work/zxr-final/cards/z/z.h` — current family header |
+| `ZC` | `/home/darknik/work/zxr-final/cards/z/z_cards.c` — current populated Z card table; audit in §10 |
 
 `diff -u INF74 INF75` changes **only** `DriverVer`; `diff -u INI74 INI75`
 changes **only** `Ver=`. Therefore every line number below is also valid for
@@ -33,7 +33,7 @@ offsets. `[E]` = quoted, `[D]` = decoded, `[?]` = unknown.
 ## 1. New findings vs 04
 
 1. **`0027` has no `PinConfig` block at all** in 0075 and 2014
-   (`grep -c 'PinConfig\\11020027' INF75` → `0`; `INF14` → `0`; `INF75:689–731` contains
+   (`grep -c 'PinConfig\11020027' INF75` → `0`; `INF14` → `0`; `INF75:689–731` contains
    only `0023`, `0024`, `0025`, `0028`). It therefore inherits the global
    `[PinConfig.AddReg]` block (`INF75:667–684`). The inherited values have
    the **same default-device / connection-type / location** as the `0023`
@@ -79,10 +79,28 @@ Recon3D codec (`INF14:83`). A `0010` card must be selected by its codec SSID,
 not by `pci_subsys`. `z_card_by_pci(0x0010)` returning NULL is correct;
 `z_card_by_codec(0x11020023/24/27)` covers a Z that happens to use `0010`.
 
-`ZC:8–16` already models the three Z PCI/codec pairs as three rows with the
+`ZC:45–74` already models the three Z PCI/codec pairs as three rows with the
 same `id`; that is the right shape because `0027` needs a different
 `pincfg` (§3). The DBpro is not a PCI row (`003F` is a codec), so it must be
 a sub-descriptor of `Z_CARD_ZXR`, not an entry in `z_cards[]`.
+
+### 2.1 Encoding map (INF data -> HDA/CA0113 access)
+
+| Data class | Example INF key | Applied as | Scope |
+|---|---|---|---|
+| `Config_<NID>` | `PinConfig\11020023,Config_0B` | `AC_VERB_SET_CONFIG_DEFAULT_BYTES_0..3` (`0x71c..0x71f`) at pin NID; `snd_hda_apply_pincfgs()` (`CA617:9723/9727`) | C |
+| `ConfigEx_<NID>` | `PinConfig\11020023,ConfigEx_0B` | no standard HDA verb; Windows-driver-private (`INF75:668–750`) | C |
+| GPIO path 0 | `CodecConfig\11020023,ExternalDACReset_Pin` | NID 1 `SET_GPIO_DATA 0x715`, `SET_GPIO_DIRECTION 0x717`, `SET_GPIO_MASK 0x716`; reads `0xf15/0xf16/0xf17` (`06-gpio-relay.md:220–245`) | C |
+| GPIO path 1 | `CodecConfig\11020023,Front_MutePin` | CA0113 `BAR2+0x320`: low byte pin, bit 8 value (`CA617:3655–3665`) | C |
+| DAC2PORT | not in INF | NID `0x15`, `0x717`=param `0x0d`, `0x718`=value (EX path; `CA617:1795–1813`, `4719`) | C |
+| `AltDACMapping` | `CodecConfig\11020023,AltDACMapping` | route-table selection, no single verb (`14-routing:130–180`) | Z3 |
+| Optical pin | `PinConfig` NID `0x0c/0x0d/0x0e` | `SET_PIN_WIDGET_CONTROL 0x707` at the pin NID (`ZXR/zxr_pcm.c:1100/1156`) | C |
+| Jack sense | not in INF | `GET_PIN_SENSE 0xf09` at `0x0f/0x10/0x12`; `SET_UNSOLICITED_ENABLE 0x708` if used | C |
+| Speaker delay | `CalibDelay` | DSP `0x96` request `0x31..0x36`, float seconds (`CA617:658–663`, `7806–7809`) | C |
+| ADC/DAC node | not in INF | converter NIDs `0x02..0x0a`; stream-format/channel verbs on the converter (`CA617:9704–9822`) | F/C |
+
+All values in §3 are card data (`C`); the family helper applies them. The
+GPIO **transport** is family-shared (`F`), the pin map is `C`/`Z3`.
 
 ## 3. `PinConfig` — effective values per card
 
@@ -448,12 +466,12 @@ semicolon-separated.
 
 ```csv
 card,pci_subsys,codec_ssid,pincfg_set,pincfg_lines,gpio_lines,dacmap_lines,delay_lines,out_pins,out_spk,out_hp,dac2port_spk,dac2port_hp,delay_us_FL_FR_C_LFE_RL_RR,alt_dacmap,optical_cad,optical_out_nid,optical_in_nid,dbpro,600ohm,192ksr_pin,caps
-Z0023,0x0023,0x11020023,zbase,689-698,760-765,814-816,911,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT|FRONT_PANEL
-Z0024,0x0024,0x11020024,zbase,700-709,767-772,818-820,914,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT|FRONT_PANEL
-Z0027,0x0027,0x11020027,z27_global,none(667-684),781-786,826-828,920,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT|FRONT_PANEL
+Z0023,0x0023,0x11020023,zbase,689-698,760-765,814-816,911,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT
+Z0024,0x0024,0x11020024,zbase,700-709,767-772,818-820,914,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT
+Z0027,0x0027,0x11020027,z27_global,none(667-684),781-786,826-828,920,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT
 ZX0025,0x0025,0x11020025,zbase,711-720,774-779,822-824,917,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT|FRONT_PANEL
-ZSE0028,0x0028,0x11020028,zbase,722-731,789-794,830-832,923,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT|FRONT_PANEL
-ZXR0033,0x0033,0x11020033,zxr,733-750,797-811,834-837,935-936,2;3;5,1;1;0,0;1;1,0x24,0x21,0;0;220;220;220;220,0xff010200(unused),2,0x0c,0x0e,yes,yes,4,DBPRO|600OHM|I2S_DAC|SURROUND_RELAY|192KSR
+ZSE0028,0x0028,0x11020028,zbase,722-731,789-794,830-832,923,7;4;1,0;1;1,1;1;0,0x18,0x12,198;198;0;0;0;0,0xff010200,1,0x0c|0x0d,0x0e,no,no,1,MAIN_OPTICAL|ALT_DACMAP|HPAMP_SHDN|192KSR|FP_DETECT
+ZXR0033,0x0033,0x11020033,zxr,733-750,797-811,834-837,935-936,2;3;5,1;1;0,0;1;1,0x24,0x21,0;0;220;220;220;220,0xff010200(unused),2,0x0c,0x0e,yes,yes,4,DBPRO|600OHM|I2S_DAC|SURROUND_RELAY|192KSR|FRONT_PANEL|DIRECT
 ```
 
 `optical_out_nid=0x0c|0x0d` means both are configured; the physical one is
@@ -464,29 +482,31 @@ is the proposed §10.4 set.
 
 The tree changed while this document was written: `z.h` now has the full
 `Z_CAP_*` set and `z_cards.c` is populated. This section audits the current
-table against 0075, rather than proposing a table from scratch.
+table against 0075, rather than proposing a table from scratch. Snapshot:
+2026-12-06 20:35 local; re-check the line numbers before applying, because
+`z.h`/`z_cards.c` are being edited by the family workstream.
 
 ### 10.1 Current fields
 
-`z.h:120–144` (`struct z_card_desc`):
+`z.h:205–229` (`struct z_card_desc`, current working tree; field names are stable, line numbers move):
 
 | Field | Line | Covers |
 |---|---|---|
-| `id` | `121` | `Z_CARD_Z/ZX/ZSE/ZXR` (`:13–18`) |
-| `pci_subsys`, `codec_ssid` | `122–123` | identity |
-| `name`, `driver_id` | `124–125` | ALSA names |
-| `z_caps` | `126` | `Z_CAP_*` only (separate from `creative_board.caps`) |
-| `pincfg`, `pincfg_count` | `127–128` | pin config |
-| `out_pins/out_spk/out_hp` | `129–131` | output-switch GPIO |
-| `dac2port_spk/hp` | `132–133` | ChipIO param `0x0d` |
-| `calib_delay_us` | `134` | **one** delay, not six |
-| `main_cad`, `dbpro_cad`, `dbpro_ssid` | `135–137` | codec addresses |
-| `firmware_name`, `dsp_ready_addr` | `138–139` | DSP load |
-| `direct_capable` | `140` | Direct switch |
-| `pmr1_snsp`, `pmr1_pdsns` | `141–142` | PMR1 bits |
-| `line_out_clamp` | `143` | `LineOutEx*_MaxVolume` |
+| `id` | `206` | `Z_CARD_Z/ZX/ZSE/ZXR` (`:13–18`) |
+| `pci_subsys`, `codec_ssid` | `207–208` | identity |
+| `name`, `driver_id` | `209–210` | ALSA names |
+| `z_caps` | `211` | `Z_CAP_*` only (separate from `creative_board.caps`) |
+| `pincfg`, `pincfg_count` | `212–213` | pin config |
+| `out_pins/out_spk/out_hp` | `214–216` | output-switch GPIO |
+| `dac2port_spk/hp` | `217–218` | ChipIO param `0x0d` |
+| `calib_delay_us` | `219` | **one** delay, not six |
+| `main_cad`, `dbpro_cad`, `dbpro_ssid` | `220–222` | codec addresses |
+| `firmware_name`, `dsp_ready_addr` | `223–224` | DSP load |
+| `direct_capable` | `225` | Direct switch |
+| `pmr1_snsp`, `pmr1_pdsns` | `226–227` | PMR1 bits |
+| `line_out_clamp` | `228` | `LineOutEx*_MaxVolume` |
 
-`z.h:20–37` now defines `Z_CAP_INPUTS`, `Z_CAP_SURROUND`, `Z_CAP_SBX`,
+`z.h:27–44` now defines `Z_CAP_INPUTS`, `Z_CAP_SURROUND`, `Z_CAP_SBX`,
 `Z_CAP_EQ`, `Z_CAP_CV`, `Z_CAP_SPK_SETUP`, `Z_CAP_DIRECT` in addition to the
 ten caps used below.
 
@@ -503,9 +523,9 @@ pins, per-channel delay, PCM count, `HPLoad`/`192KSR` pins, `ConfigEx`.
 | `0033` `pincfg` | `zxr_pincfgs[]` (`:25–35`, used `:96`) | exactly `INF75:733–750` | **correct**, no change |
 | `0027` `pincfg` | `NULL`, count `0` (`:69`) | global `INF75:667–684` is explicit, not “no config” | **add `z_pincfg_z27[]`**; `NULL` leaves codec defaults, not the INF block |
 | `Z_SUBFAMILY_Z_CAPS` | `:39–40` lacks `Z_CAP_192KSR` | Z group has `ExternalDAC_192KSR_SelPin` (`INF75:762…`) | **add `Z_CAP_192KSR`** |
-| `Z_CAP_FRONT_PANEL` | Zx (`:77`) and ZxR (`:95`) only | Z/Zx/Z SE have `SupportDriveBay=1`; ZxR has `0` but an external ACM | define cap as **ACM bundle** (current behaviour) or split `Z_CAP_FP_HEADER`; comment at `z.h:28` is ambiguous |
+| `Z_CAP_FRONT_PANEL` | Zx (`:77`) and ZxR (`:95`) only | Z/Zx/Z SE have `SupportDriveBay=1`; ZxR has `0` but an external ACM | define cap as **ACM bundle** (current behaviour) or split `Z_CAP_FP_HEADER`; comment at `z.h:35` is ambiguous |
 | `Z_CAP_DIRECT` | ZxR only (`:43`) | INF registers `DirectOut` for every `SoundCore3D` model (`INF75:364–369`) | **verify on Z/Zx/Z SE**; if Direct works there, add to `Z_SUBFAMILY_Z_CAPS` |
-| `calib_delay_us` | `198` Z (`:53/:62/:72/:81/:90`), `220` ZxR (`:99`) | Z `{198,198,0,0,0,0}`; ZxR `{0,0,220,220,220,220}` | **change field to `u16 calib_delay_us[6]`** (`z.h:134`) |
+| `calib_delay_us` | `198` Z (`:53/:62/:72/:81/:90`), `220` ZxR (`:99`) | Z `{198,198,0,0,0,0}`; ZxR `{0,0,220,220,220,220}` | **change field to `u16 calib_delay_us[6]`** (`z.h:219`) |
 | `out_pins` | `{7,4,1}` Z (`:51…`), `{2,3,5}` ZxR (`:97`) | in-tree only; Z pin 1 conflicts with `192KSR` | keep as provisional; capture §11 item 5 |
 | `dac2port_spk/hp` | `0x18/0x12` Z, `0x24/0x21` ZxR | in-tree, not INF | keep; Z Direct value unknown (§11 item 4) |
 | `0027` caps / clamp / PMR1 | `Z_SUBFAMILY_Z_CAPS`, clamp `true`, `pmr1_snsp=0` (`:68/:73–74`) | same GPIO/DAC/DriverSettings as 0023; clamp present; `PMR1_SNSP=0` | **correct** |
@@ -544,26 +564,26 @@ static const struct z_gpio z_gpio_z[Z_GPIO_NR] = {
     [Z_GPIO_192KSR]        = {1, true, false, false, false, 1},
     [Z_GPIO_FP_DETECT]     = {2, true, true,  true,  true,  0xff},
     [Z_GPIO_HPAMP_SHDN]    = {4, true, true,  false, true,  1},
-    [Z_GPIO_FRONT_MUTE]    = {7, true, true,  false, false, 1},
+    [Z_GPIO_FRONT_MUTE]    = {7, true, true,  false, false, 0},
 };
 
 /* ZxR: INF75:797-811. */
 static const struct z_gpio zxr_gpio[Z_GPIO_NR] = {
     [Z_GPIO_EXT_DAC_RESET] = {0, true, true, false, false, 1},
     [Z_GPIO_HPLOAD]        = {1, true, true, false, false, 1},
-    [Z_GPIO_FRONT_MUTE]    = {2, true, true, false, true,  0},
-    [Z_GPIO_SURROUND_MUTE] = {3, true, true, false, true,  0},
+    [Z_GPIO_FRONT_MUTE]    = {2, true, true, false, true,  1},
+    [Z_GPIO_SURROUND_MUTE] = {3, true, true, false, true,  1},
     [Z_GPIO_192KSR]        = {4, true, true, false, false, 1},
-    [Z_GPIO_HP_MUTE]       = {5, true, true, false, true,  0},
+    [Z_GPIO_HP_MUTE]       = {5, true, true, false, true,  1},
 };
 ```
 
-The `active_high` field is `1` where logical 1 asserts the named function,
-`0` where logical 1 deasserts it (inverted mute/HPLoad), `0xff` unknown. For
-Z `HPAMP_SHDN`, `1` is “amp enabled”, so `active_high=1` is the inverse of
-the name; the field comment must say “assert = logical 1”. The `vendor` field
-is the INF path flag (`0` = NID 1 verbs, `1` = BAR2 `0x320`). See §4 for the
-exact raw values and line refs.
+The last field is `on_value`: the logical value for the **enabled / unmuted /
+run / 192 kHz / 600 Ω** state. For a mute pin it is the value that unmutes,
+not the value that mutes. `0xff` = unknown. This makes Z front mute (`0` =
+unmuted) and ZxR front mute (`1` = unmuted) explicit without a per-pin
+inversion rule. The `vendor` field is the INF path flag (`0` = NID 1 verbs,
+`1` = BAR2 `0x320`). See §4 for the exact raw values and line refs.
 
 **Optical / ADC / DBpro fields**:
 
@@ -611,7 +631,7 @@ on Zx/ZxR, which is the **ACM** interpretation.
 
 ### 10.4 Cap assignment table (current names)
 
-| Cap (`z.h:20–37`) | Z `0023/24/27` | Zx `0025` | Z SE `0028` | ZxR `0033` | Evidence |
+| Cap (`z.h:27–44`) | Z `0023/24/27` | Zx `0025` | Z SE `0028` | ZxR `0033` | Evidence |
 |---|---|---|---|---|---|
 | `Z_CAP_DBPRO` | — | — | — | yes | `INF75:59`, CAD 2 |
 | `Z_CAP_600OHM` | — | — | — | yes | `INF75:803` |
@@ -631,7 +651,7 @@ on Zx/ZxR, which is the **ACM** interpretation.
 | `Z_CAP_SPK_SETUP` | yes | yes | yes | yes | core |
 | `Z_CAP_DIRECT` | verify | verify | verify | yes | `INF75:364–369` |
 
-`Z_CAP_192KSR` is the one **definite** current-table gap: the Z group has
+`Z_CAP_192KSR` is the one **definite cap** gap: the Z group has
 `ExternalDAC_192KSR_SelPin` (`INF75:762/769/776/783/791`) but the macro
 `Z_SUBFAMILY_Z_CAPS` does not include the cap. The other “missing” bits are
 policy/verification items, not INF contradictions.
@@ -651,6 +671,13 @@ policy/verification items, not INF contradictions.
 | `zxr/zxr_*.c` | DBpro + PCM 3/5/6, 600 Ω, I2S, surround relay, 192KSR pin 4, 220 µs, PLL | Z pincfg/GPIO |
 | `zx/zx.c` | ACM/front-panel quirks | shared Z data |
 | `zse/zse.c` | ID/bundle quirks | shared Z data |
+
+`creative_board` already has `.family = CREATIVE_FAMILY_Z` and a `.z` pointer
+(`cards/common/creative_board.h:123–138`). `z_cards.c:132–159` defines
+`creative_board_z/zx/zse` with `.z = &z_cards[0/3/4]` and `.caps = 0`;
+`creative_board_zxr` remains in `zxr/zxr_core.c:2222`. The Z bits live in
+`z_caps`, not `creative_board.caps`, so the generic engine must test
+`z_caps` for Z-family features and the common `caps` only for generic ones.
 
 The current `z_cards.c` already puts the arrays in the family table, which is
 correct. The only “family” logic that must not become card code is the

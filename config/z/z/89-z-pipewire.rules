@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Match a Z-family card only when snd-hda-codec-creative owns it. The
+# subsystem range covers Z (0023/0024/0027), Zx (0025) and Z SE (0028);
+# the ZxR (0033) has its own 89-zxr-pipewire.rules.
+#
+# PipeWire reads ACP_PROFILE_SET once, when it first emits the card as an
+# ACP device, so match both add and change.
+SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*", ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012", ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x002[34578]", DRIVERS=="snd-hda-codec-creative", ENV{ACP_PROFILE_SET}="creative-z.conf"

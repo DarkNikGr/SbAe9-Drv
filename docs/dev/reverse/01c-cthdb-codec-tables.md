@@ -9,7 +9,7 @@ Source paths:
 ```
 /tmp/zxr_mx3/pf/Creative/Sound Blaster Z Series Driver/SBZZxRDriver/Driver/AMD64/ctHDb.sys   (0075)
 release/.../AMD64/ctHDb.sys                                                                  (0074, same .text/.data)
-cd/Audio/program files/Creative/Sound Blaster Z-series/Program/Driver/AMD64/ctHDb.sys        (2014, 6.0.102.0032)
+cd/Audio/program files/Creative/Sound Blaster Z-Series/Program/Driver/AMD64/ctHDb.sys        (2014, 6.0.102.0032)
 ```
 
 Address convention: ImageBase `0x10000`, so `VA = RVA + 0x10000`; file offsets are
@@ -23,8 +23,8 @@ raw offsets in the AMD64 binary. Both `ctHDb` builds have the same table VAs;
 1. `ctHDb` sends **two** init streams at codec start:
    - a **codec-type table on CAD 1** (the main CA0132), selected by the registry
      value `CodecType_<SSID>`: `Recon3D` 21 dwords, `Zx` 37 dwords, `ZxR` 20 dwords;
-   - a **248-dword table on CAD 2** (the DBpro second codec), sent when the second
-     codec SSID also matches `1102xxxx`.
+   - a **248-dword table on CAD 2** (the DBpro second codec), sent when a
+     second SSID field matches `1102xxxx`.
    The top nibble of every dword is the HDA codec address: 1 = main codec,
    2 = DBpro. This matches the Linux constants `ZXR_MAIN_CAD 1` and
    `ZXR_DBPRO_CAD 2` (`cards/z/zxr/zxr_core.c:13`, `cards/z/zxr/zxr.h`).
@@ -91,9 +91,10 @@ Command Output) at `0x11f6c`, setting `BAR+0x68` bit 1 before and bit 0 after
 `InitVerbs_<SSID>` is a per-device registry extension; no INF writes it.
 
 `ctHDb` is a **lower filter of `hdaudbus`** (`ctHda.inf [HDABusFilter.AddReg]`,
-`LowerFilters=cthdb`), so this runs at bus/codec start, before the `ctHda`
-function driver's `cthda` init and FLS load. In Linux the equivalent insertion
-point is the top of `zxr_prepare_codec()` (`cards/z/zxr/zxr_seq.c:538`), before
+`LowerFilters=cthdb`), so in the Windows stack it runs at bus/codec start,
+before the `ctHda` function driver's codec init and FLS load (the exact
+interleaving is inferred; see §6). In Linux the equivalent insertion point is
+the top of `zxr_prepare_codec()` (`cards/z/zxr/zxr_seq.c:538`), before
 `zxr_init_verbs()` (`:617`) and before `creative_zxr_load_firmware()`
 (`cards/z/zxr/zxr_core.c:2058`).
 
@@ -104,15 +105,15 @@ point is the top of `zxr_prepare_codec()` (`cards/z/zxr/zxr_seq.c:538`), before
 Reference code:
 
 - `zxr_init_verbs()` — `cards/z/zxr/zxr_seq.c:114`, **43** node-`0x15`/CAD-1
-  entries (the ctHda default-patch tail plus 12 extras).
+  entries (largely the ctHda default-patch tail plus extras).
 - `zxr_pll()` — `cards/z/zxr/zxr_seq.c:66` (8051 address + PLL/PMU write);
   called with `0x49/0x88` at `:616` and with the clock registers at `:225/:237`.
 - `0x70a = 1` — `cards/z/zxr/zxr_seq.c:613`;
   `0x70a = 0` — `cards/z/zxr/zxr_core.c:2202` (shutdown only).
 - No Z-family file sends `0x7a1/0x7a2/0x7a3`, `0x218`, `0x73e`, `0x503`,
-  `0x522`, `0x523`, `0x78c` or `0x78b`. `0x793` exists only as the AE constant
-  `CREATIVE_VERB_SET_NODE_WORD_LO` (`cards/common/creative_seq.h:34`) and has no
-  Z caller.
+  `0x522`, `0x523`, `0x78c` or `0x78b`. `0x793` exists only as the AE-9
+  constant `CREATIVE_VERB_SET_NODE_WORD_LO` (`cards/common/creative_seq.h:34`)
+  and has no Z caller.
 - The tree has no `z_seq.c`/`z_core.c` yet; the existing names are
   `cards/z/z/z.c` (Z/Zx/Z SE card file, currently empty), `cards/z/z_cards.c`
   (descriptors) and `cards/z/zxr/zxr_{seq,core}.c`.
@@ -120,6 +121,10 @@ Reference code:
 Status legend: **present** = same CAD/node/verb/value is already sent;
 **helper** = the verb mechanism exists but this value/sequence does not;
 **missing** = no Z-family code sends it.
+
+Across the 78 CAD-1 entries (21+37+20): **3 present** (`0x70a=1` once per
+table), **3 shutdown-only** (`0x70a=0` at the end of each table), **16 helper**
+(`0x70d`/`0x70c` values), and **56 fully missing**.
 
 #### Recon3D table (`VA 0x16310`, file `0x4310`)
 
@@ -236,11 +241,11 @@ Of the 20 ZxR dwords, **16 occur verbatim in the Zx table** (ZxR indices
 0x11570d44  node 0x15  verb 0x70d  val 0x44
 ```
 
-The Zx table has 21 dwords not in ZxR: the node `0x03` and node `0x05`
-`7a1/7a2/7a3` triples, the node `0x09` triple, `0x78c/0x78b`, the
-`0x70d=0x40/0x41/0x45` + `0x70c=0x02` PLL groups, `0x503=0x90`,
-`0x523=0x93`, and `0x522=0x90`. **ZxR is not a superset of Zx and vice
-versa; keep both tables.**
+The Zx table has 21 dwords not in ZxR: the node `0x03`, `0x05` and `0x09`
+`7a1/7a2/7a3` triples (9), `0x78c/0x78b` (2), the `0x70d=0x40/0x41/0x45`
++ `0x70c=0x02` groups (6), `0x70d=0x43` (1), `0x503=0x90` (1),
+`0x523=0x93` (1), and `0x522=0x90` (1). **ZxR is not a superset of Zx and
+vice versa; keep both tables.**
 
 ### 3.3 Family-shared vs card-only
 
@@ -249,7 +254,7 @@ versa; keep both tables.**
 | Zx table | 37 | Z, Zx, Z SE (`0023/24/25/27/28`) | `cards/z/z_seq.c` — new `z_send_type_verbs()` |
 | ZxR table | 20 | ZxR (`0033`) | `cards/z/zxr/zxr_seq.c` — new `zxr_send_type_verbs()` |
 | Recon3D table | 21 | Recon3D, not Z | none (n/a) |
-| DBpro table | 248 | ZxR + DBpro (`003F`) | `cards/z/zxr/zxr_seq.c` — new `zxr_dbpro_init()` |
+| DBpro table | 248 | ZxR with DBpro (`003F`, codec 2) | `cards/z/zxr/zxr_seq.c` — new `zxr_dbpro_init()` |
 
 The Zx table is the family-shared Z/Zx/Z SE payload. The ZxR table and the
 248-dword DBpro table are card-only (ZxR). No table is shared with AE.
@@ -286,6 +291,11 @@ because every entry is CAD 2.** Linux currently has no CAD-2 init: the DBpro
 functions only wake nodes and configure capture (`creative_zxr_dbpro_ready()`,
 `zxr_line_in_apply_locked()`), but never send this block.
 
+This corrects 01b's "shared post-init" wording: the second-SSID trigger and the
+CAD-2 encoding identify the table as the **DBpro codec init**, not a block sent
+to every Z card. A Z / Zx / Z SE system has no second `1102xxxx` codec, so it
+never sends the 248 dwords.
+
 Target: `zxr_dbpro_init()` in `cards/z/zxr/zxr_seq.c`, called once when
 `codec_ok_mask & BIT(ZXR_DBPRO_CAD)`. The safest existing call sites are
 `creative_zxr_dbpro_ready()` after the CAD-2 wake, or `zxr_prepare_codec()`
@@ -296,7 +306,6 @@ after `zxr_hda_start()` confirmed codec 2; the Windows order (bus init, before
 Per-entry dump (index, file offset, dword):
 
 ```
-node histogram: {1: 1, 5: 3, 7: 3, 8: 3, 9: 3, 11: 1, 12: 5, 13: 1, 14: 5, 15: 1, 16: 1, 17: 4, 18: 1, 19: 1, 21: 213, 23: 1, 24: 1}
 000 0x04460 0x21570d09 | 001 0x04464 0x21570c23 | 002 0x04468 0x21570a01 | 003 0x0446c 0x21570df0
 004 0x04470 0x21570efe | 005 0x04474 0x21570775 | 006 0x04478 0x215707d3 | 007 0x0447c 0x21570709
 008 0x04480 0x21570753 | 009 0x04484 0x215707d4 | 010 0x04488 0x215707ef | 011 0x0448c 0x21570775
@@ -393,19 +402,22 @@ in 0074/0075 (2014: `ctx+0x2dc`).
 
 Minimum Windows-parity sequence:
 
-1. Send the **Zx 37-dword table** to CAD 1 (node/verb/value as in §2).
-2. Load **row 0** (`90ba1de2…`, 655,436 B), then **row 1** (432 B) via the
+1. Send the **Zx 37-dword table** to CAD 1 (node/verb/value as in §2), at the
+   top of `zxr_prepare_codec()`.
+2. Run the existing `zxr_prepare_codec()` body unchanged: `0x70a = 1`,
+   `zxr_pll(0x49, 0x88)`, `zxr_init_verbs()`, `zxr_set_clocks()`.
+3. Load **row 0** (`90ba1de2…`, 655,436 B), then **row 1** (432 B) via the
    `Context = 0` path. No row 2/5 unless the user selects that context.
-3. No DBpro table (no codec 2).
-4. Then the normal output/GPIO/DAC init from the INF (01b §2).
+4. No DBpro table (no codec 2).
+5. Then the normal output/GPIO/DAC init from the INF (01b §2).
 
-ZxR is the same except step 1 uses the **ZxR 20-dword table**, and step 3 sends
+ZxR is the same except step 1 uses the **ZxR 20-dword table**, and step 4 sends
 the **248-dword DBpro table** to CAD 2 if `003F`/codec 2 is present.
 
 ### 5.4 Ordering caveat: the trailing `0x70a = 0`
 
 Every type table ends with `0x70a = 0` (CAD 1, node `0x15`), while the same
-table starts with `0x70a = 1`. Linux currently enables CT extensions at
+table includes `0x70a = 1` at index 2. Linux currently enables CT extensions at
 `zxr_seq.c:613`, then keeps them on until shutdown (`zxr_core.c:2202`). If the
 table is replayed verbatim **after** line 613 it would disable the extensions
 just before the FLS load. Two safe options:
@@ -466,11 +478,4 @@ decision to keep `ctefx.bin` and accept the different DSP image).
    `ctefx.bin` or the Windows row-0/row-1 images; Windows parity for Z/Zx/Z SE
    means row 0 + row 1, not a codec-type-selected image.
 
----
 
-## Appendix A — 248-dword DBpro table, per entry
-
-Base `VA 0x16460`, file `0x4460`; entry `i` is at `0x4460 + 4*i`. Every dword
-has CAD 2. Format: `index file_offset dword`.
-
-```

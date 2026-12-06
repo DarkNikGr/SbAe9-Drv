@@ -28,5 +28,6 @@ sudo udevadm trigger --subsystem-match=sound --action=change
 ```
 
 PCM map assumed by the profile set: 0 analog, 2 What U Hear,
-3 optical in, 4 optical out (5 passthrough, conditional). Confirm it on the first Z hardware probe before promoting
+3 optical in, 4 optical out (5 passthrough, conditional).
+What U Hear stays 2-channel until 6-channel capture is proven on a Z card. Confirm it on the first Z hardware probe before promoting
 the card.

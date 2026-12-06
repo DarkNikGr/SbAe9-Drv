@@ -254,9 +254,9 @@ wait_pid_gone() {	# pid timeout-tenths
 restore_controls() {
 	[ -n "$ORIG_OUT" ] || return 0
 	# Re-enter Direct once so a remembered Direct Output pin can be restored;
-	# then return to the original output. Outside Direct, Direct Output is
-	# intentionally read-only, so the round-trip is the only way to restore
-	# the pin the driver will use at the next Direct entry.
+	# then return to the original output. Outside Direct the write is stored
+	# but does not drive the relay (review finding 7), so the round-trip is
+	# still the only way to restore the pin the driver will use next.
 	ctl_set_enum 'Output Select' 'Direct Stereo' >/dev/null 2>&1 || true
 	if [ -n "$ORIG_DIRECT" ]; then
 		ctl_set_enum 'Direct Output' "$ORIG_DIRECT" >/dev/null 2>&1 || true

@@ -26,10 +26,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `SET_AMP_GAIN_MUTE` volume path (DACs `0x02`/`0x03`/`0x04`), not a
   DSP command, and never changes the stored `Master Playback Volume`, so
   the 0..90 step safety cap and the unmute level stay intact. The mute is
-  re-applied on output changes and after suspend/resume; Direct Stereo
-  keeps bypassing the hardware Master. The control is registered after
-  every existing control, so no mixer ID moved. `tests/zxr-v8-master.sh`
-  covers the mixer contract, the stable IDs and mute/volume independence.
+  re-applied on output changes and after suspend/resume; Direct Stereo has
+  no hardware Master volume, but the switch also parks the selected Direct
+  analog pin, so a Direct stream now goes silent too (review finding 2).
+  The control is registered after every existing control, so no mixer ID
+  moved. `tests/zxr-v8-master.sh` covers the mixer contract, the stable IDs
+  and mute/volume independence.
 
 - **Wave 7 adds the three Windows firmware ABI steps under
   `zxr_winfw=1`.** The `0x18b008` bit-3 stream-engine hold is pulsed
@@ -130,12 +132,13 @@ is on `main`; it is not a tagged release yet. The fork reports version
   running. SBC's output radios use it while Direct is on, so changing
   output no longer means leaving Direct. It is registered after the
   controls that predate it, so their mixer IDs do not move.
-- **Direct on the same output does not touch the relay.** Entering Direct
-  from Headphones (or Speakers) leaves the headphone/speaker relay,
+- **Direct on the same working output does not touch the relay.** Entering
+  Direct from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving
   Direct back to the same output does not touch them either. Only a
-  cross-output Direct move re-drives the relay. This removes the relay
-  click and keeps 600 Ohm on across Direct.
+  cross-output Direct move, or a Direct entry after the previous output
+  did not come up, re-drives the relay (review finding 3). This removes
+  the relay click and keeps 600 Ohm on across Direct.
 - **Direct Stereo works on the ACM headphones too.** Direct follows the
   output selected before it: Headphones routes converter `0x06` to the
   ACM relay (GPIO 2/3/5, DAC2PORT `0x21`, pin `0x10` `0xc0`), Speakers

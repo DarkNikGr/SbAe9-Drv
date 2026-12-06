@@ -18,9 +18,9 @@
 #   * The new switch is registered after every existing control, so no
 #       existing mixer numid moves.
 #
-# Direct Stereo bypasses the hardware Master volume (converter 0x06 has no
-# hardware volume), so the switch follows the same scope and does not mute a
-# Direct stream. That is documented, not tested as a mute here.
+# Direct Stereo has no hardware volume (converter 0x06), so Master Playback
+# Volume keeps that scope. The switch is different: review finding 2 made it
+# park the Direct analog pin too, so Master off also silences Direct.
 #
 # SAFETY: only mixer reads and writes. No PCM is opened, no module is
 # reloaded, no register is touched, and every value is saved and restored on
@@ -321,6 +321,13 @@ fi
 
 sec "Hardware listening checks (not run here)"
 
+# Review finding 2: the Direct analog pin is parked by this switch, so a
+# Direct stream must mute too. That needs a stream on a real ZxR and a
+# listening check; do not replace it with the old "Direct bypasses the
+# switch" assumption.
+record SKIP "Master Playback Switch mutes Direct" \
+	"needs a real ZxR, Direct on each Direct Output pin and a listening check"
+
 say "  # 1. Play a stereo tone on Headphones. Toggle Master Playback Switch"
 say "  #    off: both channels must go silent; on: the same level returns."
 say "  #    Setting Master Playback Volume while muted must stay silent and"
@@ -335,9 +342,11 @@ say "  # 3. Mute, switch Headphones<->Speakers, then unmute: the switch must"
 say "  #    survive the output change. Mute, suspend/resume, then unmute: the"
 say "  #    card must come back muted and unmute at the saved volume."
 say ""
-say "  # 4. Direct Stereo bypasses the hardware Master volume (converter"
-say "  #    0x06), so the switch does not stop a Direct stream. Confirm that"
-say "  #    this is the observed behaviour rather than an unexpected leak."
+say "  # 4. Direct Stereo has no hardware Master volume (converter 0x06),"
+say "  #    but the switch now parks the Direct analog pin too (finding 2)."
+say "  #    In Direct, Master off must go silent on ACM headphones and on the"
+say "  #    front RCA, and on must restore the same level. Confirm this for"
+say "  #    both Direct Output pins; a Direct pin that stays audible is a bug."
 
 say ""
 say "---------------------------------------------"

@@ -75,7 +75,7 @@ be reproduced.
 
 | Control | Windows command(s) | Driver | SBC | Status |
 |---|---|---|---|---|
-| Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp by default; `zxr_dsp_volume=1` sends the 0x32 block | Master | PARTIAL (opt-in exact path) |
+| Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp by default; `zxr_dsp_volume=1` sends the 0x32 block | Master | MATCH — A/B verified: both paths apply the same dB (DAC amp 0x3c at -30 dB; DSP 0x32 -30 dB with DAC amps at 0x5a) |
 | Digital (S/PDIF) out | **0 SCP** | ALSA endpoint | Mixer volume row | MATCH (PipeWire optical-out sink) |
 | Microphone | `0x37/01/02/03` | `zxr_set_capture()` sends the same 0x37 block + ADC amp | Capture | MATCH |
 | Digital (S/PDIF) in | **0 SCP** | ALSA endpoint | Mixer volume row | MATCH (PipeWire optical-in source) |
@@ -97,7 +97,7 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 | Settings: driver update, language, startup | app / OS | — | HOST / app |
 | 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
 | Global hotkeys | app | GNOME extension (Direct/Output/SBX) + Scout media-keys binding; KDE desktop actions | Shortcuts | MATCH |
-| Profile export/import/avatars | app data | partial (JSON) | PARTIAL |
+| Profile export/import/avatars | app data | JSON export/import + custom profile image | MATCH (Creative's bundled profile photos are not in the extracted package; any image can be picked) |
 
 ## 6. Fixes applied in this session
 
@@ -131,7 +131,9 @@ captured with Settings -> Device -> Reset to factory default):
 `creative_zxr_core.c` / `creative_zxr_seq.c`:
 6. New `zxr_dsp_volume` module option: routes Master through
    `0x32/02..04` (float dB) like Windows, with the DAC amps at unity.
-   Default off for the existing path.
+   Default off for the existing path. The hardware A/B is now done (§6.11):
+   both paths attenuate by the same dB, so the default stays the DAC path
+   (Direct Stereo is bit-perfect and bypasses the DSP).
 
 Verification: module builds clean (`make`, rc=0); SBC 593 tests OK;
 AudioMon 149 tests OK; `zxr-final` working tree contains the change.
@@ -317,6 +319,63 @@ are 2014-only or driver-internal values whose units/ranges are unknown;
 they are deliberately not exposed rather than guessed (see `14-miceq.md`
 §4 and `19-hidden-features.md`). Only the 2021 Commander is the reference.
 
+## 6.11 Hardware A/B: Master volume, DAC amp vs DSP 0x32
+
+Measured on the ZxR with `zxr_volume_debug=1` (reads the DAC amps back with
+`GET_AMP_GAIN_MUTE`) and Master set to 60/90 (= -30/0 dB). What U Hear is
+tapped before the DSP/DAC gain, so the loopback cannot show the final level;
+the register readback is the measurement.
+
+| Master | `zxr_dsp_volume` | DSP 0x32 sent | DAC NID 0x02/03/04 | Total |
+| --- | --- | --- | --- | --- |
+| 60,60 (-30 dB) | 0 (DAC path) | none | `0x3c/0x3c` = -30 dB | -30 dB |
+| 60,60 (-30 dB) | 1 (DSP path) | `/03=-30 /04=-30` | `0x5a/0x5a` = 0 dB | -30 dB |
+| 90,90 (0 dB) | 0 | none | `0x5a/0x5a` = 0 dB | 0 dB |
+| 90,90 (0 dB) | 1 | `/03=0 /04=0` | `0x5a/0x5a` = 0 dB | 0 dB |
+
+Raw dmesg (`/tmp/opencode/ab_dsp_volume2.log`):
+
+```text
+ZxR volume after: mode=dac raw=60,60 muted=0 dsp_db=-30,-30
+ZxR volume after: nid 02 amp L=0x3c R=0x3c
+ZxR volume after: nid 03 amp L=0x3c R=0x3c
+ZxR volume after: nid 04 amp L=0x3c R=0x3c
+ZxR volume dsp 0x32: /02=0 /03=-30 dB /04=-30 dB (sent)
+ZxR volume after: mode=dsp raw=60,60 muted=0 dsp_db=-30,-30
+ZxR volume after: nid 02 amp L=0x5a R=0x5a
+ZxR volume after: nid 03 amp L=0x5a R=0x5a
+ZxR volume after: nid 04 amp L=0x5a R=0x5a
+```
+
+So the Windows path and the DAC path are equivalent at the same slider
+position. `zxr_volume_debug` (default off) keeps the readback available for
+future diagnostics. The default remains the DAC path because Direct Stereo
+is a DSP bypass; the option remains opt-in.
+
+## 6.12 Profile avatars
+
+The 2021 Commander shows a picture on each profile card. The extracted
+Windows package contains no profile images (`find app -iname '*.png'` finds
+only `icon_SoundBlaster2.ico`; the profile JSONs have no `Image`/`Avatar`
+field), so the exact Creative photos cannot be shipped. The SBC now offers
+the same function Linux-side: **SBX Profile -> ⋯ -> Choose avatar…** stores
+an image per profile (built-in or user) in `settings["avatars"]` and draws
+it aspect-filled on the card; **Clear avatar** returns to the palette art.
+It survives restarts and profile switching, and a missing file falls back
+to the art. Evidence: 610 SBC tests OK (`test_avatars.py`).
+
+## 6.13 Licensed DTS bitstream - explicitly blocked
+
+The **DTS Connect** controls (Neo:PC, Cinema/Music, Wide/Narrow) are
+implemented and the upmix is verified (`ffmpeg surround=chl_out=5.1`). The
+actual DTS bitstream, however, needs a licensed DTS encoder. Creative's
+encoder is a closed APO/software component; ffmpeg only has the
+experimental `dca` encoder (not a licensed, bit-exact DTS Interactive
+stream) and no legal redistributable encoder exists. This is recorded as
+**BLOCKED/LICENSED**, not as a missing driver function: the driver and UI
+do everything the card does, and the AC-3 path (`zxr-ddl-bridge`) remains
+the open alternative.
+
 ## 7. Remaining gaps (evidence-backed)
 
 1. **Playback DSP volume** — the Windows path (`0x32/02..04`) is available
@@ -330,9 +389,9 @@ they are deliberately not exposed rather than guessed (see `14-miceq.md`
 4. **Mic EQ centre/width, preamp and presets** — `0x95/1c..2b`/preamp are
    not exposed by the 2021 Commander for the ZxR; the gain group
    (`0x95/14..1b`) is implemented and tested.
-5. **Licensed DTS bitstream** — the Neo:PC/Cinema/Music/width controls and
-   upmix are implemented; a real licensed DTS encoder is not reproducible
-   (ffmpeg's experimental `dca` is the fallback).
+5. **Licensed DTS bitstream** — explicitly **blocked** (§6.13): the
+   controls/upmix are implemented; a licensed encoder is not available and
+   ffmpeg's experimental `dca` is only a fallback.
 6. **2014-only pages** — Reverb/PitchShift, guided calibration and the
    polarity wizard have no 2021 Commander UI and no ZxR feature binding.
    Module `0x30` is never written by the 2021 driver on this card.

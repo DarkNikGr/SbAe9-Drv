@@ -14,9 +14,9 @@
 #include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <sound/hda_verbs.h>
-#include "creative_ae9.h"
+#include "creative.h"
 #include "ca0132_regs.h"
-#include "creative_ae9_seq.h"
+#include "creative_seq.h"
 
 /* ------------------------------------------------------------------ */
 /* Sending a block (the replay blocks' way)				  */
@@ -2246,4 +2246,4 @@ void creative_ae9_dsd_stop_block(struct creative_chip *chip)
 }
 
 /* the AE-7 (experimental): its run part, on this file's helpers */
-#include "creative_ae7_run.c"
+#include "cards/ae/ae7/ae7_run.c"

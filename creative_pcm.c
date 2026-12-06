@@ -24,7 +24,7 @@
 #include <sound/asoundef.h>
 #include <sound/hda_register.h>
 
-#include "creative_ae9.h"
+#include "creative.h"
 
 /* Per the 0x0071 verb capture: Windows uses stream descriptor index 4
  * (BAR0+0x100) with stream tag 1, bound to DAC node 0x02 on codec 1.
@@ -3945,5 +3945,5 @@ static void creative_ae9_pcm_free(struct snd_pcm *pcm)
 }
 
 /* the AE-7 (experimental): its pcm part, on this file's helpers */
-#include "creative_ae7_pcm.c"
-#include "creative_zxr_pcm.c"
+#include "cards/ae/ae7/ae7_pcm.c"
+#include "cards/z/zxr/zxr_pcm.c"

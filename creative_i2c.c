@@ -41,7 +41,7 @@
 #include <linux/io.h>
 #include <linux/moduleparam.h>
 
-#include "creative_ae9.h"
+#include "creative.h"
 
 /*
  * Per-transaction MCU settle budget (microseconds). After each transaction

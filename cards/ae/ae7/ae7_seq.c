@@ -14,7 +14,7 @@
 // AE-9 tail leaves out too (ChipIO 0xf0f, 0xf10) are not sent here either.
 //
 
-#include "creative_ae7.h"
+#include "ae7.h"
 
 /* ------------------------------------------------------------------ */
 /* Before the download						  */

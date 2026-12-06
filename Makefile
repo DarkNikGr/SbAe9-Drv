@@ -2,7 +2,7 @@
 # Copyright (c) 2026 3xHelix
 # Creative Sound Blaster AE-9 HDA controller module
 
-snd-hda-codec-creative-ae9-objs := creative_ae9_core.o creative_ae9_corb.o creative_ae9_pcm.o creative_ae9_i2c.o creative_ae9_dsp.o creative_ae9_fx.o creative_ae9_seq.o creative_ae9_seq_run.o
+snd-hda-codec-creative-ae9-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o creative_ae9_fx.o creative_seq.o creative_seq_run.o
 # The Sound Blaster AE-7 (experimental, opt-in with the option ae7=1) is in
 # every build: creative_ae7_core.c, _fx.c, _pcm.c, _seq.c and _run.c (with
 # creative_ae7.h) are compiled as part of creative_ae9_core.c, _fx.c,
@@ -12,6 +12,9 @@ snd-hda-codec-creative-ae9-objs := creative_ae9_core.o creative_ae9_corb.o creat
 # The experimental ZxR sources are included in the same way.
 
 obj-m += snd-hda-codec-creative-ae9.o
+
+# card sources live under cards/ but are included by the root objects
+ccflags-y += -I$(src)
 
 # hrtimer_setup() replaced hrtimer_init() in 6.13; some distro kernels
 # (RHEL 10's 6.12) have it backported, Ubuntu 24.04's 6.8 doesn't: check

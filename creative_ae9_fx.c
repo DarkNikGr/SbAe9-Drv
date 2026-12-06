@@ -49,7 +49,7 @@
 #include <sound/control.h>
 #include <sound/tlv.h>
 
-#include "creative_ae9.h"
+#include "creative.h"
 
 #define FX_MID_OUT	0x96
 #define FX_MID_MASTER	0x80
@@ -1773,4 +1773,4 @@ int creative_ae9_fx_controls_add(struct creative_chip *chip)
 }
 
 /* the AE-7 (experimental): SBX and the output block, on this file's helpers */
-#include "creative_ae7_fx.c"
+#include "cards/ae/ae7/ae7_fx.c"

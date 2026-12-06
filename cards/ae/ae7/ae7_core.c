@@ -12,7 +12,7 @@
 // needed. The test kits still use ae7_test for their levels.
 //
 
-#include "creative_ae7.h"
+#include "ae7.h"
 
 /* the AE-7's level (AE7_MODE_*): set at each bring-up (creative_ae7_level()) */
 int ae9_ae7_mode;

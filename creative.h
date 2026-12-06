@@ -24,7 +24,7 @@
 #include <sound/core.h>
 #include <sound/memalloc.h>
 #include <sound/hda_register.h>
-#include "creative_ae9_board.h"	/* the board layer: the AE-9, the AE-7 */
+#include "creative_board.h"	/* the board layer: the AE-9, the AE-7 */
 
 /*
  * MMIO trace hook (module param mmio_log, needs verb_log): every

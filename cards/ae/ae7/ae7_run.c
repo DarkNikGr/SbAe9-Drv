@@ -12,7 +12,7 @@
 // shutdown at the end of C2B1) as tools/ae7golden has them.
 //
 
-#include "creative_ae7.h"
+#include "ae7.h"
 
 /* ------------------------------------------------------------------ */
 /* BAR2 at start-up							  */

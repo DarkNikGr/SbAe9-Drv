@@ -11,7 +11,7 @@
 #include <linux/delay.h>
 #include <sound/hda_register.h>
 
-#include "creative_ae9.h"
+#include "creative.h"
 
 /* ------------------------------------------------------------------ */
 /* CORB / RIRB initialization					  */

@@ -25,7 +25,7 @@
 // again (creative_ae7_rate_row(): -EINVAL, logged).
 //
 
-#include "creative_ae7.h"
+#include "ae7.h"
 
 /*
  * The rates an open offers: DSP mode's (creative_ae7_dsp_rate(): 44.1-96

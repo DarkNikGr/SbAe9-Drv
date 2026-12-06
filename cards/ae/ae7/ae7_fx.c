@@ -35,7 +35,7 @@
 // still pending belongs to the heartbeat.
 //
 
-#include "creative_ae7.h"
+#include "ae7.h"
 
 /*
  * Speaker Config on the AE-7 (the AE-9's control and items, fx->spk):

@@ -32,7 +32,7 @@
 #include <sound/hda_register.h>
 
 #include <sound/asoundef.h>
-#include "creative_ae9.h"
+#include "creative.h"
 
 MODULE_AUTHOR("3xHelix");
 MODULE_DESCRIPTION(CREATIVE_AE9_DRV_DESC);
@@ -6247,5 +6247,5 @@ static void __exit creative_ae9_exit(void)
 module_exit(creative_ae9_exit);
 
 /* the AE-7 (experimental): its core part, on this file's helpers */
-#include "creative_ae7_core.c"
-#include "creative_zxr_core.c"
+#include "cards/ae/ae7/ae7_core.c"
+#include "cards/z/zxr/zxr_core.c"

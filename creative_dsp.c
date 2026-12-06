@@ -31,7 +31,7 @@
 
 #include <linux/moduleparam.h>
 #include <sound/control.h>
-#include "creative_ae9.h"
+#include "creative.h"
 #include "ca0132_regs.h"
 
 /*
@@ -3028,7 +3028,7 @@ static bool dspload_is_loaded(struct creative_chip *chip)
 	return data == 1;
 }
 
-#include "creative_zxr_dsp.c"
+#include "cards/z/zxr/zxr_dsp.c"
 
 /* ------------------------------------------------------------------ */
 /* DSP parameter set (SCP) + output routing				  */

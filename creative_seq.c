@@ -22,9 +22,9 @@
 #include <linux/mutex.h>
 #include <linux/slab.h>
 #include <sound/hda_verbs.h>
-#include "creative_ae9.h"
+#include "creative.h"
 #include "ca0132_regs.h"
-#include "creative_ae9_seq.h"
+#include "creative_seq.h"
 
 /* ------------------------------------------------------------------ */
 /* Sending, verb by verb (the start-up's way)				  */
@@ -2600,4 +2600,4 @@ void creative_ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t)
 }
 
 /* the AE-7 (experimental): its seq part, on this file's helpers */
-#include "creative_ae7_seq.c"
+#include "cards/ae/ae7/ae7_seq.c"

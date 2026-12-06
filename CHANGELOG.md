@@ -40,7 +40,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `0x96/0x3a = 0` without the AE-9 GET readback, logged once. The new
   `zxr_winfw_abi` parameter defaults to 1 and can be set to 0 to keep the
   image and handshake but drop the ABI steps. `tests/zxr-v7-fwabi.sh`
-  checks the live log read-only and prints the A/B/recovery steps.
+  checks the live log read-only and prints the A/B/recovery steps. Both
+  options are historical now: the refactor removed the opt-in experiment and
+  this tree keeps only the default `ctefx.bin` path.
 
 - **Wave 6 adds the Mic EQ recovered from the Windows DSP command map.**
   `Mic EQ Capture Switch` writes `0x95/0x13` and `Mic EQ Band 0..7
@@ -116,10 +118,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
 - **What U Hear records six channels for a 5.1 encoder.** PCM 2 now takes
   2 or 6 channels at 48 kHz / `S32_LE`. Six channels are FL FR FC LFE RL
-  RR in the Windows order and use the 12 KiB period; the existing stereo
-  source keeps the 4 KiB period. The 5.1 duplex profile exposes "What U
-  Hear 5.1", while the stereo profiles keep the two-channel source.
-  `tests/zxr-v3-wuh.sh` checks the contract without writing anything.
+  RR in the Windows order and use the same 4 KiB period as the existing
+  stereo source (the BDL splits a period at the 4 KiB boundary, so a wider
+  frame does not force a larger period). The 5.1 duplex profile exposes
+  "What U Hear 5.1", while the stereo profiles keep the two-channel
+  source. `tests/zxr-v3-wuh.sh` checks the contract without writing
+  anything.
 - **Direct Output switches Headphones/Speakers inside Direct.** A new
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps

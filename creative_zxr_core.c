@@ -1275,12 +1275,13 @@ retry:
 		}
 	}
 	/* Direct follows the Headphones/Speakers choice made before it. Keep
-	 * the old pin selection until creative_zxr_unbind_playback() above has
-	 * muted the pin that actually carried the previous Direct stream.
+	 * the old pin selection until the switch functions have decided
+	 * whether the relay has to move: leaving Direct must compare against
+	 * the pin the Direct stream actually used, not against the new
+	 * output. Entering Direct needs the new pin before the route is
+	 * programmed.
 	 */
-	if (output != ZXR_DIRECT)
-		chip->zxr_direct_hp = output == ZXR_HEADPHONES;
-	else if (previous != ZXR_DIRECT)
+	if (output == ZXR_DIRECT && previous != ZXR_DIRECT)
 		chip->zxr_direct_hp = previous == ZXR_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
 	zxr_outfx_xbass_swap(chip, previous, output);
@@ -1311,6 +1312,8 @@ retry:
 		goto out;
 	}
 	chip->zxr_output = output;
+	if (output != ZXR_DIRECT)
+		chip->zxr_direct_hp = output == ZXR_HEADPHONES;
 	/* A Direct Stereo selection mutes the monitor loopbacks; returning to
 	 * a DSP output enables them again if the switch is still on. */
 	zxr_monitor_sync(chip);

@@ -618,8 +618,9 @@ write_zxr_modprobe() {
 
 # Fallback for 00-zxr-override.rules: snd_hda_intel must not grab the ZxR
 # before udev has handed it over. modprobe uses the first "install" line it
-# reads for a module, and this file is read before ae9-override.conf, so it
-# marks the AE-9 (subsystem 0x0071) too, exactly as that file does.
+# reads for a module, and this file is read before ae7-override.conf and
+# ae9-override.conf, so it also marks an AE-7 (subsystem 0x0081) and an
+# AE-9 (0x0071), exactly as those files do.
 install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && { [ "$sub" = 0x0071 ] || [ "$sub" = 0x0081 ]; }; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
 EOF
 }

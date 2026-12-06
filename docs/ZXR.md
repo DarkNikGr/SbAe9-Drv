@@ -152,6 +152,14 @@ microphone uses analog bias. On a fresh probe, both channels start with
 capture level start at +9 dB, matching the saved native Linux mixer level.
 DBPro identity is reported when it responds.
 
+`Master Playback Switch` is Windows' Master mute. Off sets the DAC amp mute
+bit on both channels of the same front, Center/Sub and rear converters
+(`0x02`, `0x03`, `0x04`) that `Master Playback Volume` drives; it is not a
+DSP command and it does not change the stored volume. The switch is
+re-applied on output changes and after suspend/resume. Direct Stereo
+bypasses the hardware Master (converter `0x06`), so the switch follows the
+volume and does not stop a Direct stream.
+
 Choose Headphones or Speakers in the desktop sound settings when the
 ZxR PipeWire profile is installed, or use `Output Select` in alsamixer.
 Speakers routes playback to the front RCA connectors. A fresh driver
@@ -436,7 +444,8 @@ it. Stop playback before changing `Output Select`. Start at a low speaker
 volume for the first test. The analog-stereo profile uses the hardware
 Master volume and offers the Headphones and Speakers ports; the Direct
 converter has no hardware volume, so a raw Direct stream needs a software
-level.
+level. `Master Playback Switch` has the same scope: it mutes the processed
+outputs' DACs, not the Direct converter.
 
 Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
 controls retain the requested settings for the next processed playback.
@@ -915,6 +924,9 @@ and optical playback when present. It never raises Master above 30% and
 restores the controls it changes. The full run on 2026-12-04 passed
 43/43; the suite was then extended with the Direct 96↔192 kHz switch and
 the line-in mute. `--dry-run`, `--keep` and `--verbose` are available.
+`tests/zxr-v8-master.sh` checks the Master Playback switch contract, that
+it was registered after the existing mixer IDs, and that muting leaves the
+stored volume unchanged; it restores both controls on exit.
 
 Objective loopback measurements use the ZxR front RCA output into the
 AE-9 rear RCA input, `hw:AE9,3`. Play a tone or sweep on a ZxR PCM,

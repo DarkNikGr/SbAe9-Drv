@@ -709,6 +709,10 @@ struct creative_chip {
 	u8			zxr_dsp_ref_floor; /* count without our reference */
 	u8			zxr_dsp_ref_bindings; /* active 0x05 and 0x0b */
 	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
+	/* Master Playback Switch: DAC amp mute bit, independent of the stored
+	 * volume. Under zxr_mutex.
+	 */
+	bool			zxr_muted;
 	u8			zxr_speaker_cfg; /* enum zxr_speaker_cfg, under zxr_mutex */
 	bool			zxr_hp_high_gain; /* under zxr_mutex */
 	bool			zxr_hp_gain_valid; /* under zxr_mutex */

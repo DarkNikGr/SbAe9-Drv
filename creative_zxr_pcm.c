@@ -195,8 +195,12 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 			hw->formats = SNDRV_PCM_FMTBIT_S16_LE;
 		break;
 	case ZXR_PCM_PLAYBACK: /* DACs 0x02 and 0x06 both report 0x000a05e0 */
-		hw->rates |= SNDRV_PCM_RATE_192000;
-		hw->rate_max = 192000;
+		if (substream->pcm->device == ZXR_DIRECT_PCM) {
+			/* Direct Mode bypasses the DSP: 192 kHz is valid there,
+			 * and the Windows panel offers it only in Direct. */
+			hw->rates |= SNDRV_PCM_RATE_192000;
+			hw->rate_max = 192000;
+		}
 		if (substream->pcm->device == 0) {
 			/* Processed PCM 0: stereo or 5.1 through the DSP. */
 			hw->channels_max = 6;

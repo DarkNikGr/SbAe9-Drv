@@ -2994,18 +2994,36 @@ static const struct ae9_xcap ae9_xcaps[3] = {
 /*
  * The ZxR's DBpro (codec 2) input side, from upstream QUIRK_ZXR_DBPRO:
  * ADC 0x09 + pin 0x0e is TOSLINK in, ADC 0x08 + pin 0x11 is the RCA
- * line-in. Start with 48 kHz stereo only, as the analog ZxR captures do.
- * Tags 4 and 5 are free here (ZxR mic uses 2, What U Hear 3).
+ * line-in. Tags 4 and 5 are free here (ZxR mic uses 2, What U Hear 3).
+ *
+ * Both converters are the CA0132 capture ADCs used on the AE-9's codec 2
+ * and are not limited to 48 kHz:
+ *   - ZxR hardware read (debugfs cmd, 2026-12-05/06):
+ *       params 2 0x08 0x0a -> 0x000a05e4
+ *     = 16/44.1/48/88.2/96/192 kHz, 16/24-bit (bits 2,5,6,7,8,10).
+ *   - AE-9 codec 2 (same ADC family, Windows boot read):
+ *       ADC 0x08 -> 0x000a05e4, ADC 0x09 -> 0x000a05f0 (adds 32 kHz).
+ * The DBpro optical link is specified to 96 kHz, so expose the proven
+ * 44.1/48/88.2/96 set on both inputs and leave out the 192 kHz bit.
+ * 48 kHz stays the Windows endpoint default (INF EPConfig), so existing
+ * 48 kHz apps are unaffected. The codec-2 capture path has no DSP clock
+ * or resampler step: prepare() writes the ALSA rate into SDnFMT and the
+ * converter's SET_STREAM_FORMAT. tests/zxr-v8-dbpro-rates.sh validates
+ * the advertised set and each rate with a guarded arecord.
  */
 static const struct ae9_xcap zxr_xcaps[2] = {
 	{ .name = "Sound Blaster ZxR DBpro Optical In", .base = 0xa0, .tag = 4,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
-	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
-	  .rate_max = 48000, .signal_pin = 0x0e, .in_pin = 0x0e },
+	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
+		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
+	  .rate_min = 44100, .rate_max = 96000,
+	  .signal_pin = 0x0e, .in_pin = 0x0e },
 	{ .name = "Sound Blaster ZxR DBpro Rear RCA In", .base = 0xe0, .tag = 5,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x08,
-	  .rates = SNDRV_PCM_RATE_48000, .rate_min = 48000,
-	  .rate_max = 48000, .in_pin = 0x11, .in_pin_amp = true },
+	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
+		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
+	  .rate_min = 44100, .rate_max = 96000,
+	  .in_pin = 0x11, .in_pin_amp = true },
 };
 
 static const struct ae9_xcap *ae9_xcap_desc(const struct creative_chip *chip,

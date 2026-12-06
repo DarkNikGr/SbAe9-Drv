@@ -3031,7 +3031,7 @@ static const struct creative_xcap *creative_xcap_desc(const struct creative_chip
 {
 	if (creative_is_zxr(chip) && i >= ZXR_XCAP_OPTICAL_IN &&
 	    i <= ZXR_XCAP_LINE_IN)
-		return creative_zxr_xcap_desc(i);
+		return z_xcap_desc(i);
 	return &creative_xcaps[i];
 }
 
@@ -3180,7 +3180,7 @@ static int creative_xcap_hw_params(struct snd_pcm_substream *substream,
 	 * layout that would need more than the 8-entry ring before touching
 	 * DMA state. */
 	if (creative_is_zxr(chip) &&
-	    creative_zxr_bdl_fill(NULL, params_period_bytes(hw_params),
+	    z_bdl_fill(NULL, params_period_bytes(hw_params),
 				  params_periods(hw_params), 0,
 				  CREATIVE_CAP_BDL_MAX) < 0)
 		return -EINVAL;
@@ -3218,7 +3218,7 @@ static int creative_xcap_hw_free(struct snd_pcm_substream *substream)
 	if (dbpro)
 		creative_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
 	if (dbpro && creative_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
-		creative_zxr_line_in_restore(chip);
+		z_line_in_restore(chip);
 	if (dbpro && creative_is_zxr(chip) && x->in_pin && !creative_dead(chip))
 		creative_xcap_verb(chip, x, x->in_pin,
 			      AC_VERB_SET_PIN_WIDGET_CONTROL, 0, NULL);
@@ -3256,16 +3256,16 @@ static int creative_xcap_zxr_setup(struct creative_chip *chip,
 	 * asleep after resume, or connect later. Returns -ENODEV when it is
 	 * gone, which is what the ALSA prepare path reports to the app.
 	 */
-	err = creative_zxr_dbpro_ready(chip);
+	err = z_dbpro_ready(chip);
 	if (err)
 		return err;
 	if (!(READ_ONCE(chip->codec_ok_mask) & BIT(x->cad)))
 		return -ENODEV;
 	/* Widgets cannot enter D0 while their audio function group sleeps. */
-	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
-	err = err ?: creative_zxr_wake_dbpro_node(chip, x->in_pin, deadline,
+	err = z_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
+	err = err ?: z_wake_dbpro_node(chip, x->in_pin, deadline,
 						  &stayed_asleep);
-	err = err ?: creative_zxr_wake_dbpro_node(chip, x->nid, deadline,
+	err = err ?: z_wake_dbpro_node(chip, x->nid, deadline,
 						  &stayed_asleep);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,
@@ -3321,7 +3321,7 @@ static int creative_xcap_prepare(struct snd_pcm_substream *substream)
 		if (err)
 			return err;
 		if (i == ZXR_XCAP_LINE_IN) {
-			err = creative_zxr_line_in_prepare(chip);
+			err = z_line_in_prepare(chip);
 			if (err)
 				return err;
 		}
@@ -3352,7 +3352,7 @@ static int creative_xcap_prepare(struct snd_pcm_substream *substream)
 
 	memset(st->bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
 	if (creative_is_zxr(chip)) {
-		int n = creative_zxr_bdl_fill(st->bdl, period, periods, addr,
+		int n = z_bdl_fill(st->bdl, period, periods, addr,
 					      CREATIVE_CAP_BDL_MAX);
 
 		if (n < 0)

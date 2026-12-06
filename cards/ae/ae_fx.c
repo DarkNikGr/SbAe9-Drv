@@ -1562,7 +1562,7 @@ void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels)
 	unsigned int want = fx->spk, i;
 
 	if (creative_is_zxr(chip)) {
-		creative_zxr_spk_follow(chip, channels);
+		z_spk_follow(chip, channels);
 		return;
 	}
 

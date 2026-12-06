@@ -574,23 +574,23 @@ struct creative_chip {
 
 extern const struct creative_board creative_board_zxr;
 int creative_zxr_pcm_init(struct creative_chip *chip);
-int creative_zxr_hold_reset(struct creative_chip *chip);
-void creative_zxr_release_dma(struct creative_chip *chip);
-int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid,
+int z_hold_reset(struct creative_chip *chip);
+void z_release_dma(struct creative_chip *chip);
+int z_wake_dbpro_node(struct creative_chip *chip, u8 nid,
 				ktime_t deadline, bool *stayed_asleep);
-int creative_zxr_dbpro_ready(struct creative_chip *chip);
+int z_dbpro_ready(struct creative_chip *chip);
 void creative_zxr_optical_shutdown(struct creative_chip *chip);
-int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare);
-int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
+int z_stop_playback(struct creative_chip *chip, bool reprepare);
+int z_bind_playback(struct creative_chip *chip, u16 format,
 			       u8 tag, unsigned int rate);
-int creative_zxr_unbind_playback(struct creative_chip *chip);
-int creative_zxr_recover_capture(struct creative_chip *chip);
-int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding);
-int creative_zxr_prepare_wuh(struct creative_chip *chip);
-void creative_zxr_monitor_sync(struct creative_chip *chip);
-int creative_zxr_line_in_prepare(struct creative_chip *chip);
-void creative_zxr_line_in_restore(struct creative_chip *chip);
-int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
+int z_unbind_playback(struct creative_chip *chip);
+int z_recover_capture(struct creative_chip *chip);
+int z_prepare_capture(struct creative_chip *chip, u8 binding);
+int z_prepare_wuh(struct creative_chip *chip);
+void z_monitor_sync_pcm(struct creative_chip *chip);
+int z_line_in_prepare(struct creative_chip *chip);
+void z_line_in_restore(struct creative_chip *chip);
+int z_bdl_fill(__le32 *bdl, unsigned int period,
 			  unsigned int periods, dma_addr_t addr,
 			  unsigned int max_entries);
 
@@ -796,7 +796,7 @@ void creative_fx_unmute(struct creative_chip *chip);
 void creative_fx_hp_work(struct work_struct *w);
 void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_fx_spk_follow_work(struct work_struct *w);
-void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels);
+void z_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_dsp_switch_kick(struct creative_chip *chip);
 void creative_dsp_mode(struct creative_chip *chip, bool dsp);
 void creative_dsp_mode_start(struct creative_chip *chip, u16 format);

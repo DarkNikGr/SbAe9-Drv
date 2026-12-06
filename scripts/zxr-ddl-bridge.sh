@@ -114,6 +114,25 @@ set_paths() {
 	STATEFILE=${PIDFILE%.pid}.state
 }
 
+# The fallback runtime directory is under /tmp, where another user could
+# plant a symlink or a directory of theirs. Create it private, or refuse.
+ensure_runtime_dir() {
+	local dir=$1 owner
+
+	[ -n "$dir" ] || die "cannot determine a runtime directory"
+	[ -L "$dir" ] && die "runtime directory $dir is a symlink; refusing"
+	if [ ! -e "$dir" ]; then
+		(umask 077; mkdir -p -- "$dir") || die "cannot create $dir"
+	fi
+	[ -L "$dir" ] && die "runtime directory $dir became a symlink; refusing"
+	[ -d "$dir" ] || die "runtime path $dir is not a directory"
+	owner=$(stat -c %u -- "$dir" 2>/dev/null) ||
+		die "cannot stat runtime directory $dir"
+	[ "$owner" = "$(id -u)" ] ||
+		die "runtime directory $dir is owned by uid $owner, not $(id -u)"
+	chmod 700 "$dir" 2>/dev/null || die "cannot make $dir private"
+}
+
 # ---------------------------------------------------------------------------
 # Card / PCM inspection -- read-only, no PCM is opened
 # ---------------------------------------------------------------------------
@@ -414,15 +433,31 @@ read_pid() {
 	printf '%s\n' "$pid"
 }
 
+# A pid from the file is only ours if it is still the foreground bridge.
+is_bridge_pid() {
+	local pid=$1 arg saw_script=0 saw_foreground=0
+	local -a args
+
+	[ "$pid" -gt 1 ] || return 1
+	[ -r "/proc/$pid/cmdline" ] || return 1
+	mapfile -d '' -t args < "/proc/$pid/cmdline" 2>/dev/null || return 1
+	for arg in "${args[@]}"; do
+		case ${arg##*/} in
+		"$PROG"|zxr-ddl-bridge|zxr-ddl-bridge.sh) saw_script=1 ;;
+		esac
+		[ "$arg" = foreground ] && saw_foreground=1
+	done
+	[ "$saw_script" = 1 ] && [ "$saw_foreground" = 1 ]
+}
+
 is_running() {
 	local pid
 	pid=$(read_pid) || return 1
-	[ "$pid" -gt 1 ] || return 1
-	kill -0 "$pid" 2>/dev/null
+	is_bridge_pid "$pid"
 }
 
 start_daemon() {
-	local pid dir logline
+	local pid dir rtdir logline
 
 	resolve_config
 	validate_numbers
@@ -442,9 +477,13 @@ start_daemon() {
 		die "$pb_node is $(pcm_state "$pb_node"); suspend the optical sink or stop the app first"
 	fi
 
+	rtdir=$(default_runtime_dir)
+	ensure_runtime_dir "$rtdir"
 	dir=$(dirname "$LOGFILE")
-	(umask 077; mkdir -p "$dir") || die "cannot create $dir"
-	chmod 700 "$dir" 2>/dev/null || true
+	if [ "$dir" != "$rtdir" ]; then
+		(umask 077; mkdir -p "$dir") || die "cannot create $dir"
+		chmod 700 "$dir" 2>/dev/null || true
+	fi
 	: > "$LOGFILE" || die "cannot write $LOGFILE"
 
 	logline=$(date '+%F %T')
@@ -513,6 +552,11 @@ stop_daemon() {
 		rm -f "$PIDFILE" "$STATEFILE"
 		return 0
 	fi
+	if ! is_bridge_pid "$pid"; then
+		warn "pid $pid is not the zxr-ddl-bridge; not signalling"
+		rm -f "$PIDFILE" "$STATEFILE"
+		return 0
+	fi
 
 	if [ -r "$STATEFILE" ]; then
 		child_mode=$(sed -n 's/^setsid=//p' "$STATEFILE" | head -n 1)
@@ -549,7 +593,7 @@ status_daemon() {
 	local pid cap_node pb_node rc=3
 
 	resolve_config
-	if pid=$(read_pid) && [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null; then
+	if pid=$(read_pid) && is_bridge_pid "$pid"; then
 		say "zxr-ddl-bridge: running (pid $pid)"
 		rc=0
 	else

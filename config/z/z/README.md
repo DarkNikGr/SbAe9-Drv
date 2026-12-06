@@ -27,6 +27,6 @@ sudo udevadm trigger --subsystem-match=sound --action=change
 # then restart PipeWire/WirePlumber so ACP reads creative-z.conf
 ```
 
-PCM map assumed by the profile set: 0 analog, 1 optical in, 2 What U Hear,
-4 optical out. Confirm it on the first Z hardware probe before promoting
+PCM map assumed by the profile set: 0 analog, 2 What U Hear,
+3 optical in, 4 optical out (5 passthrough, conditional). Confirm it on the first Z hardware probe before promoting
 the card.

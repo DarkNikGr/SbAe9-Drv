@@ -58,19 +58,23 @@ struct zxr_outfx_param {
 #define ZXR_SPK_XOVER		(ZXR_SPK_REDIRECT + 1)
 #define ZXR_SPK_FULL_FRONT	(ZXR_SPK_XOVER + 1)
 #define ZXR_SPK_FULL_REAR	(ZXR_SPK_FULL_FRONT + 1)
-#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_FULL_REAR + 1)
+#define ZXR_SPK_SUB_BOOST	(ZXR_SPK_FULL_REAR + 1)
+#define ZXR_SPK_EQ		(ZXR_SPK_SUB_BOOST + 1)
+#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_EQ + 1)
 
 struct zxr_speaker_state {
 	s16 level[ZXR_SPK_CHANNELS];	/* dB, -12..+12 */
 	s16 distance[ZXR_SPK_CHANNELS];	/* cm above the firmware base delay */
 	s16 xover;			/* bass-redirect crossover, Hz */
 	s16 bass_redirect;
+	s16 sub_boost;			/* Bass Management "Subwoofer Gain" */
 	s16 full_range[2];		/* front, rear: 1 = full range */
 };
 
 struct zxr_outfx_state {
 	struct zxr_speaker_state spk;
 	s16 value[ZXR_SBX_MASTER + 1];
+	s16 speaker_eq;			/* 0 = bypass, 1 = use the firmware EQ */
 	bool dirty;
 };
 
@@ -134,6 +138,24 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	[ZXR_SPK_XOVER] = { "Bass Redirect Crossover", ZXR_FX_REDIR_XOVER },
 	[ZXR_SPK_FULL_FRONT] = { "Full-Range Front Speakers", ZXR_FX_SWITCH },
 	[ZXR_SPK_FULL_REAR] = { "Full-Range Rear Speakers", ZXR_FX_SWITCH },
+	/*
+	 * Windows' Bass Management "Subwoofer Gain" is a checkbox and the
+	 * driver's eParamBassManagement_SubwooferBoost is sent as
+	 * 0x96/0x1e = 0 or 1.0 (creative_ae9_fx.c K_SUBGAIN). It belongs to
+	 * the speaker block and only reaches the DSP with bass redirection
+	 * on in a layout that has an LFE channel.
+	 */
+	[ZXR_SPK_SUB_BOOST] = { "Bass Redirect Sub Boost Switch", ZXR_FX_SWITCH },
+	/*
+	 * The ZxR boot leaves 0x96/0x1f = 0 (Speaker EQ bypass). Windows has
+	 * a "Fine-tuned for" type selector (Headphones/Built-in/External),
+	 * but its curves are not in the extracted Windows data: the embedded
+	 * SoundCorePresets XML has only GraphicEQ, MicEQ, VoiceFX and
+	 * MicReverb, and SoundCoreFeatDefSettings only carries endpoint
+	 * volume/mute defaults. This switch only exposes the proven bypass
+	 * bit; there is deliberately no curve/preset selector yet.
+	 */
+	[ZXR_SPK_EQ] = { "Speaker EQ Switch", ZXR_FX_SWITCH },
 };
 
 /* Scout Mode's curve, as the AE-9's fx_scout sends it (tenths of a dB). */
@@ -327,6 +349,17 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: bass redirect crossover not accepted (%d)\n",
 					     soft);
+		/*
+		 * Windows' "Subwoofer Gain" checkbox (0x96/0x1e, 0 / 1.0).
+		 * The AE-9 sends it soft for the same reason as 0x16: the DSP
+		 * may refuse it during bring-up.
+		 */
+		soft = zxr_effect_scp(chip, 0x96, 0x1e,
+				      fx_f32(spk->sub_boost, 1));
+		if (soft)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR: subwoofer boost not accepted (%d)\n",
+					     soft);
 	}
 
 	if (!lfe)
@@ -441,6 +474,19 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 		err = speakers ?
 			zxr_speaker_config(chip, next->value[ZXR_SBX_MASTER]) :
 			zxr_headphone_config(chip);
+		if (err)
+			return err;
+	}
+	/*
+	 * Speaker EQ bypass bit. 0x96/0x1f = 0 is the ZxR's boot state and
+	 * 0x8f/0x01 (the bypass attenuation) stays 0, exactly as Windows'
+	 * own cold boot sends them. Only the bypass bit has a proven value;
+	 * no curve is written because the Windows speaker-type curves are
+	 * not in the extracted data (05-usermode.md 4.2/6.1).
+	 */
+	if (!old || old->speaker_eq != next->speaker_eq) {
+		err = zxr_effect_scp(chip, 0x96, 0x1f,
+				     next->speaker_eq ? 0x3f800000 : 0);
 		if (err)
 			return err;
 	}
@@ -608,6 +654,10 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		val->value.integer.value[0] = fx->spk.full_range[0];
 	else if (id == ZXR_SPK_FULL_REAR)
 		val->value.integer.value[0] = fx->spk.full_range[1];
+	else if (id == ZXR_SPK_SUB_BOOST)
+		val->value.integer.value[0] = fx->spk.sub_boost;
+	else if (id == ZXR_SPK_EQ)
+		val->value.integer.value[0] = fx->speaker_eq;
 	else if (zxr_outfx_params[id].type == ZXR_FX_MODE)
 		val->value.enumerated.item[0] = fx->value[id];
 	else
@@ -642,6 +692,8 @@ static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 		fx->spk.full_range[0] = !!value;
 	else if (id == ZXR_SPK_FULL_REAR)
 		fx->spk.full_range[1] = !!value;
+	else if (id == ZXR_SPK_SUB_BOOST)
+		fx->spk.sub_boost = !!value;
 	if (!memcmp(&fx->spk, &old->spk, sizeof(fx->spk)))
 		return 0;
 	if (!speakers || chip->zxr_output == ZXR_DIRECT)
@@ -699,7 +751,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto out;
 	}
 	old = *fx;
-	if (id >= ZXR_SPK_LEVEL_FIRST && id <= ZXR_SPK_FULL_REAR) {
+	if (id >= ZXR_SPK_LEVEL_FIRST && id <= ZXR_SPK_SUB_BOOST) {
 		err = zxr_speaker_put_locked(chip, id, value, &old);
 		goto out;
 	}
@@ -752,12 +804,15 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		if (value < ARRAY_SIZE(zxr_eq_curves))
 			memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_curves[value],
 			       sizeof(zxr_eq_curves[value]));
+	} else if (id == ZXR_SPK_EQ) {
+		fx->speaker_eq = !!value;
 	} else {
 		fx->value[id] = value;
 	}
 	if ((!old.dirty || chip->zxr_output == ZXR_DIRECT) &&
 	    !memcmp(fx->value, old.value, sizeof(fx->value)) &&
-	    !memcmp(&fx->spk, &old.spk, sizeof(fx->spk))) {
+	    !memcmp(&fx->spk, &old.spk, sizeof(fx->spk)) &&
+	    fx->speaker_eq == old.speaker_eq) {
 		/* Scout can change only its own switch if the saved values
 		 * already match the preset; the DSP needs nothing then. */
 		if (scout_change)
@@ -769,7 +824,8 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto notify;
 	speakers = chip->zxr_output == ZXR_SPEAKERS;
 	layout_change = speakers && (old.dirty ||
-			old.value[ZXR_SBX_MASTER] != fx->value[ZXR_SBX_MASTER]);
+			old.value[ZXR_SBX_MASTER] != fx->value[ZXR_SBX_MASTER] ||
+			old.speaker_eq != fx->speaker_eq);
 	if (layout_change)
 		err = zxr_speaker_mute(chip, true);
 	err = err ?: zxr_outfx_apply(chip, fx, old.dirty ? NULL : &old, speakers);

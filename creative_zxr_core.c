@@ -1181,6 +1181,82 @@ static const struct snd_kcontrol_new zxr_monitor_control = {
 	.put = zxr_monitor_put,
 };
 
+/*
+ * Windows' "Mic Monitoring Volume" next to the switch. The DSP loopback
+ * words only have the proven 0 = full mix and 1.0 = off endpoints, so this
+ * is a driver-side linear scale of the loopback value (see
+ * zxr_monitor_value()): 100 is the full mix and keeps the current hardware
+ * write exactly, 0 is the same value as the switch off. The Windows slider
+ * itself is an endpoint monitor volume, not a DSP parameter, so a level
+ * change here is only sent while the ALSA switch is on.
+ */
+static int zxr_monitor_level_info(struct snd_kcontrol *kc,
+				  struct snd_ctl_elem_info *ui)
+{
+	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	ui->count = 1;
+	ui->value.integer.min = 0;
+	ui->value.integer.max = 100;
+	ui->value.integer.step = 1;
+	return 0;
+}
+
+static int zxr_monitor_level_get(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	mutex_lock(&chip->zxr_mutex);
+	value->value.integer.value[0] = chip->zxr_monitor_level;
+	mutex_unlock(&chip->zxr_mutex);
+	return 0;
+}
+
+static int zxr_monitor_level_put(struct snd_kcontrol *kc,
+				 struct snd_ctl_elem_value *value)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	long level = value->value.integer.value[0];
+	u8 old;
+	int err;
+
+	if (level < 0 || level > 100)
+		return -EINVAL;
+	mutex_lock(&chip->zxr_mutex);
+	err = zxr_mixer_ready(chip);
+	if (err)
+		goto out;
+	if (chip->zxr_monitor_level == level) {
+		err = 0;
+		goto out;
+	}
+	old = chip->zxr_monitor_level;
+	chip->zxr_monitor_level = level;
+	if (chip->zxr_monitor) {
+		err = zxr_monitor_apply(chip, true);
+		if (err) {
+			chip->zxr_monitor_level = old;
+			/* Re-apply the previous level; a failure there switches
+			 * the monitor off and notifies its control.
+			 */
+			zxr_monitor_sync(chip);
+			goto out;
+		}
+	}
+	err = 1;
+out:
+	mutex_unlock(&chip->zxr_mutex);
+	return err;
+}
+
+static const struct snd_kcontrol_new zxr_monitor_level_control = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Mic Monitor Playback Volume",
+	.info = zxr_monitor_level_info,
+	.get = zxr_monitor_level_get,
+	.put = zxr_monitor_level_put,
+};
+
 static int zxr_add_playback_controls(struct creative_chip *chip)
 {
 	struct snd_kcontrol *kc;
@@ -1195,6 +1271,9 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	err = snd_ctl_add(chip->card, kc);
 	if (!err)
 		chip->zxr_monitor_ctl = kc;
+	/* The level follows the switch, so its mixer number also stays late. */
+	err = err ?: snd_ctl_add(chip->card,
+				snd_ctl_new1(&zxr_monitor_level_control, chip));
 	/* Speaker tuning comes after the existing controls for the same reason. */
 	return err ?: zxr_add_speaker_controls(chip);
 }
@@ -1655,6 +1734,12 @@ static int zxr_bringup(struct creative_chip *chip)
 		chip->zxr_mic_boost = ZXR_MIC_BOOST_MAX;
 		chip->zxr_capture_enabled = true;
 		chip->zxr_line_in_enabled = true;
+		/*
+		 * Windows' monitoring slider is an endpoint volume with no
+		 * static default; 100% keeps the proven full-mix loopback
+		 * value (0) so the new control changes nothing until used.
+		 */
+		chip->zxr_monitor_level = 100;
 		chip->zxr_infx_requested = zxr_infx_defaults;
 		err = zxr_outfx_init(chip);
 		if (err)

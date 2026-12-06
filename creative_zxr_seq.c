@@ -621,14 +621,29 @@ static int zxr_scp(struct creative_chip *chip, u8 module, u8 request, u32 value)
  * whether that reaches the ACM headphones or the front RCA speakers: the
  * other pin is muted by zxr_mute_pins() on every output change.
  *
+ * Windows has a "Mic Monitoring Volume" slider next to the switch (BAML
+ * sldrMicMonitoring / "Mic Monitoring Volume"). It is not a DSP parameter:
+ * the panel drives the Windows endpoint monitor control
+ * (CSCTSetMasterVolumeForTheOutputVolumeOfAudioInputEndpoint). Only the 0 /
+ * 1.0 endpoints of the DSP loopback are proven, so the ALSA level scales the
+ * proven full-mix value linearly: 100% keeps 0 (the current behaviour),
+ * 0% sends 1.0 (off), and the switch still decides whether a value is sent.
+ *
  * Keep both requests together: they are the two loopback paths of the same
  * switch, and a half-applied pair is muted again on any error.
  */
 #define ZXR_MONITOR_OFF	0x3f800000	/* FLOAT_ONE: loopback off */
 
+static u32 zxr_monitor_value(const struct creative_chip *chip)
+{
+	if (chip->zxr_monitor_level >= 100)
+		return 0;
+	return fx_f32(100 - chip->zxr_monitor_level, 100);
+}
+
 static int zxr_monitor_write(struct creative_chip *chip, bool active)
 {
-	u32 value = active ? 0 : ZXR_MONITOR_OFF;
+	u32 value = active ? zxr_monitor_value(chip) : ZXR_MONITOR_OFF;
 	int err;
 
 	err = zxr_scp(chip, 0x37, 0x08, value);

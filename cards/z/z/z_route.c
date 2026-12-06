@@ -177,7 +177,7 @@ int __maybe_unused z_set_pin_configs(struct creative_chip *chip)
 		}
 	}
 	for (i = 0; i < d->pincfg_count; i++) {
-		err = z_read(chip, ZXR_MAIN_CAD, d->pincfg[i].nid,
+		err = z_read(chip, Z_MAIN_CAD, d->pincfg[i].nid,
 			       AC_VERB_GET_CONFIG_DEFAULT, 0, &got);
 		if (err)
 			dev_warn(chip->dev, "Z: pin 0x%02x read failed (%d)\n",
@@ -225,11 +225,11 @@ static int z_gpio_std_set(struct creative_chip *chip, u8 pin, bool value)
 	u32 dir, mask, data;
 	int err;
 
-	err = z_read(chip, ZXR_MAIN_CAD, 1,
+	err = z_read(chip, Z_MAIN_CAD, 1,
 		       AC_VERB_GET_GPIO_DIRECTION, 0, &dir);
-	err = err ?: z_read(chip, ZXR_MAIN_CAD, 1,
+	err = err ?: z_read(chip, Z_MAIN_CAD, 1,
 			      AC_VERB_GET_GPIO_MASK, 0, &mask);
-	err = err ?: z_read(chip, ZXR_MAIN_CAD, 1,
+	err = err ?: z_read(chip, Z_MAIN_CAD, 1,
 			      AC_VERB_GET_GPIO_DATA, 0, &data);
 	if (err)
 		return err;
@@ -359,7 +359,7 @@ int z_route_init(struct creative_chip *chip)
 			 z_hw_stage);
 		return 0;
 	}
-	err = z_playback_route(chip, 0x91, ZXR_SR_96);
+	err = z_playback_route(chip, 0x91, Z_SR_96);
 	if (err)
 		return err;
 	err = z_remap(chip, 0x14, z_route_14, ARRAY_SIZE(z_route_14));
@@ -374,10 +374,10 @@ u32 z_spk_delay_val(struct creative_chip *chip,
 	const struct z_card_desc *d = z_card(chip);
 	u16 base_us = d && i < ARRAY_SIZE(d->calib_delay_us) ?
 		      d->calib_delay_us[i] : 0;
-	s32 base = ZXR_SOUND_CM_S * base_us / 100;
+	s32 base = Z_SOUND_CM_S * base_us / 100;
 
 	return fx_f32(spk->distance[i] * 10000 + base,
-		      ZXR_SOUND_CM_S * 10000U);
+		      Z_SOUND_CM_S * 10000U);
 }
 
 static void __maybe_unused z_check_tables(void)

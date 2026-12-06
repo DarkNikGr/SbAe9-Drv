@@ -368,7 +368,7 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	bool was_valid = chip->zxr.hp_gain_valid;
 	bool was_high = chip->zxr.hp_high_gain;
 	/* Direct left the ACM relay, DAC2PORT and 600 Ohm exactly as they are. */
-	bool same_relay = chip->z.output == ZXR_DIRECT && chip->zxr.direct_hp;
+	bool same_relay = chip->z.output == Z_OUTPUT_DIRECT && chip->zxr.direct_hp;
 	int err = 0;
 
 	if (!same_relay) {
@@ -474,12 +474,12 @@ static int z_enable_speaker_pins(struct creative_chip *chip)
 	int err;
 
 	err = zxr_enable_rca_pins(chip);
-	if (cfg == ZXR_SPK_2_0)
+	if (cfg == Z_SPK_2_0)
 		err = err ?: z_set_output_pin(chip, ZXR_CENTER_LFE_PIN, 0);
 	else
 		err = err ?: z_set_output_pin(chip, ZXR_CENTER_LFE_PIN,
 						AC_PINCTL_OUT_EN);
-	if (cfg < ZXR_SPK_4_0)
+	if (cfg < Z_SPK_4_0)
 		return err ?: z_set_output_pin(chip, ZXR_REAR_SURR_PIN, 0);
 	return err ?: z_set_output_pin(chip, ZXR_REAR_SURR_PIN,
 					 AC_PINCTL_OUT_EN);
@@ -488,7 +488,7 @@ static int z_enable_speaker_pins(struct creative_chip *chip)
 static int zxr_setup_speakers(struct creative_chip *chip)
 {
 	/* Direct from the RCA side already has the speaker relay and DAC2PORT. */
-	bool same_relay = chip->z.output == ZXR_DIRECT && !chip->zxr.direct_hp;
+	bool same_relay = chip->z.output == Z_OUTPUT_DIRECT && !chip->zxr.direct_hp;
 	int err = 0;
 
 	if (!same_relay)
@@ -519,7 +519,7 @@ static int z_setup_output(struct creative_chip *chip, bool speakers)
 
 static int z_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 {
-	enum z_dsp_playback_ref target = on ? ZXR_DSP_REF_OWNED : ZXR_DSP_REF_ABSENT;
+	enum z_dsp_playback_ref target = on ? Z_DSP_REF_OWNED : Z_DSP_REF_ABSENT;
 	int refs, host, wuh, expected, actual, err, command_err;
 	u8 bindings;
 
@@ -538,13 +538,13 @@ static int z_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	    refs < !!host + !!wuh)
 		return -EIO;
 	bindings = (host ? BIT(0) : 0) | (wuh ? BIT(1) : 0);
-	if (chip->z.dsp_playback_ref == ZXR_DSP_REF_UNKNOWN) {
+	if (chip->z.dsp_playback_ref == Z_DSP_REF_UNKNOWN) {
 		if (bindings != chip->z.dsp_ref_bindings)
 			return -EAGAIN;
 		if (refs == chip->z.dsp_ref_floor)
-			chip->z.dsp_playback_ref = ZXR_DSP_REF_ABSENT;
+			chip->z.dsp_playback_ref = Z_DSP_REF_ABSENT;
 		else if (refs == chip->z.dsp_ref_floor + 1)
-			chip->z.dsp_playback_ref = ZXR_DSP_REF_OWNED;
+			chip->z.dsp_playback_ref = Z_DSP_REF_OWNED;
 		else
 			return -EIO;
 		if (chip->z.dsp_playback_ref == target)
@@ -572,7 +572,7 @@ static int z_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 		chip->z.dsp_playback_ref = target;
 		return 0;
 	}
-	chip->z.dsp_playback_ref = ZXR_DSP_REF_UNKNOWN;
+	chip->z.dsp_playback_ref = Z_DSP_REF_UNKNOWN;
 	dev_warn_ratelimited(chip->dev,
 			     "ZxR: cannot verify DSP playback references (%d -> %d, expected %d)\n",
 			     refs, actual, expected);

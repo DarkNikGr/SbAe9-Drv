@@ -16,13 +16,11 @@
 #include "ca0132_regs.h"
 #include "creative.h"
 
-#define ZXR_MAIN_CAD		Z_MAIN_CAD
-#define ZXR_CODEC_ID		Z_CODEC_ID
 #define ZXR_DAC			0x02
 #define ZXR_ACM_PIN_DAC		0x03
 #define ZXR_REAR_DAC		0x04
-#define ZXR_VOLUME_MAX		0x5a
-#define ZXR_VOLUME_DEFAULT	(ZXR_VOLUME_MAX - 36)
+#define Z_VOLUME_MAX		0x5a
+#define Z_VOLUME_DEFAULT	(Z_VOLUME_MAX - 36)
 
 /* Card pin macros duplicated while the family/card split is mechanical. */
 #define ZXR_FRONT_PIN		0x0b
@@ -97,7 +95,7 @@ static int z_write(struct creative_chip *chip, u8 nid, u16 verb, u16 val)
 {
 	u32 response;
 
-	return z_read(chip, ZXR_MAIN_CAD, nid, verb, val, &response);
+	return z_read(chip, Z_MAIN_CAD, nid, verb, val, &response);
 }
 
 static int z_chip_verb(struct creative_chip *chip, u16 verb, u8 val)
@@ -112,7 +110,7 @@ static int z_codec_id(struct creative_chip *chip, u8 cad, u32 *ssid)
 
 	err = z_read(chip, cad, 0, AC_VERB_PARAMETERS, AC_PAR_VENDOR_ID,
 		       &vendor);
-	if (err || vendor != ZXR_CODEC_ID)
+	if (err || vendor != Z_CODEC_ID)
 		return err ?: -ENODEV;
 	err = z_read(chip, cad, 0, AC_VERB_PARAMETERS, AC_PAR_SUBSYSTEM_ID,
 		       ssid);
@@ -166,7 +164,7 @@ static int z_volume_info(struct snd_kcontrol *kc,
 	info->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	info->count = 2;
 	info->value.integer.min = 0;
-	info->value.integer.max = ZXR_VOLUME_MAX;
+	info->value.integer.max = Z_VOLUME_MAX;
 	return 0;
 }
 
@@ -201,8 +199,8 @@ static int z_volume_put(struct snd_kcontrol *kc,
 	bool changed;
 	int err;
 
-	if (left < 0 || left > ZXR_VOLUME_MAX ||
-	    right < 0 || right > ZXR_VOLUME_MAX)
+	if (left < 0 || left > Z_VOLUME_MAX ||
+	    right < 0 || right > Z_VOLUME_MAX)
 		return -EINVAL;
 	volume[0] = left;
 	volume[1] = right;
@@ -307,7 +305,7 @@ static int z_jack_sample_locked(struct creative_chip *chip, u8 nid,
 	int err;
 
 	for (i = 0; i < ZXR_JACK_SAMPLES; i++) {
-		err = z_read(chip, ZXR_MAIN_CAD, nid,
+		err = z_read(chip, Z_MAIN_CAD, nid,
 			       AC_VERB_GET_PIN_SENSE, 0, &sense);
 		if (err)
 			return err;
@@ -413,7 +411,7 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 			       u8 tag, unsigned int rate)
 {
-	bool direct = chip->z.output == ZXR_DIRECT;
+	bool direct = chip->z.output == Z_OUTPUT_DIRECT;
 	u8 nid = direct ? ZXR_DIRECT_DAC : ZXR_DAC;
 	u32 binding;
 	int err;
@@ -452,7 +450,7 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 		err = z_write(chip, nid, AC_VERB_SET_CHANNEL_STREAMID, tag << 4);
 	}
 	if (direct) {
-		err = err ?: z_read(chip, ZXR_MAIN_CAD, nid, AC_VERB_GET_CONV, 0, &binding);
+		err = err ?: z_read(chip, Z_MAIN_CAD, nid, AC_VERB_GET_CONV, 0, &binding);
 		if (!err && binding != (u32)tag << 4)
 			err = -EIO;
 		err = err ?: zxr_direct_route(chip, rate);
@@ -493,12 +491,12 @@ static int z_playback_stream_format_show(struct seq_file *m, void *unused)
 		err = -ENODATA;
 		goto unlock;
 	}
-	err = z_read(chip, ZXR_MAIN_CAD, nid, AC_VERB_GET_STREAM_FORMAT, 0,
+	err = z_read(chip, Z_MAIN_CAD, nid, AC_VERB_GET_STREAM_FORMAT, 0,
 		       &response);
 	if (err)
 		goto unlock;
 
-	seq_printf(m, "codec=0x%02x\nnid=0x%02x\n", ZXR_MAIN_CAD, nid);
+	seq_printf(m, "codec=0x%02x\nnid=0x%02x\n", Z_MAIN_CAD, nid);
 	seq_printf(m, "prepared_format=0x%04x\nconverter_format=0x%04x\n",
 		   format, response);
 unlock:
@@ -557,12 +555,12 @@ static ssize_t z_dbg_cmd_write(struct file *f, const char __user *ubuf,
 			return -EINVAL;
 		cad = (v >> 28) & 0xf;
 		nid = (v >> 20) & 0xff;
-		if ((cad != ZXR_MAIN_CAD && cad != ZXR_DBPRO_CAD) ||
+		if ((cad != Z_MAIN_CAD && cad != ZXR_DBPRO_CAD) ||
 		    !z_dbg_read_verb(v))
 			return -EINVAL;
 	} else if (!strncmp(buf, "r ", 2)) {
 		n = sscanf(buf + 2, "%x %x %x %x", &cad, &nid, &vid, &payload);
-		if (n < 3 || cad < ZXR_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
+		if (n < 3 || cad < Z_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
 		    nid > 0xff || vid > 0xfff ||
 		    (vid <= 0xf ? payload > 0xffff : payload > 0xff))
 			return -EINVAL;
@@ -571,7 +569,7 @@ static ssize_t z_dbg_cmd_write(struct file *f, const char __user *ubuf,
 			return -EINVAL;
 	} else if (!strncmp(buf, "params ", 7)) {
 		n = sscanf(buf + 7, "%x %x %x", &cad, &nid, &payload);
-		if (n != 3 || cad < ZXR_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
+		if (n != 3 || cad < Z_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
 		    nid > 0xff || payload > 0xff)
 			return -EINVAL;
 		v = creative_verb(cad, nid, AC_VERB_PARAMETERS, payload);
@@ -693,7 +691,7 @@ static int z_dbg_state_show(struct seq_file *m, void *unused)
 		{ ZXR_WUH_PIN, "What U Hear" },
 	}, main_adcs[] = {
 		{ ZXR_ADC, "mic ADC 0x07" },
-		{ ZXR_WUH_ADC, "WUH ADC 0x0a" },
+		{ Z_WUH_ADC, "WUH ADC 0x0a" },
 	}, dbpro_pins[] = {
 		{ 0x0c, "optical out" },
 		{ 0x0e, "optical in" },
@@ -725,8 +723,8 @@ static int z_dbg_state_show(struct seq_file *m, void *unused)
 		   READ_ONCE(chip->dsp_done) ? "up" : "down",
 		   chip->card_hung ? ", card STOPPED ANSWERING" : "",
 		   chip->card_gone ? ", card GONE" : "",
-		   chip->z.output == ZXR_DIRECT ? "Direct Stereo" :
-		   chip->z.output == ZXR_SPEAKERS ? "Speakers" : "Headphones",
+		   chip->z.output == Z_OUTPUT_DIRECT ? "Direct Stereo" :
+		   chip->z.output == Z_OUTPUT_SPEAKERS ? "Speakers" : "Headphones",
 		   chip->z.output_valid ? "" : " (invalid)",
 		   READ_ONCE(chip->pb_format), chip->z.playback_nid,
 		   READ_ONCE(chip->cap_format), READ_ONCE(chip->z.wuh_format));
@@ -760,11 +758,11 @@ static int z_dbg_state_show(struct seq_file *m, void *unused)
 
 	seq_puts(m, "codec 1:\n");
 	for (i = 0; i < ARRAY_SIZE(main_pins); i++)
-		if (!z_dbg_node(m, chip, ZXR_MAIN_CAD, main_pins[i].nid,
+		if (!z_dbg_node(m, chip, Z_MAIN_CAD, main_pins[i].nid,
 				  main_pins[i].name))
 			goto out;
 	for (i = 0; i < ARRAY_SIZE(main_adcs); i++)
-		if (!z_dbg_node(m, chip, ZXR_MAIN_CAD, main_adcs[i].nid,
+		if (!z_dbg_node(m, chip, Z_MAIN_CAD, main_adcs[i].nid,
 				  main_adcs[i].name))
 			goto out;
 
@@ -877,7 +875,7 @@ static int z_apply_output(struct creative_chip *chip, enum z_output output)
 
 	err = z_mute_pins(chip);
 	err = err ?: z_scp(chip, 0x96, 0x3a, 0x3f800000);
-	if (output == ZXR_DIRECT) {
+	if (output == Z_OUTPUT_DIRECT) {
 		err = err ?: z_outfx_bypass(chip);
 		if (!err) {
 			/* A timed-out stop may already have removed the route. */
@@ -891,8 +889,8 @@ static int z_apply_output(struct creative_chip *chip, enum z_output output)
 		 * not re-drive that GPIO (or reset 600 Ohm); only a Direct entry
 		 * from the other output needs the relay switch.
 		 */
-		if ((chip->zxr.direct_hp && chip->z.output == ZXR_HEADPHONES) ||
-		    (!chip->zxr.direct_hp && chip->z.output == ZXR_SPEAKERS))
+		if ((chip->zxr.direct_hp && chip->z.output == Z_OUTPUT_HEADPHONES) ||
+		    (!chip->zxr.direct_hp && chip->z.output == Z_OUTPUT_SPEAKERS))
 			return err;
 		/* Unmute during prepare, once the new converter is ready. */
 		return err ?: (chip->zxr.direct_hp ?
@@ -901,19 +899,19 @@ static int z_apply_output(struct creative_chip *chip, enum z_output output)
 	if (!chip->z.processed_route_ready)
 		err = err ?: z_restore_processed_route(chip);
 	/* Headphones: 0 plain, 1.0 when SBX drives the virtualizer. */
-	if (output == ZXR_HEADPHONES)
+	if (output == Z_OUTPUT_HEADPHONES)
 		err = err ?: z_headphone_config(chip);
 	err = err ?: z_outfx_send_xbass(chip);
-	return err ?: z_setup_output(chip, output == ZXR_SPEAKERS);
+	return err ?: z_setup_output(chip, output == Z_OUTPUT_SPEAKERS);
 }
 
 static int z_output_info(struct snd_kcontrol *kc,
 			   struct snd_ctl_elem_info *info)
 {
 	static const char * const names[] = {
-		[ZXR_HEADPHONES] = "Headphones",
-		[ZXR_SPEAKERS] = "Speakers",
-		[ZXR_DIRECT] = "Direct Stereo",
+		[Z_OUTPUT_HEADPHONES] = "Headphones",
+		[Z_OUTPUT_SPEAKERS] = "Speakers",
+		[Z_OUTPUT_DIRECT] = "Direct Stereo",
 	};
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int count = zxr_direct_available(chip) ?
@@ -945,14 +943,14 @@ static int z_output_put(struct snd_kcontrol *kc,
 	bool renegotiate;
 	int err, recovery, retries = 0;
 
-	if (output > ZXR_DIRECT ||
-	    (output == ZXR_DIRECT && !zxr_direct_available(chip)))
+	if (output > Z_OUTPUT_DIRECT ||
+	    (output == Z_OUTPUT_DIRECT && !zxr_direct_available(chip)))
 		return -EINVAL;
 retry:
 	mutex_lock(&chip->z.mutex);
 	previous = chip->z.output;
 	previous_direct_hp = chip->zxr.direct_hp;
-	change_dac = (previous == ZXR_DIRECT) != (output == ZXR_DIRECT);
+	change_dac = (previous == Z_OUTPUT_DIRECT) != (output == Z_OUTPUT_DIRECT);
 	err = z_mixer_ready(chip);
 	if (err || (chip->z.output_valid && output == previous))
 		goto out;
@@ -981,7 +979,7 @@ retry:
 	 * OPEN keeps a stale rate; there is nothing to stop, let it through.
 	 * hw_params cannot change runtime->rate while buffer_mutex is held.
 	 */
-	renegotiate = previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
+	renegotiate = previous == Z_OUTPUT_DIRECT && output != Z_OUTPUT_DIRECT && runtime &&
 		      runtime->state != SNDRV_PCM_STATE_OPEN &&
 		      runtime->rate > 96000;
 	if (renegotiate) {
@@ -992,8 +990,8 @@ retry:
 				     "ZxR: leaving Direct with a %u Hz stream on PCM %u; stopping it for the %s, reopen at 96 kHz\n",
 				     runtime->rate,
 				     chip->playback_substream->pcm->device,
-				     output == ZXR_HEADPHONES ? "headphones" :
-				     output == ZXR_SPEAKERS ? "speakers" : "new output");
+				     output == Z_OUTPUT_HEADPHONES ? "headphones" :
+				     output == Z_OUTPUT_SPEAKERS ? "speakers" : "new output");
 	}
 	if (change_dac || !chip->z.output_valid) {
 		z_output_valid(chip, false);
@@ -1011,21 +1009,21 @@ retry:
 	 * the old pin selection until creative_zxr_unbind_playback() above has
 	 * muted the pin that actually carried the previous Direct stream.
 	 */
-	if (output != ZXR_DIRECT)
-		chip->zxr.direct_hp = output == ZXR_HEADPHONES;
-	else if (previous != ZXR_DIRECT)
-		chip->zxr.direct_hp = previous == ZXR_HEADPHONES;
+	if (output != Z_OUTPUT_DIRECT)
+		chip->zxr.direct_hp = output == Z_OUTPUT_HEADPHONES;
+	else if (previous != Z_OUTPUT_DIRECT)
+		chip->zxr.direct_hp = previous == Z_OUTPUT_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
 	z_outfx_xbass_swap(chip, previous, output);
 	err = z_apply_output(chip, output);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,
 				     "ZxR: output switch to %s failed (%d); trying %s\n",
-				     output == ZXR_HEADPHONES ? "Headphones" :
-				     output == ZXR_SPEAKERS ? "Speakers" : "Direct",
+				     output == Z_OUTPUT_HEADPHONES ? "Headphones" :
+				     output == Z_OUTPUT_SPEAKERS ? "Speakers" : "Direct",
 				     err,
-				     previous == ZXR_HEADPHONES ? "Headphones" :
-				     previous == ZXR_SPEAKERS ? "Speakers" : "Direct");
+				     previous == Z_OUTPUT_HEADPHONES ? "Headphones" :
+				     previous == Z_OUTPUT_SPEAKERS ? "Speakers" : "Direct");
 		chip->zxr.direct_hp = previous_direct_hp;
 		recovery = z_apply_output(chip, previous);
 		if (recovery) {
@@ -1158,7 +1156,7 @@ static int z_monitor_put(struct snd_kcontrol *kc,
 		chip->z.monitor = on;
 		err = 1;
 		dev_info(chip->dev, "ZxR: Mic Monitor %s%s\n", on ? "on" : "off",
-			 on && chip->z.output == ZXR_DIRECT ?
+			 on && chip->z.output == Z_OUTPUT_DIRECT ?
 			 " (stored; Direct Stereo has no DSP monitor)" : "");
 	}
 out:

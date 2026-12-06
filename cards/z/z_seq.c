@@ -414,7 +414,7 @@ static int z_monitor_apply(struct creative_chip *chip, bool requested)
 	lockdep_assert_held(&chip->z.mutex);
 	if (!READ_ONCE(chip->dsp_done))
 		return -EBUSY;
-	active = requested && chip->z.output != ZXR_DIRECT;
+	active = requested && chip->z.output != Z_OUTPUT_DIRECT;
 	err = z_monitor_write(chip, active);
 	if (err) {
 		/* Do not leave one of the pair on after a failed set. */
@@ -673,7 +673,7 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 		 "ZxR mic diag capture-prepare controls boost=%u capture=%#04x/%#04x enabled=%u infx=%u\n",
 		 chip->z.mic_boost, chip->z.capture_volume[0],
 		 chip->z.capture_volume[1], chip->z.capture_enabled,
-		 chip->z.infx_applied.value[ZXR_INFX_MASTER]);
+		 chip->z.infx_applied.value[Z_INFX_MASTER]);
 	ctl = creative_hda_readb(chip,
 				CREATIVE_CAP_STREAM_BASE + AZX_REG_SD_CTL + 2);
 	format = creative_hda_readw(chip,

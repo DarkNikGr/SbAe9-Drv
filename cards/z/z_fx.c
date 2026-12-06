@@ -3,19 +3,19 @@
 // The ZxR profile lives in cards/z/zxr/zxr_fx.c; cards without a profile
 // (Z/Zx/Z SE until measured) expose no InFX controls and apply no requests.
 
-#define ZXR_CV_MODULE		0x95
-#define ZXR_CV_AEC		0x00
-#define ZXR_CV_NR		0x04
-#define ZXR_CV_NR_LEVEL		0x05
-#define ZXR_CV_FOCUS		0x06
-#define ZXR_CV_FOCUS_SETUP	0x07
-#define ZXR_CV_FOCUS_WIDTH	0x08
-#define ZXR_CV_MORPH		0x0a
-#define ZXR_CV_SVM		0x2c
-#define ZXR_CV_SVM_LEVEL	0x2d
-#define ZXR_CV_MICEQ		0x13
-#define ZXR_CV_MICEQ_BAND0	0x14
-#define ZXR_MICEQ_BANDS		8
+#define Z_CV_MODULE		0x95
+#define Z_CV_AEC		0x00
+#define Z_CV_NR		0x04
+#define Z_CV_NR_LEVEL		0x05
+#define Z_CV_FOCUS		0x06
+#define Z_CV_FOCUS_SETUP	0x07
+#define Z_CV_FOCUS_WIDTH	0x08
+#define Z_CV_MORPH		0x0a
+#define Z_CV_SVM		0x2c
+#define Z_CV_SVM_LEVEL	0x2d
+#define Z_CV_MICEQ		0x13
+#define Z_CV_MICEQ_BAND0	0x14
+#define Z_MICEQ_BANDS		8
 /*
  * The Windows DSP command map proves the Mic EQ gain group is a float in
  * dB with 0.1 dB panel resolution (13-dsp-command-map.md 3.1), but the
@@ -24,8 +24,8 @@
  * so expose +/-12 dB in 0.1 dB steps, the same convention as the proven
  * Graphic EQ control. Flat is 0 and the equalizer starts off.
  */
-#define ZXR_MICEQ_GAIN_MIN	(-120)	/* tenths of a dB */
-#define ZXR_MICEQ_GAIN_MAX	120
+#define Z_MICEQ_GAIN_MIN	(-120)	/* tenths of a dB */
+#define Z_MICEQ_GAIN_MAX	120
 
 /* num/den as IEEE-754 single bits, without the FPU.  Same conversion as the
  * AE family's fx_f32(), kept local so z_fx.c does not depend on AE code.
@@ -94,7 +94,7 @@ static const char *z_fx_tag(const struct creative_chip *chip)
 
 static int z_voice_switch(struct creative_chip *chip, u8 request, bool on)
 {
-	return z_effect_scp(chip, ZXR_CV_MODULE, request, on ? 0x3f800000 : 0);
+	return z_effect_scp(chip, Z_CV_MODULE, request, on ? 0x3f800000 : 0);
 }
 
 static bool z_voice_changed(const s16 *old, const s16 *next,
@@ -115,26 +115,26 @@ static int z_voice_morph(struct creative_chip *chip, const s16 *next,
 			   const s16 *old)
 {
 	const struct creative_voicefx_preset *presets;
-	unsigned int count, i, preset = next[ZXR_INFX_MORPH_PRESET];
+	unsigned int count, i, preset = next[Z_INFX_MORPH_PRESET];
 	int err = 0;
 
-	if (!z_voice_param_changed(old, next, ZXR_INFX_MORPH,
-				     ZXR_INFX_MORPH_PRESET)) {
-		if (z_voice_changed(old, next, ZXR_INFX_MORPH))
-			return z_voice_switch(chip, ZXR_CV_MORPH, false);
+	if (!z_voice_param_changed(old, next, Z_INFX_MORPH,
+				     Z_INFX_MORPH_PRESET)) {
+		if (z_voice_changed(old, next, Z_INFX_MORPH))
+			return z_voice_switch(chip, Z_CV_MORPH, false);
 		return 0;
 	}
 
 	presets = creative_voicefx_presets(&count);
 	if (preset >= count)
 		return -EINVAL;
-	if (old && old[ZXR_INFX_MORPH])
-		err = z_voice_switch(chip, ZXR_CV_MORPH, false);
+	if (old && old[Z_INFX_MORPH])
+		err = z_voice_switch(chip, Z_CV_MORPH, false);
 	/* The hardware switch is independent of the selected voice. */
 	for (i = 1; !err && i < ARRAY_SIZE(presets[preset].vals); i++)
-		err = z_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_MORPH + i,
+		err = z_effect_scp(chip, Z_CV_MODULE, Z_CV_MORPH + i,
 				    presets[preset].vals[i]);
-	return err ?: z_voice_switch(chip, ZXR_CV_MORPH, true);
+	return err ?: z_voice_switch(chip, Z_CV_MORPH, true);
 }
 
 /*
@@ -152,24 +152,24 @@ static int z_voice_morph(struct creative_chip *chip, const s16 *next,
 static int z_miceq_apply(struct creative_chip *chip, const s16 *next,
 			   const s16 *old)
 {
-	bool enable = z_voice_changed(old, next, ZXR_INFX_MICEQ);
+	bool enable = z_voice_changed(old, next, Z_INFX_MICEQ);
 	unsigned int i;
 	int err = 0;
 
-	if (!next[ZXR_INFX_MICEQ])
-		return enable ? z_voice_switch(chip, ZXR_CV_MICEQ, false) : 0;
+	if (!next[Z_INFX_MICEQ])
+		return enable ? z_voice_switch(chip, Z_CV_MICEQ, false) : 0;
 
-	for (i = 0; i < ZXR_MICEQ_BANDS; i++) {
-		enum z_infx_control id = ZXR_INFX_MICEQ_BAND0 + i;
+	for (i = 0; i < Z_MICEQ_BANDS; i++) {
+		enum z_infx_control id = Z_INFX_MICEQ_BAND0 + i;
 
 		if (!enable && !z_voice_changed(old, next, id))
 			continue;
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE,
-					    ZXR_CV_MICEQ_BAND0 + i,
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE,
+					    Z_CV_MICEQ_BAND0 + i,
 					    z_fx_f32(next[id], 10));
 	}
 	if (!err && enable)
-		err = z_voice_switch(chip, ZXR_CV_MICEQ, true);
+		err = z_voice_switch(chip, Z_CV_MICEQ, true);
 	return err;
 }
 
@@ -184,42 +184,42 @@ static int z_program_voice(struct creative_chip *chip, const s16 *next,
 	 * following slots off (0x95/0b..12, captured in the factory reset).
 	 */
 	if (!old) {
-		err = z_effect_scp(chip, ZXR_CV_MODULE, 0x0b, creative_int_f32(400));
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x0c, creative_int_f32(1400));
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x0d, creative_int_f32(2000));
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x0e, 0x3f800000);
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x0f, 0x3f800000);
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x10, 0x3f800000);
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x11, 0);
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, 0x12, 0);
+		err = z_effect_scp(chip, Z_CV_MODULE, 0x0b, creative_int_f32(400));
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x0c, creative_int_f32(1400));
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x0d, creative_int_f32(2000));
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x0e, 0x3f800000);
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x0f, 0x3f800000);
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x10, 0x3f800000);
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x11, 0);
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, 0x12, 0);
 		if (err)
 			return err;
 	}
 
 	err = z_voice_morph(chip, next, old);
-	if (z_voice_param_changed(old, next, ZXR_INFX_NR, ZXR_INFX_NR_LEVEL))
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_NR_LEVEL,
-					   z_fx_f32(next[ZXR_INFX_NR_LEVEL], 100));
-	if (z_voice_changed(old, next, ZXR_INFX_NR)) {
-		err = err ?: z_voice_switch(chip, ZXR_CV_NR, next[ZXR_INFX_NR]);
+	if (z_voice_param_changed(old, next, Z_INFX_NR, Z_INFX_NR_LEVEL))
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, Z_CV_NR_LEVEL,
+					   z_fx_f32(next[Z_INFX_NR_LEVEL], 100));
+	if (z_voice_changed(old, next, Z_INFX_NR)) {
+		err = err ?: z_voice_switch(chip, Z_CV_NR, next[Z_INFX_NR]);
 		err = err ?: z_effect_scp(chip, 0x47, 0x00,
-					   next[ZXR_INFX_NR] ? 0x3f800000 : 0);
+					   next[Z_INFX_NR] ? 0x3f800000 : 0);
 	}
-	if (z_voice_changed(old, next, ZXR_INFX_AEC))
-		err = err ?: z_voice_switch(chip, ZXR_CV_AEC, next[ZXR_INFX_AEC]);
-	if (z_voice_param_changed(old, next, ZXR_INFX_SVM, ZXR_INFX_SVM_LEVEL))
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_SVM_LEVEL,
-					   z_fx_f32(next[ZXR_INFX_SVM_LEVEL], 100));
-	if (z_voice_changed(old, next, ZXR_INFX_SVM))
-		err = err ?: z_voice_switch(chip, ZXR_CV_SVM, next[ZXR_INFX_SVM]);
-	if (next[ZXR_INFX_FOCUS] && z_voice_changed(old, next, ZXR_INFX_FOCUS))
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_SETUP,
+	if (z_voice_changed(old, next, Z_INFX_AEC))
+		err = err ?: z_voice_switch(chip, Z_CV_AEC, next[Z_INFX_AEC]);
+	if (z_voice_param_changed(old, next, Z_INFX_SVM, Z_INFX_SVM_LEVEL))
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, Z_CV_SVM_LEVEL,
+					   z_fx_f32(next[Z_INFX_SVM_LEVEL], 100));
+	if (z_voice_changed(old, next, Z_INFX_SVM))
+		err = err ?: z_voice_switch(chip, Z_CV_SVM, next[Z_INFX_SVM]);
+	if (next[Z_INFX_FOCUS] && z_voice_changed(old, next, Z_INFX_FOCUS))
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, Z_CV_FOCUS_SETUP,
 					   0x3d4ccccd); /* Windows' 0.05 */
-	if (z_voice_param_changed(old, next, ZXR_INFX_FOCUS, ZXR_INFX_FOCUS_WIDTH))
-		err = err ?: z_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_WIDTH,
-					   creative_int_f32(next[ZXR_INFX_FOCUS_WIDTH]));
-	if (z_voice_changed(old, next, ZXR_INFX_FOCUS))
-		err = err ?: z_voice_switch(chip, ZXR_CV_FOCUS, next[ZXR_INFX_FOCUS]);
+	if (z_voice_param_changed(old, next, Z_INFX_FOCUS, Z_INFX_FOCUS_WIDTH))
+		err = err ?: z_effect_scp(chip, Z_CV_MODULE, Z_CV_FOCUS_WIDTH,
+					   creative_int_f32(next[Z_INFX_FOCUS_WIDTH]));
+	if (z_voice_changed(old, next, Z_INFX_FOCUS))
+		err = err ?: z_voice_switch(chip, Z_CV_FOCUS, next[Z_INFX_FOCUS]);
 	if (z_fx_profile(chip)->mic_eq)
 		err = err ?: z_miceq_apply(chip, next, old);
 	return err;
@@ -227,27 +227,27 @@ static int z_program_voice(struct creative_chip *chip, const s16 *next,
 
 static bool z_infx_reroute(const s16 *old, const s16 *next)
 {
-	return z_voice_changed(old, next, ZXR_INFX_MASTER) ||
-	       z_voice_changed(old, next, ZXR_INFX_FOCUS);
+	return z_voice_changed(old, next, Z_INFX_MASTER) ||
+	       z_voice_changed(old, next, Z_INFX_FOCUS);
 }
 
 /* Called with zxr_mutex held, after the mic power and binding checks. */
 static int z_switch_infx(struct creative_chip *chip, const s16 *next,
 			   const s16 *old, u8 binding)
 {
-	static const s16 off[ZXR_INFX_COUNT];
+	static const s16 off[Z_INFX_COUNT];
 	int err;
 
 	if (!z_infx_reroute(old, next))
-		return next[ZXR_INFX_MASTER] ? z_program_voice(chip, next, old) : 0;
+		return next[Z_INFX_MASTER] ? z_program_voice(chip, next, old) : 0;
 
 	err = z_write(chip, ZXR_ADC, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	err = err ?: z_program_voice(chip, off, NULL);
 	if (err)
 		return err;
-	if (next[ZXR_INFX_MASTER]) {
-		err = z_enable_infx(chip, next[ZXR_INFX_FOCUS],
-				      !old || old[ZXR_INFX_MASTER]);
+	if (next[Z_INFX_MASTER]) {
+		err = z_enable_infx(chip, next[Z_INFX_FOCUS],
+				      !old || old[Z_INFX_MASTER]);
 		err = err ?: z_program_voice(chip, next, off);
 	} else {
 		err = z_setup_mic(chip);
@@ -267,15 +267,15 @@ static int z_apply_infx(struct creative_chip *chip,
 	lockdep_assert_held(&chip->z.mutex);
 	if (!z_fx_infx_available(chip))
 		return 0;
-	if (!next.value[ZXR_INFX_MASTER]) {
-		next.value[ZXR_INFX_NR] = 0;
-		next.value[ZXR_INFX_AEC] = 0;
-		next.value[ZXR_INFX_SVM] = 0;
-		next.value[ZXR_INFX_FOCUS] = 0;
+	if (!next.value[Z_INFX_MASTER]) {
+		next.value[Z_INFX_NR] = 0;
+		next.value[Z_INFX_AEC] = 0;
+		next.value[Z_INFX_SVM] = 0;
+		next.value[Z_INFX_FOCUS] = 0;
 		/* The VIP voice processor, Mic EQ included, is bypassed. */
-		next.value[ZXR_INFX_MICEQ] = 0;
+		next.value[Z_INFX_MICEQ] = 0;
 		/* Windows can route Voice Morph with Voice Clarity off. */
-		next.value[ZXR_INFX_MASTER] = next.value[ZXR_INFX_MORPH];
+		next.value[Z_INFX_MASTER] = next.value[Z_INFX_MORPH];
 	}
 	if (chip->z.infx_valid) {
 		previous = chip->z.infx_applied;
@@ -298,19 +298,19 @@ static int z_apply_infx(struct creative_chip *chip,
 
 	chip->z.infx_applied = next;
 	z_route_valid(chip, true);
-	if (z_voice_changed(old, next.value, ZXR_INFX_MASTER))
+	if (z_voice_changed(old, next.value, Z_INFX_MASTER))
 		dev_info(chip->dev, "%s: InFX %s (ADC stream/channel %#x)\n",
 			 z_fx_tag(chip),
-			 next.value[ZXR_INFX_MASTER] ? "enabled" : "disabled",
+			 next.value[Z_INFX_MASTER] ? "enabled" : "disabled",
 			 binding);
-	if (z_voice_changed(old, next.value, ZXR_INFX_NR))
+	if (z_voice_changed(old, next.value, Z_INFX_NR))
 		dev_info(chip->dev, "%s: Noise Reduction %s (level %u%%)\n",
 			 z_fx_tag(chip),
-			 next.value[ZXR_INFX_NR] ? "enabled" : "disabled",
-			 next.value[ZXR_INFX_NR_LEVEL]);
-	if (z_voice_changed(old, next.value, ZXR_INFX_MICEQ))
+			 next.value[Z_INFX_NR] ? "enabled" : "disabled",
+			 next.value[Z_INFX_NR_LEVEL]);
+	if (z_voice_changed(old, next.value, Z_INFX_MICEQ))
 		dev_info(chip->dev, "%s: Mic EQ %s\n", z_fx_tag(chip),
-			 next.value[ZXR_INFX_MICEQ] ? "enabled" : "disabled");
+			 next.value[Z_INFX_MICEQ] ? "enabled" : "disabled");
 	return 0;
 }
 
@@ -318,19 +318,19 @@ static void z_infx_range(enum z_infx_control id, int *min, int *max)
 {
 	*min = 0;
 	switch (id) {
-	case ZXR_INFX_NR_LEVEL:
-	case ZXR_INFX_SVM_LEVEL:
+	case Z_INFX_NR_LEVEL:
+	case Z_INFX_SVM_LEVEL:
 		*max = 100;
 		break;
-	case ZXR_INFX_FOCUS_WIDTH:
+	case Z_INFX_FOCUS_WIDTH:
 		*min = 20;
 		*max = 180;
 		break;
-	case ZXR_INFX_MICEQ_BAND0 ... ZXR_INFX_MICEQ_BAND7:
-		*min = ZXR_MICEQ_GAIN_MIN;
-		*max = ZXR_MICEQ_GAIN_MAX;
+	case Z_INFX_MICEQ_BAND0 ... Z_INFX_MICEQ_BAND7:
+		*min = Z_MICEQ_GAIN_MIN;
+		*max = Z_MICEQ_GAIN_MAX;
 		break;
-	case ZXR_INFX_MORPH_PRESET: {
+	case Z_INFX_MORPH_PRESET: {
 		unsigned int count;
 
 		creative_voicefx_presets(&count);
@@ -349,7 +349,7 @@ static int z_infx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *info)
 	unsigned int count, item;
 	int min, max;
 
-	if (kc->private_value == ZXR_INFX_MORPH_PRESET) {
+	if (kc->private_value == Z_INFX_MORPH_PRESET) {
 		presets = creative_voicefx_presets(&count);
 		item = min_t(unsigned int, info->value.enumerated.item, count - 1);
 		info->type = SNDRV_CTL_ELEM_TYPE_ENUMERATED;
@@ -379,7 +379,7 @@ static int z_infx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	mutex_lock(&chip->z.mutex);
 	value = chip->z.infx_requested.value[id];
 	mutex_unlock(&chip->z.mutex);
-	if (id == ZXR_INFX_MORPH_PRESET)
+	if (id == Z_INFX_MORPH_PRESET)
 		val->value.enumerated.item[0] = value;
 	else
 		val->value.integer.value[0] = value;
@@ -397,7 +397,7 @@ static int z_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	bool changed;
 	int err;
 
-	if (id == ZXR_INFX_MORPH_PRESET)
+	if (id == Z_INFX_MORPH_PRESET)
 		value = val->value.enumerated.item[0];
 	else
 		value = val->value.integer.value[0];
@@ -415,14 +415,14 @@ static int z_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	/* With no prepared PCM, keep the request for the next prepare. */
 	if (READ_ONCE(chip->cap_format) && (changed || !chip->z.infx_valid)) {
 		err = z_log_codec_power(chip, "infx-control", true);
-		err = err ?: z_read(chip, ZXR_MAIN_CAD, ZXR_ADC,
+		err = err ?: z_read(chip, Z_MAIN_CAD, ZXR_ADC,
 				       AC_VERB_GET_CONV, 0, &binding);
 		if (err)
 			goto out;
 		/* A failed reroute can leave this prepared ADC detached. */
 		if (!binding && !chip->z.infx_valid)
-			binding = ZXR_CAPTURE_TAG << 4;
-		if (binding != (ZXR_CAPTURE_TAG << 4)) {
+			binding = Z_CAPTURE_TAG << 4;
+		if (binding != (Z_CAPTURE_TAG << 4)) {
 			z_route_valid(chip, false);
 			err = -EIO;
 			goto out;
@@ -442,7 +442,7 @@ out:
 	return err;
 }
 
-#define ZXR_INFX_CTL(_name, _id) {		\
+#define Z_INFX_CTL(_name, _id) {		\
 	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,	\
 	.name = (_name),			\
 	.private_value = (_id),			\
@@ -452,10 +452,10 @@ out:
 }
 
 /* Mic EQ gains are tenths of a dB, so show the decoder the same scale. */
-static const DECLARE_TLV_DB_SCALE(z_miceq_tlv, ZXR_MICEQ_GAIN_MIN * 10,
+static const DECLARE_TLV_DB_SCALE(z_miceq_tlv, Z_MICEQ_GAIN_MIN * 10,
 				  10, 0);
 
-#define ZXR_INFX_DB_CTL(_name, _id) {		\
+#define Z_INFX_DB_CTL(_name, _id) {		\
 	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,	\
 	.name = (_name),			\
 	.access = SNDRV_CTL_ELEM_ACCESS_READWRITE | \
@@ -468,17 +468,17 @@ static const DECLARE_TLV_DB_SCALE(z_miceq_tlv, ZXR_MICEQ_GAIN_MIN * 10,
 }
 
 static const struct snd_kcontrol_new z_infx_controls[] = {
-	ZXR_INFX_CTL("Enable InFX Capture Switch", ZXR_INFX_MASTER),
-	ZXR_INFX_CTL("Noise Reduction Capture Switch", ZXR_INFX_NR),
-	ZXR_INFX_CTL("Noise Reduction Capture Volume", ZXR_INFX_NR_LEVEL),
-	ZXR_INFX_CTL("Acoustic Echo Cancellation Capture Switch", ZXR_INFX_AEC),
-	ZXR_INFX_CTL("Mic Smart Volume Capture Switch", ZXR_INFX_SVM),
-	ZXR_INFX_CTL("Mic Smart Volume Capture Volume", ZXR_INFX_SVM_LEVEL),
-	ZXR_INFX_CTL("Voice Focus Capture Switch", ZXR_INFX_FOCUS),
-	ZXR_INFX_CTL("Voice Focus Capture Volume", ZXR_INFX_FOCUS_WIDTH),
-	ZXR_INFX_CTL("Voice Morphing Capture Switch", ZXR_INFX_MORPH),
+	Z_INFX_CTL("Enable InFX Capture Switch", Z_INFX_MASTER),
+	Z_INFX_CTL("Noise Reduction Capture Switch", Z_INFX_NR),
+	Z_INFX_CTL("Noise Reduction Capture Volume", Z_INFX_NR_LEVEL),
+	Z_INFX_CTL("Acoustic Echo Cancellation Capture Switch", Z_INFX_AEC),
+	Z_INFX_CTL("Mic Smart Volume Capture Switch", Z_INFX_SVM),
+	Z_INFX_CTL("Mic Smart Volume Capture Volume", Z_INFX_SVM_LEVEL),
+	Z_INFX_CTL("Voice Focus Capture Switch", Z_INFX_FOCUS),
+	Z_INFX_CTL("Voice Focus Capture Volume", Z_INFX_FOCUS_WIDTH),
+	Z_INFX_CTL("Voice Morphing Capture Switch", Z_INFX_MORPH),
 	/* A distinct mixer name keeps alsamixer from merging it with the switch. */
-	ZXR_INFX_CTL("Voice Morphing Preset Capture Enum", ZXR_INFX_MORPH_PRESET),
+	Z_INFX_CTL("Voice Morphing Preset Capture Enum", Z_INFX_MORPH_PRESET),
 	/*
 	 * Mic EQ, from the recovered Windows command map: enable 0x95/0x13,
 	 * band gains 0x95/0x14..0x1b. The centre frequency and width groups
@@ -486,19 +486,19 @@ static const struct snd_kcontrol_new z_infx_controls[] = {
 	 * they are deliberately not exposed; the firmware/Windows boot
 	 * defaults stay in place.
 	 */
-	ZXR_INFX_CTL("Mic EQ Capture Switch", ZXR_INFX_MICEQ),
-	ZXR_INFX_DB_CTL("Mic EQ Band 0 Capture Volume", ZXR_INFX_MICEQ_BAND0),
-	ZXR_INFX_DB_CTL("Mic EQ Band 1 Capture Volume", ZXR_INFX_MICEQ_BAND1),
-	ZXR_INFX_DB_CTL("Mic EQ Band 2 Capture Volume", ZXR_INFX_MICEQ_BAND2),
-	ZXR_INFX_DB_CTL("Mic EQ Band 3 Capture Volume", ZXR_INFX_MICEQ_BAND3),
-	ZXR_INFX_DB_CTL("Mic EQ Band 4 Capture Volume", ZXR_INFX_MICEQ_BAND4),
-	ZXR_INFX_DB_CTL("Mic EQ Band 5 Capture Volume", ZXR_INFX_MICEQ_BAND5),
-	ZXR_INFX_DB_CTL("Mic EQ Band 6 Capture Volume", ZXR_INFX_MICEQ_BAND6),
-	ZXR_INFX_DB_CTL("Mic EQ Band 7 Capture Volume", ZXR_INFX_MICEQ_BAND7),
+	Z_INFX_CTL("Mic EQ Capture Switch", Z_INFX_MICEQ),
+	Z_INFX_DB_CTL("Mic EQ Band 0 Capture Volume", Z_INFX_MICEQ_BAND0),
+	Z_INFX_DB_CTL("Mic EQ Band 1 Capture Volume", Z_INFX_MICEQ_BAND1),
+	Z_INFX_DB_CTL("Mic EQ Band 2 Capture Volume", Z_INFX_MICEQ_BAND2),
+	Z_INFX_DB_CTL("Mic EQ Band 3 Capture Volume", Z_INFX_MICEQ_BAND3),
+	Z_INFX_DB_CTL("Mic EQ Band 4 Capture Volume", Z_INFX_MICEQ_BAND4),
+	Z_INFX_DB_CTL("Mic EQ Band 5 Capture Volume", Z_INFX_MICEQ_BAND5),
+	Z_INFX_DB_CTL("Mic EQ Band 6 Capture Volume", Z_INFX_MICEQ_BAND6),
+	Z_INFX_DB_CTL("Mic EQ Band 7 Capture Volume", Z_INFX_MICEQ_BAND7),
 };
 
-#undef ZXR_INFX_DB_CTL
-#undef ZXR_INFX_CTL
+#undef Z_INFX_DB_CTL
+#undef Z_INFX_CTL
 
 
 /*
@@ -509,9 +509,9 @@ static const struct snd_kcontrol_new z_infx_controls[] = {
  */
 
 enum z_outfx_type {
-	ZXR_FX_SWITCH, ZXR_FX_PERCENT, ZXR_FX_MODE, ZXR_FX_XOVER,
-	ZXR_FX_DB, ZXR_FX_PRESET, ZXR_FX_SPKCFG, ZXR_FX_SPKLVL,
-	ZXR_FX_SPKDIST, ZXR_FX_REDIR_XOVER,
+	Z_FX_SWITCH, Z_FX_PERCENT, Z_FX_MODE, Z_FX_XOVER,
+	Z_FX_DB, Z_FX_PRESET, Z_FX_SPKCFG, Z_FX_SPKLVL,
+	Z_FX_SPKDIST, Z_FX_REDIR_XOVER,
 };
 
 struct z_outfx_param {
@@ -524,14 +524,14 @@ struct z_outfx_param {
 /* Index by the OUTPUT_CONTROL (0x96) request observed on the ZxR.
  * The EQ switch is independent of the five switches grouped under SBX.
  */
-#define ZXR_EQ_SWITCH 0x09
-#define ZXR_EQ_FIRST 0x0a
-#define ZXR_EQ_VALUES 11
+#define Z_EQ_SWITCH 0x09
+#define Z_EQ_FIRST 0x0a
+#define Z_EQ_VALUES 11
 /* Software controls above the last headphone effect request (0x19). */
-#define ZXR_SBX_MASTER 0x1a
-#define ZXR_EQ_PRESET (ZXR_SBX_MASTER + 1)
-#define ZXR_SPEAKER_CFG (ZXR_EQ_PRESET + 1)
-#define ZXR_SCOUT (ZXR_SPEAKER_CFG + 1)
+#define Z_SBX_MASTER 0x1a
+#define Z_EQ_PRESET (Z_SBX_MASTER + 1)
+#define Z_SPEAKER_CFG (Z_EQ_PRESET + 1)
+#define Z_SCOUT (Z_SPEAKER_CFG + 1)
 
 /*
  * Speaker tuning lives in the same DSP module (0x96) as the effects, but
@@ -547,26 +547,26 @@ struct z_outfx_param {
  * center/LFE and rear (zxr_default_delay_values), so a distance of 0 cm is
  * sent as that base delay for those four, not as no delay.
  */
-#define ZXR_SPK_CHANNELS	6
+#define Z_SPK_CHANNELS	6
 /* Windows always writes eight channel slots on the wire (side pair = 0). */
-#define ZXR_SPK_WIRE_CHANNELS	8
-#define ZXR_SOUND_CM_S		34029	/* cm/s */
-#define ZXR_SPK_DELAY_US	220	/* ZxR firmware default, center/LFE/rear */
-#define ZXR_SPK_LVL_MIN		(-12)	/* dB */
-#define ZXR_SPK_LVL_MAX		12
-#define ZXR_SPK_DIST_MAX	500	/* cm */
-#define ZXR_SPK_XOVER_MIN	10	/* Hz, upstream float_xbass_xover_lookup */
-#define ZXR_SPK_XOVER_MAX	1000
-#define ZXR_SPK_XOVER_STEP	10
-#define ZXR_SPK_XOVER_DEF	80	/* Windows Gaming/Bass profile and cold boot */
-#define ZXR_SPK_LEVEL_FIRST	(ZXR_SCOUT + 1)
-#define ZXR_SPK_DIST_FIRST	(ZXR_SPK_LEVEL_FIRST + ZXR_SPK_CHANNELS)
-#define ZXR_SPK_REDIRECT	(ZXR_SPK_DIST_FIRST + ZXR_SPK_CHANNELS)
-#define ZXR_SPK_XOVER		(ZXR_SPK_REDIRECT + 1)
-#define ZXR_SPK_FULL_FRONT	(ZXR_SPK_XOVER + 1)
-#define ZXR_SPK_FULL_REAR	(ZXR_SPK_FULL_FRONT + 1)
-#define ZXR_SPK_SUB_BOOST	(ZXR_SPK_FULL_REAR + 1)
-#define ZXR_SPK_EQ		(ZXR_SPK_SUB_BOOST + 1)
+#define Z_SPK_WIRE_CHANNELS	8
+#define Z_SOUND_CM_S		34029	/* cm/s */
+#define Z_SPK_DELAY_US	220	/* ZxR firmware default, center/LFE/rear */
+#define Z_SPK_LVL_MIN		(-12)	/* dB */
+#define Z_SPK_LVL_MAX		12
+#define Z_SPK_DIST_MAX	500	/* cm */
+#define Z_SPK_XOVER_MIN	10	/* Hz, upstream float_xbass_xover_lookup */
+#define Z_SPK_XOVER_MAX	1000
+#define Z_SPK_XOVER_STEP	10
+#define Z_SPK_XOVER_DEF	80	/* Windows Gaming/Bass profile and cold boot */
+#define Z_SPK_LEVEL_FIRST	(Z_SCOUT + 1)
+#define Z_SPK_DIST_FIRST	(Z_SPK_LEVEL_FIRST + Z_SPK_CHANNELS)
+#define Z_SPK_REDIRECT	(Z_SPK_DIST_FIRST + Z_SPK_CHANNELS)
+#define Z_SPK_XOVER		(Z_SPK_REDIRECT + 1)
+#define Z_SPK_FULL_FRONT	(Z_SPK_XOVER + 1)
+#define Z_SPK_FULL_REAR	(Z_SPK_FULL_FRONT + 1)
+#define Z_SPK_SUB_BOOST	(Z_SPK_FULL_REAR + 1)
+#define Z_SPK_EQ		(Z_SPK_SUB_BOOST + 1)
 /*
  * Per-speaker polarity invert. The six requests sit between the level block
  * (0x21..0x26) and the delay block (0x31..0x36) in the Windows playback
@@ -576,13 +576,13 @@ struct z_outfx_param {
  * positions are [E]; the payload, 0.0 normal / 1.0 inverted, is [D] and still
  * needs one Windows SCP trace, so the evidence-backed default is normal (0).
  */
-#define ZXR_SPK_POLARITY_FIRST	(ZXR_SPK_EQ + 1)
-#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
+#define Z_SPK_POLARITY_FIRST	(Z_SPK_EQ + 1)
+#define Z_OUTFX_CONTROLS	(Z_SPK_POLARITY_FIRST + Z_SPK_CHANNELS)
 
 struct z_speaker_state {
-	s16 level[ZXR_SPK_CHANNELS];	/* dB, -12..+12 */
-	s16 distance[ZXR_SPK_CHANNELS];	/* cm above the firmware base delay */
-	s16 polarity[ZXR_SPK_CHANNELS];	/* 0 normal, 1 inverted */
+	s16 level[Z_SPK_CHANNELS];	/* dB, -12..+12 */
+	s16 distance[Z_SPK_CHANNELS];	/* cm above the firmware base delay */
+	s16 polarity[Z_SPK_CHANNELS];	/* 0 normal, 1 inverted */
 	s16 xover;			/* bass-redirect crossover, Hz */
 	s16 bass_redirect;
 	s16 sub_boost;			/* Bass Management "Subwoofer Gain" */
@@ -591,74 +591,74 @@ struct z_speaker_state {
 
 struct z_outfx_state {
 	struct z_speaker_state spk;
-	s16 value[ZXR_SBX_MASTER + 1];
+	s16 value[Z_SBX_MASTER + 1];
 	s16 speaker_eq;			/* 0 = bypass, 1 = use the firmware EQ */
 	bool dirty;
 };
 
 struct z_outfx {
 	struct z_outfx_state settings;
-	struct snd_kcontrol *bands[ZXR_EQ_VALUES];
+	struct snd_kcontrol *bands[Z_EQ_VALUES];
 	struct snd_kcontrol *preset;
-	struct snd_kcontrol *controls[ZXR_OUTFX_CONTROLS];
+	struct snd_kcontrol *controls[Z_OUTFX_CONTROLS];
 	bool scout;
 	/* Scout Mode's saved Smart Volume and EQ state for the off transition. */
 	bool saved_sv_on;
 	s16 saved_sv_level;
 	s16 saved_sv_mode;
 	bool saved_eq_on;
-	s16 saved_eq[ZXR_EQ_VALUES];
+	s16 saved_eq[Z_EQ_VALUES];
 	/* Per-output X-Bass (0x96/17,18,19): Windows keeps separate sets. */
 	s16 xbass_spk[3];
 	s16 xbass_hp[3];
 };
 
 static const struct z_outfx_param zxr_outfx_params[] = {
-	[0x00] = { "FX Surround Switch", ZXR_FX_SWITCH, 0, 1 },
-	[0x01] = { "FX Surround Volume", ZXR_FX_PERCENT, 0x00, 67 },
-	[0x02] = { "FX Dialog Plus Switch", ZXR_FX_SWITCH },
-	[0x03] = { "FX Dialog Plus Volume", ZXR_FX_PERCENT, 0x02, 50 },
-	[0x04] = { "FX Smart Volume Switch", ZXR_FX_SWITCH, 0, 1 },
-	[0x05] = { "FX Smart Volume Volume", ZXR_FX_PERCENT, 0x04, 74 },
-	[0x06] = { "FX Smart Volume Mode", ZXR_FX_MODE, 0x04 },
-	[0x07] = { "FX Crystalizer Switch", ZXR_FX_SWITCH, 0, 1 },
-	[0x08] = { "FX Crystalizer Volume", ZXR_FX_PERCENT, 0x07, 65 },
-	[ZXR_EQ_SWITCH] = { "EQ Switch", ZXR_FX_SWITCH },
-	[0x0a] = { "EQ Pre-gain Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x0b] = { "EQ 31Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x0c] = { "EQ 62Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x0d] = { "EQ 125Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x0e] = { "EQ 250Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x0f] = { "EQ 500Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x10] = { "EQ 1kHz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x11] = { "EQ 2kHz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x12] = { "EQ 4kHz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x13] = { "EQ 8kHz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x14] = { "EQ 16kHz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
-	[0x17] = { "FX Bass Crossover (10 Hz)", ZXR_FX_XOVER, 0x18, 8 },
-	[0x18] = { "FX Bass Switch", ZXR_FX_SWITCH, 0, 1 },
-	[0x19] = { "FX Bass Volume", ZXR_FX_PERCENT, 0x18, 10 },
-	[ZXR_SBX_MASTER] = { "SBX Switch", ZXR_FX_SWITCH },
-	[ZXR_EQ_PRESET] = { "EQ Preset", ZXR_FX_PRESET },
-	[ZXR_SPEAKER_CFG] = { "Speaker Config", ZXR_FX_SPKCFG },
-	[ZXR_SCOUT] = { "Scout Mode", ZXR_FX_SWITCH },
+	[0x00] = { "FX Surround Switch", Z_FX_SWITCH, 0, 1 },
+	[0x01] = { "FX Surround Volume", Z_FX_PERCENT, 0x00, 67 },
+	[0x02] = { "FX Dialog Plus Switch", Z_FX_SWITCH },
+	[0x03] = { "FX Dialog Plus Volume", Z_FX_PERCENT, 0x02, 50 },
+	[0x04] = { "FX Smart Volume Switch", Z_FX_SWITCH, 0, 1 },
+	[0x05] = { "FX Smart Volume Volume", Z_FX_PERCENT, 0x04, 74 },
+	[0x06] = { "FX Smart Volume Mode", Z_FX_MODE, 0x04 },
+	[0x07] = { "FX Crystalizer Switch", Z_FX_SWITCH, 0, 1 },
+	[0x08] = { "FX Crystalizer Volume", Z_FX_PERCENT, 0x07, 65 },
+	[Z_EQ_SWITCH] = { "EQ Switch", Z_FX_SWITCH },
+	[0x0a] = { "EQ Pre-gain Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x0b] = { "EQ 31Hz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x0c] = { "EQ 62Hz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x0d] = { "EQ 125Hz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x0e] = { "EQ 250Hz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x0f] = { "EQ 500Hz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x10] = { "EQ 1kHz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x11] = { "EQ 2kHz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x12] = { "EQ 4kHz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x13] = { "EQ 8kHz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x14] = { "EQ 16kHz Volume", Z_FX_DB, Z_EQ_SWITCH },
+	[0x17] = { "FX Bass Crossover (10 Hz)", Z_FX_XOVER, 0x18, 8 },
+	[0x18] = { "FX Bass Switch", Z_FX_SWITCH, 0, 1 },
+	[0x19] = { "FX Bass Volume", Z_FX_PERCENT, 0x18, 10 },
+	[Z_SBX_MASTER] = { "SBX Switch", Z_FX_SWITCH },
+	[Z_EQ_PRESET] = { "EQ Preset", Z_FX_PRESET },
+	[Z_SPEAKER_CFG] = { "Speaker Config", Z_FX_SPKCFG },
+	[Z_SCOUT] = { "Scout Mode", Z_FX_SWITCH },
 	/* Speaker tuning (speakers output only; see zxr_speaker_tuning). */
-	[ZXR_SPK_LEVEL_FIRST + 0] = { "Speaker Level Front L Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_LEVEL_FIRST + 1] = { "Speaker Level Front R Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_LEVEL_FIRST + 2] = { "Speaker Level Center Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_LEVEL_FIRST + 3] = { "Speaker Level Sub Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_LEVEL_FIRST + 4] = { "Speaker Level Rear L Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_LEVEL_FIRST + 5] = { "Speaker Level Rear R Volume", ZXR_FX_SPKLVL },
-	[ZXR_SPK_DIST_FIRST + 0] = { "Speaker Distance Front L", ZXR_FX_SPKDIST },
-	[ZXR_SPK_DIST_FIRST + 1] = { "Speaker Distance Front R", ZXR_FX_SPKDIST },
-	[ZXR_SPK_DIST_FIRST + 2] = { "Speaker Distance Center", ZXR_FX_SPKDIST },
-	[ZXR_SPK_DIST_FIRST + 3] = { "Speaker Distance Sub", ZXR_FX_SPKDIST },
-	[ZXR_SPK_DIST_FIRST + 4] = { "Speaker Distance Rear L", ZXR_FX_SPKDIST },
-	[ZXR_SPK_DIST_FIRST + 5] = { "Speaker Distance Rear R", ZXR_FX_SPKDIST },
-	[ZXR_SPK_REDIRECT] = { "Bass Redirect Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_XOVER] = { "Bass Redirect Crossover", ZXR_FX_REDIR_XOVER },
-	[ZXR_SPK_FULL_FRONT] = { "Full-Range Front Speakers", ZXR_FX_SWITCH },
-	[ZXR_SPK_FULL_REAR] = { "Full-Range Rear Speakers", ZXR_FX_SWITCH },
+	[Z_SPK_LEVEL_FIRST + 0] = { "Speaker Level Front L Volume", Z_FX_SPKLVL },
+	[Z_SPK_LEVEL_FIRST + 1] = { "Speaker Level Front R Volume", Z_FX_SPKLVL },
+	[Z_SPK_LEVEL_FIRST + 2] = { "Speaker Level Center Volume", Z_FX_SPKLVL },
+	[Z_SPK_LEVEL_FIRST + 3] = { "Speaker Level Sub Volume", Z_FX_SPKLVL },
+	[Z_SPK_LEVEL_FIRST + 4] = { "Speaker Level Rear L Volume", Z_FX_SPKLVL },
+	[Z_SPK_LEVEL_FIRST + 5] = { "Speaker Level Rear R Volume", Z_FX_SPKLVL },
+	[Z_SPK_DIST_FIRST + 0] = { "Speaker Distance Front L", Z_FX_SPKDIST },
+	[Z_SPK_DIST_FIRST + 1] = { "Speaker Distance Front R", Z_FX_SPKDIST },
+	[Z_SPK_DIST_FIRST + 2] = { "Speaker Distance Center", Z_FX_SPKDIST },
+	[Z_SPK_DIST_FIRST + 3] = { "Speaker Distance Sub", Z_FX_SPKDIST },
+	[Z_SPK_DIST_FIRST + 4] = { "Speaker Distance Rear L", Z_FX_SPKDIST },
+	[Z_SPK_DIST_FIRST + 5] = { "Speaker Distance Rear R", Z_FX_SPKDIST },
+	[Z_SPK_REDIRECT] = { "Bass Redirect Switch", Z_FX_SWITCH },
+	[Z_SPK_XOVER] = { "Bass Redirect Crossover", Z_FX_REDIR_XOVER },
+	[Z_SPK_FULL_FRONT] = { "Full-Range Front Speakers", Z_FX_SWITCH },
+	[Z_SPK_FULL_REAR] = { "Full-Range Rear Speakers", Z_FX_SWITCH },
 	/*
 	 * Windows' Bass Management "Subwoofer Gain" is a checkbox and the
 	 * driver's eParamBassManagement_SubwooferBoost is sent as
@@ -666,7 +666,7 @@ static const struct z_outfx_param zxr_outfx_params[] = {
 	 * the speaker block and only reaches the DSP with bass redirection
 	 * on in a layout that has an LFE channel.
 	 */
-	[ZXR_SPK_SUB_BOOST] = { "Bass Redirect Sub Boost Switch", ZXR_FX_SWITCH },
+	[Z_SPK_SUB_BOOST] = { "Bass Redirect Sub Boost Switch", Z_FX_SWITCH },
 	/*
 	 * The ZxR boot leaves 0x96/0x1f = 0 (Speaker EQ bypass). Windows has
 	 * a "Fine-tuned for" type selector (Headphones/Built-in/External),
@@ -676,27 +676,27 @@ static const struct z_outfx_param zxr_outfx_params[] = {
 	 * volume/mute defaults. This switch only exposes the proven bypass
 	 * bit; there is deliberately no curve/preset selector yet.
 	 */
-	[ZXR_SPK_EQ] = { "Speaker EQ Switch", ZXR_FX_SWITCH },
+	[Z_SPK_EQ] = { "Speaker EQ Switch", Z_FX_SWITCH },
 	/*
 	 * Per-speaker polarity invert, 0x96/0x29..0x2e. The payload is the
 	 * Windows SpeakerCalibrator 0/1 flag, not the sign of the level.
 	 */
-	[ZXR_SPK_POLARITY_FIRST + 0] = {
-		"Speaker Polarity Invert Front L Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_POLARITY_FIRST + 1] = {
-		"Speaker Polarity Invert Front R Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_POLARITY_FIRST + 2] = {
-		"Speaker Polarity Invert Center Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_POLARITY_FIRST + 3] = {
-		"Speaker Polarity Invert Sub Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_POLARITY_FIRST + 4] = {
-		"Speaker Polarity Invert Rear L Switch", ZXR_FX_SWITCH },
-	[ZXR_SPK_POLARITY_FIRST + 5] = {
-		"Speaker Polarity Invert Rear R Switch", ZXR_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 0] = {
+		"Speaker Polarity Invert Front L Switch", Z_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 1] = {
+		"Speaker Polarity Invert Front R Switch", Z_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 2] = {
+		"Speaker Polarity Invert Center Switch", Z_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 3] = {
+		"Speaker Polarity Invert Sub Switch", Z_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 4] = {
+		"Speaker Polarity Invert Rear L Switch", Z_FX_SWITCH },
+	[Z_SPK_POLARITY_FIRST + 5] = {
+		"Speaker Polarity Invert Rear R Switch", Z_FX_SWITCH },
 };
 
 /* Scout Mode's curve, in tenths of a dB. */
-static const s16 zxr_eq_scout[ZXR_EQ_VALUES] = {
+static const s16 zxr_eq_scout[Z_EQ_VALUES] = {
 	0, 20, 30, 30, -20, -20, 0, 30, 40, 30, 20
 };
 
@@ -704,13 +704,13 @@ static const char * const zxr_sv_modes[] = { "Normal", "Loud", "Night" };
 /* DSP 0x80/0x04 values for the ZxR layout; ca0132's speaker_channel_cfgs. */
 static const char * const zxr_spk_names[] = { "2.0", "2.1", "4.0", "4.1", "5.1" };
 static const u32 zxr_spk_cfgs[] = { 1, 2, 5, 6, 8 };
-static_assert(ARRAY_SIZE(zxr_spk_names) == ZXR_SPK_COUNT);
-static_assert(ARRAY_SIZE(zxr_spk_cfgs) == ZXR_SPK_COUNT);
+static_assert(ARRAY_SIZE(zxr_spk_names) == Z_SPK_COUNT);
+static_assert(ARRAY_SIZE(zxr_spk_cfgs) == Z_SPK_COUNT);
 static const DECLARE_TLV_DB_SCALE(z_eq_tlv, -1200, 10, 0);
-static const DECLARE_TLV_DB_SCALE(z_spk_tlv, ZXR_SPK_LVL_MIN * 100, 100, 0);
+static const DECLARE_TLV_DB_SCALE(z_spk_tlv, Z_SPK_LVL_MIN * 100, 100, 0);
 
 /* The Z-series curves used by Linux ca0132, in tenths of a dB. */
-static const s16 zxr_eq_curves[][ZXR_EQ_VALUES] = {
+static const s16 zxr_eq_curves[][Z_EQ_VALUES] = {
 	{ 0 },						/* Flat */
 	{ 0,   0,  11,  20,  0,  0,   0,   0, 20, 20, 20 }, /* Acoustic */
 	{ 0,   0,  60,  60, 31,  0,   0,   0,  0, 31, 31 }, /* Classical */
@@ -731,17 +731,17 @@ static_assert(ARRAY_SIZE(zxr_eq_names) == ARRAY_SIZE(zxr_eq_curves) + 1);
 static const struct {
 	s16 min, max, step;
 } zxr_outfx_ranges[] = {
-	[ZXR_FX_SWITCH]  = { 0, 1 },
-	[ZXR_FX_PERCENT] = { 0, 100 },
-	[ZXR_FX_MODE]    = { 0, ARRAY_SIZE(zxr_sv_modes) - 1 },
-	[ZXR_FX_XOVER]   = { 1, 100 },
-	[ZXR_FX_DB]      = { -120, 120 },
-	[ZXR_FX_PRESET]  = { 0, ARRAY_SIZE(zxr_eq_curves) },
-	[ZXR_FX_SPKCFG]  = { 0, ZXR_SPK_COUNT - 1 },
-	[ZXR_FX_SPKLVL]  = { ZXR_SPK_LVL_MIN, ZXR_SPK_LVL_MAX, 1 },
-	[ZXR_FX_SPKDIST] = { 0, ZXR_SPK_DIST_MAX, 1 },
-	[ZXR_FX_REDIR_XOVER] = { ZXR_SPK_XOVER_MIN, ZXR_SPK_XOVER_MAX,
-				 ZXR_SPK_XOVER_STEP },
+	[Z_FX_SWITCH]  = { 0, 1 },
+	[Z_FX_PERCENT] = { 0, 100 },
+	[Z_FX_MODE]    = { 0, ARRAY_SIZE(zxr_sv_modes) - 1 },
+	[Z_FX_XOVER]   = { 1, 100 },
+	[Z_FX_DB]      = { -120, 120 },
+	[Z_FX_PRESET]  = { 0, ARRAY_SIZE(zxr_eq_curves) },
+	[Z_FX_SPKCFG]  = { 0, Z_SPK_COUNT - 1 },
+	[Z_FX_SPKLVL]  = { Z_SPK_LVL_MIN, Z_SPK_LVL_MAX, 1 },
+	[Z_FX_SPKDIST] = { 0, Z_SPK_DIST_MAX, 1 },
+	[Z_FX_REDIR_XOVER] = { Z_SPK_XOVER_MIN, Z_SPK_XOVER_MAX,
+				 Z_SPK_XOVER_STEP },
 };
 
 static int z_outfx_init(struct creative_chip *chip)
@@ -773,13 +773,13 @@ static int z_outfx_init(struct creative_chip *chip)
 	fx->settings.spk.xover = p->outfx_xover;
 	fx->settings.spk.full_range[0] = 0;
 	fx->settings.spk.full_range[1] = 0;
-	chip->z.speaker_cfg = p->outfx_spk_cfg < ZXR_SPK_COUNT ?
-			      p->outfx_spk_cfg : ZXR_SPK_2_0;
+	chip->z.speaker_cfg = p->outfx_spk_cfg < Z_SPK_COUNT ?
+			      p->outfx_spk_cfg : Z_SPK_2_0;
 	/* Windows defaults: speakers 80 Hz/off/0.1, headphones 80 Hz/on/0.5. */
 	memcpy(fx->xbass_spk, p->outfx_xbass_spk, sizeof(fx->xbass_spk));
 	memcpy(fx->xbass_hp, p->outfx_xbass_hp, sizeof(fx->xbass_hp));
 	memcpy(&fx->settings.value[0x17],
-	       chip->z.output == ZXR_HEADPHONES ? fx->xbass_hp : fx->xbass_spk,
+	       chip->z.output == Z_OUTPUT_HEADPHONES ? fx->xbass_hp : fx->xbass_spk,
 	       sizeof(fx->xbass_hp));
 	chip->z.outfx = fx;
 	return 0;
@@ -790,7 +790,7 @@ static unsigned int z_eq_preset(const struct z_outfx_state *fx)
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(zxr_eq_curves); i++)
-		if (!memcmp(&fx->value[ZXR_EQ_FIRST], zxr_eq_curves[i],
+		if (!memcmp(&fx->value[Z_EQ_FIRST], zxr_eq_curves[i],
 			    sizeof(zxr_eq_curves[i])))
 			break;
 	return i;	/* Custom when none match. */
@@ -798,7 +798,7 @@ static unsigned int z_eq_preset(const struct z_outfx_state *fx)
 
 static bool z_outfx_on(const struct z_outfx_state *fx, unsigned int id)
 {
-	return fx->value[id] && (id == ZXR_EQ_SWITCH || fx->value[ZXR_SBX_MASTER]);
+	return fx->value[id] && (id == Z_EQ_SWITCH || fx->value[Z_SBX_MASTER]);
 }
 
 /*
@@ -817,10 +817,10 @@ static void z_outfx_xbass_swap(struct creative_chip *chip, enum z_output from,
 		return;
 	out = chip->z.outfx;
 	fx = &out->settings;
-	if (from == ZXR_HEADPHONES && to != ZXR_HEADPHONES) {
+	if (from == Z_OUTPUT_HEADPHONES && to != Z_OUTPUT_HEADPHONES) {
 		memcpy(out->xbass_hp, &fx->value[0x17], sizeof(out->xbass_hp));
 		memcpy(&fx->value[0x17], out->xbass_spk, sizeof(out->xbass_spk));
-	} else if (from != ZXR_HEADPHONES && to == ZXR_HEADPHONES) {
+	} else if (from != Z_OUTPUT_HEADPHONES && to == Z_OUTPUT_HEADPHONES) {
 		memcpy(out->xbass_spk, &fx->value[0x17], sizeof(out->xbass_spk));
 		memcpy(&fx->value[0x17], out->xbass_hp, sizeof(out->xbass_hp));
 	}
@@ -851,9 +851,9 @@ static int z_speaker_config(struct creative_chip *chip, bool sbx)
 {
 	u8 cfg = chip->z.speaker_cfg;
 
-	if (cfg >= ZXR_SPK_COUNT)
-		cfg = ZXR_SPK_2_0;
-	if (cfg == ZXR_SPK_2_0 && !sbx)
+	if (cfg >= Z_SPK_COUNT)
+		cfg = Z_SPK_2_0;
+	if (cfg == Z_SPK_2_0 && !sbx)
 		return z_scp(chip, 0x80, 0x04, z_fx_f32(8, 1));
 	return z_scp(chip, 0x80, 0x04, z_fx_f32(zxr_spk_cfgs[cfg], 1));
 }
@@ -866,7 +866,7 @@ static int z_speaker_config(struct creative_chip *chip, bool sbx)
 static int z_headphone_config(struct creative_chip *chip)
 {
 	const struct z_outfx_state *fx = &chip->z.outfx->settings;
-	bool virt = fx->value[ZXR_SBX_MASTER];
+	bool virt = fx->value[Z_SBX_MASTER];
 
 	if (!chip->z.outfx)
 		return -ENODEV;
@@ -876,7 +876,7 @@ static int z_headphone_config(struct creative_chip *chip)
 /* Bass redirection and the full-range pairs need an LFE channel. */
 static bool z_spk_has_lfe(unsigned int cfg)
 {
-	return cfg == ZXR_SPK_2_1 || cfg == ZXR_SPK_4_1 || cfg == ZXR_SPK_5_1;
+	return cfg == Z_SPK_2_1 || cfg == Z_SPK_4_1 || cfg == Z_SPK_5_1;
 }
 
 /*
@@ -893,11 +893,11 @@ static u32 zxr_spk_delay_val(struct creative_chip *chip,
 	if (d && i < ARRAY_SIZE(d->calib_delay_us))
 		base_us = d->calib_delay_us[i];
 	else if (i >= 2)
-		base_us = ZXR_SPK_DELAY_US;
+		base_us = Z_SPK_DELAY_US;
 
 	return z_fx_f32(spk->distance[i] * 10000 +
-			ZXR_SOUND_CM_S * base_us / 100,
-			ZXR_SOUND_CM_S * 10000U);
+			Z_SOUND_CM_S * base_us / 100,
+			Z_SOUND_CM_S * 10000U);
 }
 
 /*
@@ -931,8 +931,8 @@ static int z_speaker_tuning(struct creative_chip *chip,
 
 	if (!chip->z.outfx)
 		return -ENODEV;
-	if (cfg >= ZXR_SPK_COUNT)
-		cfg = ZXR_SPK_2_0;
+	if (cfg >= Z_SPK_COUNT)
+		cfg = Z_SPK_2_0;
 	lfe = z_spk_has_lfe(cfg);
 
 	/*
@@ -940,19 +940,19 @@ static int z_speaker_tuning(struct creative_chip *chip,
 	 * pair is only present in the headphone transition); see the factory
 	 * reset and Speakers captures.
 	 */
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+	for (i = 0; i < Z_SPK_CHANNELS; i++) {
 		err = z_effect_scp(chip, 0x96, 0x21 + i,
 				     z_fx_f32(spk->level[i], 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+	for (i = 0; i < Z_SPK_CHANNELS; i++) {
 		err = z_effect_scp(chip, 0x96, 0x29 + i,
 				     z_fx_f32(spk->polarity[i], 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+	for (i = 0; i < Z_SPK_CHANNELS; i++) {
 		err = z_effect_scp(chip, 0x96, 0x31 + i,
 				     zxr_spk_delay_val(chip, spk, i));
 		if (err)
@@ -1008,7 +1008,7 @@ static int z_headphone_tuning(struct creative_chip *chip)
 	unsigned int ch;
 	int err;
 
-	for (ch = 0; ch < ZXR_SPK_WIRE_CHANNELS; ch++) {
+	for (ch = 0; ch < Z_SPK_WIRE_CHANNELS; ch++) {
 		err = z_effect_scp(chip, 0x96, 0x21 + ch, 0);
 		if (err)
 			return err;
@@ -1048,20 +1048,20 @@ static void z_outfx_scout_set(struct z_outfx *out, bool on)
 		out->saved_sv_on = fx->value[0x04];
 		out->saved_sv_level = fx->value[0x05];
 		out->saved_sv_mode = fx->value[0x06];
-		out->saved_eq_on = fx->value[ZXR_EQ_SWITCH];
-		memcpy(out->saved_eq, &fx->value[ZXR_EQ_FIRST],
+		out->saved_eq_on = fx->value[Z_EQ_SWITCH];
+		memcpy(out->saved_eq, &fx->value[Z_EQ_FIRST],
 		       sizeof(out->saved_eq));
 		fx->value[0x04] = 1;
 		fx->value[0x06] = 0;
-		fx->value[ZXR_EQ_SWITCH] = 1;
-		memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_scout,
+		fx->value[Z_EQ_SWITCH] = 1;
+		memcpy(&fx->value[Z_EQ_FIRST], zxr_eq_scout,
 		       sizeof(zxr_eq_scout));
 	} else {
 		fx->value[0x04] = out->saved_sv_on;
 		fx->value[0x05] = out->saved_sv_level;
 		fx->value[0x06] = out->saved_sv_mode;
-		fx->value[ZXR_EQ_SWITCH] = out->saved_eq_on;
-		memcpy(&fx->value[ZXR_EQ_FIRST], out->saved_eq,
+		fx->value[Z_EQ_SWITCH] = out->saved_eq_on;
+		memcpy(&fx->value[Z_EQ_FIRST], out->saved_eq,
 		       sizeof(out->saved_eq));
 	}
 	out->scout = on;
@@ -1088,10 +1088,10 @@ static int z_outfx_switches(struct creative_chip *chip,
 	unsigned int i;
 	int err, first = 0;
 
-	for (i = 0; i < ZXR_SBX_MASTER; i++) {
+	for (i = 0; i < Z_SBX_MASTER; i++) {
 		bool on;
 
-		if (!zxr_outfx_params[i].name || zxr_outfx_params[i].type != ZXR_FX_SWITCH)
+		if (!zxr_outfx_params[i].name || zxr_outfx_params[i].type != Z_FX_SWITCH)
 			continue;
 		on = z_outfx_on(next, i);
 		if (old && on == z_outfx_on(old, i))
@@ -1120,10 +1120,10 @@ static int z_outfx_apply(struct creative_chip *chip,
 	unsigned int i;
 	int err;
 
-	if (!old || old->value[ZXR_SBX_MASTER] !=
-		     next->value[ZXR_SBX_MASTER]) {
+	if (!old || old->value[Z_SBX_MASTER] !=
+		     next->value[Z_SBX_MASTER]) {
 		err = speakers ?
-			z_speaker_config(chip, next->value[ZXR_SBX_MASTER]) :
+			z_speaker_config(chip, next->value[Z_SBX_MASTER]) :
 			z_headphone_config(chip);
 		if (err)
 			return err;
@@ -1154,22 +1154,22 @@ static int z_outfx_apply(struct creative_chip *chip,
 			return err;
 	}
 
-	for (i = 0; i < ZXR_SBX_MASTER; i++) {
+	for (i = 0; i < Z_SBX_MASTER; i++) {
 		const struct z_outfx_param *p = &zxr_outfx_params[i];
 		s32 value = next->value[i];
 		u32 scale = 1;
 
-		if (!p->name || p->type == ZXR_FX_SWITCH ||
+		if (!p->name || p->type == Z_FX_SWITCH ||
 		    !z_outfx_on(next, p->gate))
 			continue;
 		if (old && z_outfx_on(old, p->gate) &&
 		    next->value[i] == old->value[i])
 			continue;
-		if (p->type == ZXR_FX_PERCENT)
+		if (p->type == Z_FX_PERCENT)
 			scale = 100;
-		else if (p->type == ZXR_FX_DB)
+		else if (p->type == Z_FX_DB)
 			scale = 10;
-		else if (p->type == ZXR_FX_XOVER)
+		else if (p->type == Z_FX_XOVER)
 			value *= 10;
 		err = z_effect_scp(chip, 0x96, i, z_fx_f32(value, scale));
 		if (err)
@@ -1214,7 +1214,7 @@ static int z_spk_cfg_apply(struct creative_chip *chip)
 	err = z_speaker_mute(chip, true);
 	err = err ?: z_enable_speaker_pins(chip);
 	err = err ?: z_speaker_config(chip,
-			chip->z.outfx->settings.value[ZXR_SBX_MASTER]);
+			chip->z.outfx->settings.value[Z_SBX_MASTER]);
 	err = err ?: z_speaker_tuning(chip, &chip->z.outfx->settings);
 	return err ?: z_speaker_mute(chip, false);
 }
@@ -1238,18 +1238,18 @@ void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
 	int err;
 
 	mutex_lock(&chip->z.mutex);
-	if (!chip->z.output_valid || chip->z.output == ZXR_DIRECT)
+	if (!chip->z.output_valid || chip->z.output == Z_OUTPUT_DIRECT)
 		goto out;
 	want = chip->z.speaker_cfg;
-	if (channels == 6 && chip->z.speaker_cfg <= ZXR_SPK_2_1)
-		want = ZXR_SPK_5_1;
-	else if (channels == 2 && chip->z.speaker_cfg == ZXR_SPK_5_1)
-		want = ZXR_SPK_2_1;
+	if (channels == 6 && chip->z.speaker_cfg <= Z_SPK_2_1)
+		want = Z_SPK_5_1;
+	else if (channels == 2 && chip->z.speaker_cfg == Z_SPK_5_1)
+		want = Z_SPK_2_1;
 	if (want == chip->z.speaker_cfg)
 		goto out;
 	old = chip->z.speaker_cfg;
 	chip->z.speaker_cfg = want;
-	if (chip->z.output == ZXR_SPEAKERS) {
+	if (chip->z.output == Z_OUTPUT_SPEAKERS) {
 		err = z_spk_cfg_apply(chip);
 		if (err) {
 			chip->z.speaker_cfg = old;
@@ -1261,7 +1261,7 @@ void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
 	}
 	dev_info(chip->dev, "%s: Speaker Config %s (follows the %u-channel stream)\n",
 		 z_fx_tag(chip), zxr_spk_names[want], channels);
-	kc = out->controls[ZXR_SPEAKER_CFG];
+	kc = out->controls[Z_SPEAKER_CFG];
 	if (kc)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
 out:
@@ -1272,13 +1272,13 @@ static int z_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	enum z_outfx_type type = zxr_outfx_params[kc->private_value].type;
 
-	if (type == ZXR_FX_MODE)
+	if (type == Z_FX_MODE)
 		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_sv_modes), zxr_sv_modes);
-	if (type == ZXR_FX_PRESET)
+	if (type == Z_FX_PRESET)
 		return snd_ctl_enum_info(ui, 1, ARRAY_SIZE(zxr_eq_names), zxr_eq_names);
-	if (type == ZXR_FX_SPKCFG)
-		return snd_ctl_enum_info(ui, 1, ZXR_SPK_COUNT, zxr_spk_names);
-	if (type == ZXR_FX_SWITCH)
+	if (type == Z_FX_SPKCFG)
+		return snd_ctl_enum_info(ui, 1, Z_SPK_COUNT, zxr_spk_names);
+	if (type == Z_FX_SWITCH)
 		return snd_ctl_boolean_mono_info(kc, ui);
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	ui->count = 1;
@@ -1296,37 +1296,37 @@ static int z_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	unsigned int id = kc->private_value;
 
 	mutex_lock(&chip->z.mutex);
-	if (id == ZXR_EQ_PRESET)
+	if (id == Z_EQ_PRESET)
 		val->value.enumerated.item[0] = z_eq_preset(fx);
-	else if (id == ZXR_SPEAKER_CFG)
+	else if (id == Z_SPEAKER_CFG)
 		val->value.enumerated.item[0] = chip->z.speaker_cfg;
-	else if (id == ZXR_SCOUT)
+	else if (id == Z_SCOUT)
 		val->value.integer.value[0] = chip->z.outfx->scout;
-	else if (id >= ZXR_SPK_LEVEL_FIRST &&
-		 id < ZXR_SPK_LEVEL_FIRST + ZXR_SPK_CHANNELS)
+	else if (id >= Z_SPK_LEVEL_FIRST &&
+		 id < Z_SPK_LEVEL_FIRST + Z_SPK_CHANNELS)
 		val->value.integer.value[0] =
-			fx->spk.level[id - ZXR_SPK_LEVEL_FIRST];
-	else if (id >= ZXR_SPK_DIST_FIRST &&
-		 id < ZXR_SPK_DIST_FIRST + ZXR_SPK_CHANNELS)
+			fx->spk.level[id - Z_SPK_LEVEL_FIRST];
+	else if (id >= Z_SPK_DIST_FIRST &&
+		 id < Z_SPK_DIST_FIRST + Z_SPK_CHANNELS)
 		val->value.integer.value[0] =
-			fx->spk.distance[id - ZXR_SPK_DIST_FIRST];
-	else if (id == ZXR_SPK_REDIRECT)
+			fx->spk.distance[id - Z_SPK_DIST_FIRST];
+	else if (id == Z_SPK_REDIRECT)
 		val->value.integer.value[0] = fx->spk.bass_redirect;
-	else if (id == ZXR_SPK_XOVER)
+	else if (id == Z_SPK_XOVER)
 		val->value.integer.value[0] = fx->spk.xover;
-	else if (id == ZXR_SPK_FULL_FRONT)
+	else if (id == Z_SPK_FULL_FRONT)
 		val->value.integer.value[0] = fx->spk.full_range[0];
-	else if (id == ZXR_SPK_FULL_REAR)
+	else if (id == Z_SPK_FULL_REAR)
 		val->value.integer.value[0] = fx->spk.full_range[1];
-	else if (id == ZXR_SPK_SUB_BOOST)
+	else if (id == Z_SPK_SUB_BOOST)
 		val->value.integer.value[0] = fx->spk.sub_boost;
-	else if (id >= ZXR_SPK_POLARITY_FIRST &&
-		 id < ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
+	else if (id >= Z_SPK_POLARITY_FIRST &&
+		 id < Z_SPK_POLARITY_FIRST + Z_SPK_CHANNELS)
 		val->value.integer.value[0] =
-			fx->spk.polarity[id - ZXR_SPK_POLARITY_FIRST];
-	else if (id == ZXR_SPK_EQ)
+			fx->spk.polarity[id - Z_SPK_POLARITY_FIRST];
+	else if (id == Z_SPK_EQ)
 		val->value.integer.value[0] = fx->speaker_eq;
-	else if (zxr_outfx_params[id].type == ZXR_FX_MODE)
+	else if (zxr_outfx_params[id].type == Z_FX_MODE)
 		val->value.enumerated.item[0] = fx->value[id];
 	else
 		val->value.integer.value[0] = fx->value[id];
@@ -1341,39 +1341,39 @@ static int z_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
  */
 static bool z_is_speaker_control(unsigned int id)
 {
-	return (id >= ZXR_SPK_LEVEL_FIRST && id <= ZXR_SPK_SUB_BOOST) ||
-	       (id >= ZXR_SPK_POLARITY_FIRST && id < ZXR_OUTFX_CONTROLS);
+	return (id >= Z_SPK_LEVEL_FIRST && id <= Z_SPK_SUB_BOOST) ||
+	       (id >= Z_SPK_POLARITY_FIRST && id < Z_OUTFX_CONTROLS);
 }
 
 static int z_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 				  long value, const struct z_outfx_state *old)
 {
 	struct z_outfx_state *fx = &chip->z.outfx->settings;
-	bool speakers = chip->z.output == ZXR_SPEAKERS;
+	bool speakers = chip->z.output == Z_OUTPUT_SPEAKERS;
 	int err, recovery;
 
-	if (id >= ZXR_SPK_LEVEL_FIRST &&
-	    id < ZXR_SPK_LEVEL_FIRST + ZXR_SPK_CHANNELS)
-		fx->spk.level[id - ZXR_SPK_LEVEL_FIRST] = value;
-	else if (id >= ZXR_SPK_DIST_FIRST &&
-		 id < ZXR_SPK_DIST_FIRST + ZXR_SPK_CHANNELS)
-		fx->spk.distance[id - ZXR_SPK_DIST_FIRST] = value;
-	else if (id >= ZXR_SPK_POLARITY_FIRST &&
-		 id < ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
-		fx->spk.polarity[id - ZXR_SPK_POLARITY_FIRST] = !!value;
-	else if (id == ZXR_SPK_REDIRECT)
+	if (id >= Z_SPK_LEVEL_FIRST &&
+	    id < Z_SPK_LEVEL_FIRST + Z_SPK_CHANNELS)
+		fx->spk.level[id - Z_SPK_LEVEL_FIRST] = value;
+	else if (id >= Z_SPK_DIST_FIRST &&
+		 id < Z_SPK_DIST_FIRST + Z_SPK_CHANNELS)
+		fx->spk.distance[id - Z_SPK_DIST_FIRST] = value;
+	else if (id >= Z_SPK_POLARITY_FIRST &&
+		 id < Z_SPK_POLARITY_FIRST + Z_SPK_CHANNELS)
+		fx->spk.polarity[id - Z_SPK_POLARITY_FIRST] = !!value;
+	else if (id == Z_SPK_REDIRECT)
 		fx->spk.bass_redirect = !!value;
-	else if (id == ZXR_SPK_XOVER)
-		fx->spk.xover = rounddown(value, ZXR_SPK_XOVER_STEP);
-	else if (id == ZXR_SPK_FULL_FRONT)
+	else if (id == Z_SPK_XOVER)
+		fx->spk.xover = rounddown(value, Z_SPK_XOVER_STEP);
+	else if (id == Z_SPK_FULL_FRONT)
 		fx->spk.full_range[0] = !!value;
-	else if (id == ZXR_SPK_FULL_REAR)
+	else if (id == Z_SPK_FULL_REAR)
 		fx->spk.full_range[1] = !!value;
-	else if (id == ZXR_SPK_SUB_BOOST)
+	else if (id == Z_SPK_SUB_BOOST)
 		fx->spk.sub_boost = !!value;
 	if (!memcmp(&fx->spk, &old->spk, sizeof(fx->spk)))
 		return 0;
-	if (!speakers || chip->z.output == ZXR_DIRECT)
+	if (!speakers || chip->z.output == Z_OUTPUT_DIRECT)
 		return 1;
 
 	err = z_speaker_ctl_apply(chip);
@@ -1407,8 +1407,8 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	struct z_outfx_state *fx = &out->settings, old;
 	unsigned int i, id = kc->private_value;
 	enum z_outfx_type type = zxr_outfx_params[id].type;
-	long value = type == ZXR_FX_MODE || type == ZXR_FX_PRESET ||
-		     type == ZXR_FX_SPKCFG ?
+	long value = type == Z_FX_MODE || type == Z_FX_PRESET ||
+		     type == Z_FX_SPKCFG ?
 		     (long)val->value.enumerated.item[0] : val->value.integer.value[0];
 	bool layout_change, speakers, scout_change, old_scout;
 	u8 old_cfg;
@@ -1433,8 +1433,8 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		goto out;
 	}
 	old_scout = out->scout;
-	scout_change = id == ZXR_SCOUT;
-	if (id == ZXR_SPEAKER_CFG) {
+	scout_change = id == Z_SCOUT;
+	if (id == Z_SPEAKER_CFG) {
 		if (value == chip->z.speaker_cfg && !old.dirty)
 			goto out;
 		old_cfg = chip->z.speaker_cfg;
@@ -1442,7 +1442,7 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		/* Headphones and Direct hold the value for the next Speakers
 		 * selection; only a live speakers route needs new pin/DSP work.
 		 */
-		if (chip->z.output != ZXR_SPEAKERS)
+		if (chip->z.output != Z_OUTPUT_SPEAKERS)
 			goto notify;
 		err = z_spk_cfg_apply(chip);
 		if (!err) {
@@ -1455,7 +1455,7 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 
 			recovery = recovery ?: z_enable_speaker_pins(chip);
 			recovery = recovery ?: z_speaker_config(chip,
-					old.value[ZXR_SBX_MASTER]);
+					old.value[Z_SBX_MASTER]);
 			recovery = recovery ?: z_speaker_tuning(chip, &old);
 			recovery = recovery ?: z_speaker_mute(chip, false);
 			if (recovery) {
@@ -1472,21 +1472,21 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		}
 		goto out;
 	}
-	if (id == ZXR_SCOUT) {
+	if (id == Z_SCOUT) {
 		if (!!value == out->scout)
 			goto out;
 		z_outfx_scout_set(out, !!value);
-	} else if (id == ZXR_EQ_PRESET) {
+	} else if (id == Z_EQ_PRESET) {
 		/* Restoring "Custom" must leave the saved band values intact. */
 		if (value < ARRAY_SIZE(zxr_eq_curves))
-			memcpy(&fx->value[ZXR_EQ_FIRST], zxr_eq_curves[value],
+			memcpy(&fx->value[Z_EQ_FIRST], zxr_eq_curves[value],
 			       sizeof(zxr_eq_curves[value]));
-	} else if (id == ZXR_SPK_EQ) {
+	} else if (id == Z_SPK_EQ) {
 		fx->speaker_eq = !!value;
 	} else {
 		fx->value[id] = value;
 	}
-	if ((!old.dirty || chip->z.output == ZXR_DIRECT) &&
+	if ((!old.dirty || chip->z.output == Z_OUTPUT_DIRECT) &&
 	    !memcmp(fx->value, old.value, sizeof(fx->value)) &&
 	    !memcmp(&fx->spk, &old.spk, sizeof(fx->spk)) &&
 	    fx->speaker_eq == old.speaker_eq) {
@@ -1497,11 +1497,11 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		goto out;
 	}
 	/* Direct bypasses the DSP. Retain the requested settings for later. */
-	if (chip->z.output == ZXR_DIRECT)
+	if (chip->z.output == Z_OUTPUT_DIRECT)
 		goto notify;
-	speakers = chip->z.output == ZXR_SPEAKERS;
+	speakers = chip->z.output == Z_OUTPUT_SPEAKERS;
 	layout_change = speakers && (old.dirty ||
-			old.value[ZXR_SBX_MASTER] != fx->value[ZXR_SBX_MASTER] ||
+			old.value[Z_SBX_MASTER] != fx->value[Z_SBX_MASTER] ||
 			old.speaker_eq != fx->speaker_eq);
 	if (layout_change)
 		err = z_speaker_mute(chip, true);
@@ -1538,12 +1538,12 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 notify:
 	if (scout_change) {
 		z_outfx_notify_others(chip, kc);
-	} else if (id == ZXR_EQ_PRESET) {
-		for (i = 0; i < ZXR_EQ_VALUES; i++)
-			if (old.value[ZXR_EQ_FIRST + i] != fx->value[ZXR_EQ_FIRST + i])
+	} else if (id == Z_EQ_PRESET) {
+		for (i = 0; i < Z_EQ_VALUES; i++)
+			if (old.value[Z_EQ_FIRST + i] != fx->value[Z_EQ_FIRST + i])
 				snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
 					       &out->bands[i]->id);
-	} else if (type == ZXR_FX_DB && z_eq_preset(&old) != z_eq_preset(fx)) {
+	} else if (type == Z_FX_DB && z_eq_preset(&old) != z_eq_preset(fx)) {
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &out->preset->id);
 	}
 	err = 1;
@@ -1566,10 +1566,10 @@ static int z_add_outfx_one(struct creative_chip *chip, unsigned int i)
 
 	if (!p->name)
 		return 0;
-	if (p->type == ZXR_FX_DB) {
+	if (p->type == Z_FX_DB) {
 		kn.access |= SNDRV_CTL_ELEM_ACCESS_TLV_READ;
 		kn.tlv.p = z_eq_tlv;
-	} else if (p->type == ZXR_FX_SPKLVL) {
+	} else if (p->type == Z_FX_SPKLVL) {
 		kn.access |= SNDRV_CTL_ELEM_ACCESS_TLV_READ;
 		kn.tlv.p = z_spk_tlv;
 	}
@@ -1578,9 +1578,9 @@ static int z_add_outfx_one(struct creative_chip *chip, unsigned int i)
 	if (err)
 		return err;
 	chip->z.outfx->controls[i] = kc;
-	if (p->type == ZXR_FX_DB)
-		chip->z.outfx->bands[i - ZXR_EQ_FIRST] = kc;
-	else if (i == ZXR_EQ_PRESET)
+	if (p->type == Z_FX_DB)
+		chip->z.outfx->bands[i - Z_EQ_FIRST] = kc;
+	else if (i == Z_EQ_PRESET)
 		chip->z.outfx->preset = kc;
 	return 0;
 }
@@ -1592,7 +1592,7 @@ static int z_add_outfx_controls(struct creative_chip *chip)
 
 	if (!z_fx_outfx_available(chip))
 		return 0;
-	for (i = 0; i < ZXR_SPK_LEVEL_FIRST; i++) {
+	for (i = 0; i < Z_SPK_LEVEL_FIRST; i++) {
 		err = z_add_outfx_one(chip, i);
 		if (err)
 			return err;
@@ -1611,7 +1611,7 @@ static int z_add_speaker_controls(struct creative_chip *chip)
 
 	if (!z_fx_outfx_available(chip))
 		return 0;
-	for (i = ZXR_SPK_LEVEL_FIRST; i < ZXR_OUTFX_CONTROLS; i++) {
+	for (i = Z_SPK_LEVEL_FIRST; i < Z_OUTFX_CONTROLS; i++) {
 		err = z_add_outfx_one(chip, i);
 		if (err)
 			return err;

@@ -7,11 +7,11 @@
 
 static const struct z_infx_state zxr_infx_defaults = {
 	.value = {
-		[ZXR_INFX_NR] = 1,
-		[ZXR_INFX_AEC] = 1,
-		[ZXR_INFX_NR_LEVEL] = 50,
-		[ZXR_INFX_SVM_LEVEL] = 74,
-		[ZXR_INFX_FOCUS_WIDTH] = 30,
+		[Z_INFX_NR] = 1,
+		[Z_INFX_AEC] = 1,
+		[Z_INFX_NR_LEVEL] = 50,
+		[Z_INFX_SVM_LEVEL] = 74,
+		[Z_INFX_FOCUS_WIDTH] = 30,
 	},
 };
 
@@ -31,7 +31,7 @@ const struct z_fx_profile zxr_fx_profile = {
 	.outfx = true,
 	.outfx_defaults = zxr_outfx_defaults,
 	.outfx_default_count = ARRAY_SIZE(zxr_outfx_defaults),
-	.outfx_spk_cfg = ZXR_SPK_2_0,
+	.outfx_spk_cfg = Z_SPK_2_0,
 	.outfx_xover = 80,
 	.outfx_xbass_spk = { 8, 0, 10 },
 	.outfx_xbass_hp = { 8, 1, 50 },

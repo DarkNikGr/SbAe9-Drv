@@ -125,7 +125,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 static int zxr_pcm_add_devices(struct creative_chip *chip)
 {
 	const struct z_pcm_profile *p = z_pcm_profile(chip);
-	size_t buffer = creative_dma_size(chip, CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES);
+	size_t buffer = creative_dma_size(chip, CREATIVE_PCM_BDL_MAX * Z_PCM_BDL_ENTRY_BYTES);
 	struct snd_pcm *pcm;
 	int err;
 
@@ -164,7 +164,7 @@ static int zxr_optical_clear_locked(struct creative_chip *chip)
 	lockdep_assert_held(&chip->z.mutex);
 	lockdep_assert_held(&chip->spdif_mutex);
 	WRITE_ONCE(chip->zxr.optical_ready, false);
-	z_pcm_format(chip, ZXR_PCM_OPTICAL, 0);
+	z_pcm_format(chip, Z_PCM_OPTICAL, 0);
 	chip->zxr.optical_nonaudio = false;
 	chip->spdif_out_sent = 0;
 	if (!chip->zxr.optical_touched)

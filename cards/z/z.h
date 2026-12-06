@@ -22,6 +22,8 @@ struct creative_chip;
 #define Z_SR_48			0x09
 #define Z_SR_96			0x0b
 #define Z_CAPTURE_ZERO_DB	0x5a
+#define Z_CAPTURE_TAG		2
+#define Z_WUH_ADC		0x0a
 
 struct snd_kcontrol;
 struct snd_pcm;
@@ -89,33 +91,33 @@ enum z_card_id {
 /* Family-shared ZxR/Z/Zx/Z SE types (names keep the ZxR prefix until the
  * family rename step). */
 enum z_output {
-	ZXR_HEADPHONES,
-	ZXR_SPEAKERS,
-	ZXR_DIRECT,
+	Z_OUTPUT_HEADPHONES,
+	Z_OUTPUT_SPEAKERS,
+	Z_OUTPUT_DIRECT,
 };
 
 /* DSP 0x80/0x04 speaker layout; 2.0 keeps the old stereo 1.0/8.0 toggle. */
 enum z_speaker_cfg {
-	ZXR_SPK_2_0,
-	ZXR_SPK_2_1,
-	ZXR_SPK_4_0,
-	ZXR_SPK_4_1,
-	ZXR_SPK_5_1,
-	ZXR_SPK_COUNT,
+	Z_SPK_2_0,
+	Z_SPK_2_1,
+	Z_SPK_4_0,
+	Z_SPK_4_1,
+	Z_SPK_5_1,
+	Z_SPK_COUNT,
 };
 
 enum z_dsp_playback_ref {
-	ZXR_DSP_REF_ABSENT,
-	ZXR_DSP_REF_OWNED,
-	ZXR_DSP_REF_UNKNOWN,
+	Z_DSP_REF_ABSENT,
+	Z_DSP_REF_OWNED,
+	Z_DSP_REF_UNKNOWN,
 };
 
 enum z_pcm_path {
-	ZXR_PCM_PLAYBACK,
-	ZXR_PCM_MIC,
-	ZXR_PCM_WUH,
-	ZXR_PCM_OPTICAL,
-	ZXR_PCM_COUNT,
+	Z_PCM_PLAYBACK,
+	Z_PCM_MIC,
+	Z_PCM_WUH,
+	Z_PCM_OPTICAL,
+	Z_PCM_COUNT,
 };
 
 struct z_retained_dma {
@@ -126,35 +128,35 @@ struct z_retained_dma {
 };
 
 enum z_infx_control {
-	ZXR_INFX_MASTER,
-	ZXR_INFX_NR,
-	ZXR_INFX_NR_LEVEL,
-	ZXR_INFX_AEC,
-	ZXR_INFX_SVM,
-	ZXR_INFX_SVM_LEVEL,
-	ZXR_INFX_FOCUS,
-	ZXR_INFX_FOCUS_WIDTH,
-	ZXR_INFX_MORPH,
-	ZXR_INFX_MORPH_PRESET,
+	Z_INFX_MASTER,
+	Z_INFX_NR,
+	Z_INFX_NR_LEVEL,
+	Z_INFX_AEC,
+	Z_INFX_SVM,
+	Z_INFX_SVM_LEVEL,
+	Z_INFX_FOCUS,
+	Z_INFX_FOCUS_WIDTH,
+	Z_INFX_MORPH,
+	Z_INFX_MORPH_PRESET,
 	/*
 	 * Mic EQ: enable at VIP 0x95/0x13 and eight band gains at
 	 * 0x95/0x14..0x1b (float dB). The state is signed because the gains
 	 * are negative below flat; see creative_zxr_infx.c.
 	 */
-	ZXR_INFX_MICEQ,
-	ZXR_INFX_MICEQ_BAND0,
-	ZXR_INFX_MICEQ_BAND1,
-	ZXR_INFX_MICEQ_BAND2,
-	ZXR_INFX_MICEQ_BAND3,
-	ZXR_INFX_MICEQ_BAND4,
-	ZXR_INFX_MICEQ_BAND5,
-	ZXR_INFX_MICEQ_BAND6,
-	ZXR_INFX_MICEQ_BAND7,
-	ZXR_INFX_COUNT,
+	Z_INFX_MICEQ,
+	Z_INFX_MICEQ_BAND0,
+	Z_INFX_MICEQ_BAND1,
+	Z_INFX_MICEQ_BAND2,
+	Z_INFX_MICEQ_BAND3,
+	Z_INFX_MICEQ_BAND4,
+	Z_INFX_MICEQ_BAND5,
+	Z_INFX_MICEQ_BAND6,
+	Z_INFX_MICEQ_BAND7,
+	Z_INFX_COUNT,
 };
 
 struct z_infx_state {
-	s16 value[ZXR_INFX_COUNT];
+	s16 value[Z_INFX_COUNT];
 };
 
 /*
@@ -184,7 +186,7 @@ struct z_fx_profile {
 struct z_state {
 	struct mutex		mutex;
 	spinlock_t		start_lock; /* PCM START versus route changes */
-	struct z_retained_dma	retained[ZXR_PCM_COUNT];
+	struct z_retained_dma	retained[Z_PCM_COUNT];
 	bool			in_reset; /* confirmed GCTL reset; under mutex */
 	bool			codec_valid;
 	bool			streams_touched;

@@ -246,8 +246,8 @@ static int zxr_set_headphone_gain(struct creative_chip *chip, bool high)
  * output or a Direct Stereo stream routed to the ACM pin. */
 static bool zxr_acm_headphones_active(const struct creative_chip *chip)
 {
-	return chip->z.output == ZXR_HEADPHONES ||
-	       (chip->z.output == ZXR_DIRECT && chip->zxr.direct_hp);
+	return chip->z.output == Z_OUTPUT_HEADPHONES ||
+	       (chip->z.output == Z_OUTPUT_DIRECT && chip->zxr.direct_hp);
 }
 
 /*
@@ -320,7 +320,7 @@ static int zxr_direct_output_put(struct snd_kcontrol *kc,
 	err = z_mixer_ready(chip);
 	if (err)
 		goto out;
-	if (chip->z.output != ZXR_DIRECT || !chip->z.output_valid) {
+	if (chip->z.output != Z_OUTPUT_DIRECT || !chip->z.output_valid) {
 		err = -EBUSY;
 		goto out;
 	}
@@ -698,7 +698,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	WRITE_ONCE(chip->pb_format, 0);
 	chip->z.playback_nid = 0;
 	chip->zxr.direct_cleanup = false;
-	chip->z.dsp_playback_ref = ZXR_DSP_REF_ABSENT;
+	chip->z.dsp_playback_ref = Z_DSP_REF_ABSENT;
 	chip->z.processed_route_ready = false;
 	chip->z.src_clock = 0;
 	WRITE_ONCE(chip->cap_format, 0);
@@ -735,10 +735,10 @@ static int zxr_bringup(struct creative_chip *chip)
 	}
 	if (clock_err)
 		err = clock_err;
-	else if (chip->z.output == ZXR_DIRECT)
-		err = z_apply_output(chip, ZXR_DIRECT);
+	else if (chip->z.output == Z_OUTPUT_DIRECT)
+		err = z_apply_output(chip, Z_OUTPUT_DIRECT);
 	else
-		err = z_setup_output(chip, chip->z.output == ZXR_SPEAKERS);
+		err = z_setup_output(chip, chip->z.output == Z_OUTPUT_SPEAKERS);
 	if (creative_dead(chip))
 		err = -ENODEV;
 	if (err) {
@@ -784,8 +784,8 @@ static int zxr_bringup(struct creative_chip *chip)
 	z_monitor_sync(chip);
 	dev_info(chip->dev, "ZxR: %s, microphone %s\n",
 		 !chip->z.output_valid ? "playback unavailable" :
-		 chip->z.output == ZXR_DIRECT ? "RCA Direct Stereo selected" :
-		 chip->z.output == ZXR_SPEAKERS ? "RCA speakers configured" :
+		 chip->z.output == Z_OUTPUT_DIRECT ? "RCA Direct Stereo selected" :
+		 chip->z.output == Z_OUTPUT_SPEAKERS ? "RCA speakers configured" :
 		 "ACM headphones configured",
 		 chip->z.mic_needs_setup ? "waiting for D0" : "configured");
 out:
@@ -860,7 +860,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 			err = z_stream(chip, 0x03, false);
 			err = err ?: z_stream(chip, 0x04, false);
 			err = err ?: z_stop_playback_route(chip);
-			if (chip->z.dsp_playback_ref == ZXR_DSP_REF_OWNED)
+			if (chip->z.dsp_playback_ref == Z_DSP_REF_OWNED)
 				err = err ?: z_stream(chip, ZXR_DSP_PLAYBACK_STREAM, false);
 			err = err ?: z_rate(chip, 0x41, ZXR_SR_192);
 			err = err ?: z_rate(chip, 0x91, ZXR_SR_192);

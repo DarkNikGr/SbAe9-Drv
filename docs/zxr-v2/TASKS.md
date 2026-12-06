@@ -266,3 +266,12 @@ DDL offline encode           22 PASS, 0 FAIL
 
 Wave 5 is capped at 5. Merge after review; UI changes add tests, the DSP
 map is analysis only.
+
+### Wave 5 interim
+
+- `v5-install` merged: the DDL bridge is installed as `/usr/local/bin/zxr-ddl-bridge`,
+  `--check` verifies script/encoders/PCM 5, `--remove` deletes only our copy,
+  and an opt-in user unit ships as a template. `bash -n` + dry-run + check pass.
+- DDL live run (PipeWire stopped, Speakers/5.1): AC-3 640k bridge opened
+  `hw:ZxR,2` 6ch and `hw:ZxR,5`, both showed RUNNING while a 6ch tone file
+  played on PCM 0, then `--stop` cleaned up. Receiver indicator not observed.

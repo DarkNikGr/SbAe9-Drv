@@ -113,9 +113,16 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 5. Added the **Bookshelf** speaker type (80 Hz crossover), as in the
    Windows Speakers Configuration.
 
-`creative_zxr_outfx.c` defaults:
-7. Crystalizer default 65 -> 30 and bass crossover 90 -> 80 Hz, the
-   captured Windows/Gaming boot values (`0x96/08=0.3`, `0x96/16=80`).
+`creative_zxr_outfx.c` / `creative_zxr_infx.c` defaults (factory reset,
+captured with Settings -> Device -> Reset to factory default):
+
+7. Bass crossover default 90 -> 80 Hz (`0x96/16 = 80`).
+8. Noise Reduction default on at 0.5 (`0x95/04=1`, `0x95/05=0.5`).
+9. Acoustic Echo Cancellation default on (`0x95/00=1`).
+10. Voice Focus width default 20 -> 30 degrees (`0x95/08=30`).
+    Crystalizer stays 65: the factory reset sends `0x96/08=0.65`; the 0.30
+    seen in the cold-boot trace is the *Gaming profile*, which the panel
+    applies on top of the factory defaults.
 
 `creative_zxr_core.c` / `creative_zxr_seq.c`:
 6. New `zxr_dsp_volume` module option: routes Master through
@@ -124,6 +131,28 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 
 Verification: module builds clean (`make`, rc=0); SBC 593 tests OK;
 AudioMon 149 tests OK; `zxr-final` working tree contains the change.
+
+## 6.1 Factory defaults vs Gaming profile
+
+The cold-boot capture is **Gaming profile applied on top of factory
+defaults**, not the factory state. The reset capture (`reset_ok_start` ->
+`reset_ok_end`, 1,800 verbs) gives the true defaults:
+
+| Parameter | Factory | Gaming profile (boot trace) |
+|---|---|---|
+| `0x96/00` Surround | 1 | 1 |
+| `0x96/01` Surround level | 0.667 | 0.667 |
+| `0x96/04` Smart Volume | 0 | 1 |
+| `0x96/07` Crystalizer | 1 | 1 |
+| `0x96/08` Crystalizer level | **0.65** | **0.30** |
+| `0x96/15` Bass redirection | 0 | 1 |
+| `0x96/16` Crossover | 80 | 80 |
+| `0x96/1a..1d` | 1,1,1,1 | 1,1,1,1 |
+| `0x95/00` AEC | 1 | 1 |
+| `0x95/04` Noise Reduction | 1 | 1 |
+| `0x95/05` NR level | 0.5 | 0.5 |
+| `0x95/08` Focus width | 30 | 30 |
+| `0x95/2c` Voice Smart Volume | 0 | 0 |
 
 ## 7. Remaining gaps (evidence-backed)
 

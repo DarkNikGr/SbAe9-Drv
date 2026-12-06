@@ -27,9 +27,11 @@
 
 static const struct zxr_infx_state zxr_infx_defaults = {
 	.value = {
-		[ZXR_INFX_NR_LEVEL] = 10,
+		[ZXR_INFX_NR] = 1,
+		[ZXR_INFX_AEC] = 1,
+		[ZXR_INFX_NR_LEVEL] = 50,
 		[ZXR_INFX_SVM_LEVEL] = 74,
-		[ZXR_INFX_FOCUS_WIDTH] = 20,
+		[ZXR_INFX_FOCUS_WIDTH] = 30,
 	},
 };
 

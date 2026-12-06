@@ -476,7 +476,6 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 		zxr_headphone_gain_notify(chip, was_valid, was_high);
 	}
 	err = err ?: z_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
-	err = err ?: z_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: z_set_volume(chip, chip->z.volume);
 	err = err ?: z_outfx_restore(chip, false);
 	err = err ?: z_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);

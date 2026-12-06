@@ -113,6 +113,10 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 5. Added the **Bookshelf** speaker type (80 Hz crossover), as in the
    Windows Speakers Configuration.
 
+`creative_zxr_outfx.c` defaults:
+7. Crystalizer default 65 -> 30 and bass crossover 90 -> 80 Hz, the
+   captured Windows/Gaming boot values (`0x96/08=0.3`, `0x96/16=80`).
+
 `creative_zxr_core.c` / `creative_zxr_seq.c`:
 6. New `zxr_dsp_volume` module option: routes Master through
    `0x32/02..04` (float dB) like Windows, with the DAC amps at unity.

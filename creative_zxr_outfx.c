@@ -53,7 +53,7 @@ struct zxr_outfx_param {
 #define ZXR_SPK_XOVER_MIN	10	/* Hz, upstream float_xbass_xover_lookup */
 #define ZXR_SPK_XOVER_MAX	1000
 #define ZXR_SPK_XOVER_STEP	10
-#define ZXR_SPK_XOVER_DEF	90	/* upstream ZxR default (index 8) */
+#define ZXR_SPK_XOVER_DEF	80	/* Windows Gaming/Bass profile and cold boot */
 #define ZXR_SPK_LEVEL_FIRST	(ZXR_SCOUT + 1)
 #define ZXR_SPK_DIST_FIRST	(ZXR_SPK_LEVEL_FIRST + ZXR_SPK_CHANNELS)
 #define ZXR_SPK_REDIRECT	(ZXR_SPK_DIST_FIRST + ZXR_SPK_CHANNELS)
@@ -114,7 +114,7 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	[0x05] = { "FX Smart Volume Volume", ZXR_FX_PERCENT, 0x04, 74 },
 	[0x06] = { "FX Smart Volume Mode", ZXR_FX_MODE, 0x04 },
 	[0x07] = { "FX Crystalizer Switch", ZXR_FX_SWITCH, 0, 1 },
-	[0x08] = { "FX Crystalizer Volume", ZXR_FX_PERCENT, 0x07, 65 },
+	[0x08] = { "FX Crystalizer Volume", ZXR_FX_PERCENT, 0x07, 30 },
 	[ZXR_EQ_SWITCH] = { "EQ Switch", ZXR_FX_SWITCH },
 	[0x0a] = { "EQ Pre-gain Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },
 	[0x0b] = { "EQ 31Hz Volume", ZXR_FX_DB, ZXR_EQ_SWITCH },

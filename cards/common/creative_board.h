@@ -119,9 +119,16 @@ struct creative_board_ops {
 	void (*cancel_works)(struct creative_chip *chip);
 };
 
+enum creative_family {
+	CREATIVE_FAMILY_AE,
+	CREATIVE_FAMILY_Z,
+};
+
 struct creative_board {
 	u16 subsys;
 	const char *name;		/* card shortname; ALSA makes the id from its last word */
+	const char *driver_id;		/* stable ALSA driver id, e.g. SB-ZxR */
+	enum creative_family family;
 	u32 caps;			/* CREATIVE_CAP_* */
 	u16 bar2_id;			/* BAR2+0x4's high half (core.c creative_bar2_alive(),
 					 * the AE-7's bringup_check): 0x7172 AE-9, 0x0081 AE-7 */

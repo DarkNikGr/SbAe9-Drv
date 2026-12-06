@@ -2222,5 +2222,7 @@ static const struct creative_board_ops zxr_ops = {
 const struct creative_board creative_board_zxr = {
 	.subsys = CREATIVE_SUBSYS_ZXR_PCI,
 	.name = "Sound Blaster ZxR",
+	.driver_id = "SB-ZxR",
+	.family = CREATIVE_FAMILY_Z,
 	.ops = &zxr_ops,
 };

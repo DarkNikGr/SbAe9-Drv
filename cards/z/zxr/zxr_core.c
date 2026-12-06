@@ -2229,5 +2229,6 @@ const struct creative_board creative_board_zxr = {
 	.name = "Sound Blaster ZxR",
 	.driver_id = "SB-ZxR",
 	.family = CREATIVE_FAMILY_Z,
+	.z = &z_cards[5],	/* the ZxR descriptor */
 	.ops = &zxr_ops,
 };

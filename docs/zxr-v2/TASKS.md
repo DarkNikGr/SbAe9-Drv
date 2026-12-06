@@ -210,3 +210,17 @@ SBC 542 tests, AudioMon 141 tests
   differ). Not changed; opt-in plan in `findings/11-firmware-selector.md`.
 - Remaining SKIPs: Mic Monitor used (AE-9-only), line-in self-loop (cable).
 - Final state: Headphones, 5.1, 6-channel sink, SBC + AudioMon running.
+
+## Wave 4 — Windows parity endgame (5 agents, isolated)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| F | opt-in Windows firmware/overlay loader + extractor + rollback | `v4-fw` / `zxr-v4-fw` | ses_db74b67afffevPRqjfiTYlbyxK |
+| D | 6ch WUH -> AC-3/DTS S/PDIF bridge (user space) | `v4-ddl` / `zxr-v4-ddl` | ses_db74b5026ffefTpx3Sl2Qf0cGU |
+| J | jack detect / HeadphoneAlwaysDual per Windows evidence | `v4-jack` / `zxr-v4-jack` | ses_db74b3d58ffeTawi8fO36T68I4 |
+| X | Direct exit >96 kHz renegotiation | `v4-direct` / `zxr-v4-direct` | ses_db74b29b5ffelWVF7wWnLh23Vp |
+| C | sub gain, monitor level, speaker EQ, Mic EQ, PMR1 | `v4-controls` / `zxr-v4-controls` | ses_db74b1666ffeie1F1dUteNtbJF |
+
+Default firmware and all wave-3 behavior stay unchanged; each change is
+opt-in or evidence-backed, merged one at a time, then the strict hardware
+suite runs again.

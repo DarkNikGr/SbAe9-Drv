@@ -360,30 +360,25 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	lfe = zxr_spk_has_lfe(cfg);
 
 	/*
-	 * Windows writes an eight-channel block even on this 5.1 board: the
-	 * side pair (0x96/0x27,0x28 levels, 0x2f,0x30 polarity, 0x37,0x38
-	 * delays) is always sent as zero. Matching the width/order matters to
-	 * the DSP's channel map; see the Windows cold-boot capture.
+	 * Windows writes a six-channel block on the speaker path (the side
+	 * pair is only present in the headphone transition); see the factory
+	 * reset and Speakers captures.
 	 */
-	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
-		s16 level = i < ZXR_SPK_CHANNELS ? spk->level[i] : 0;
-
-		err = zxr_effect_scp(chip, 0x96, 0x21 + i, fx_f32(level, 1));
+	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+		err = zxr_effect_scp(chip, 0x96, 0x21 + i,
+				     fx_f32(spk->level[i], 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
-		s16 pol = i < ZXR_SPK_CHANNELS ? spk->polarity[i] : 0;
-
-		err = zxr_effect_scp(chip, 0x96, 0x29 + i, fx_f32(pol, 1));
+	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+		err = zxr_effect_scp(chip, 0x96, 0x29 + i,
+				     fx_f32(spk->polarity[i], 1));
 		if (err)
 			return err;
 	}
-	for (i = 0; i < ZXR_SPK_WIRE_CHANNELS; i++) {
-		u32 delay = i < ZXR_SPK_CHANNELS ?
-			    zxr_spk_delay_val(spk, i) : 0;
-
-		err = zxr_effect_scp(chip, 0x96, 0x31 + i, delay);
+	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+		err = zxr_effect_scp(chip, 0x96, 0x31 + i,
+				     zxr_spk_delay_val(spk, i));
 		if (err)
 			return err;
 	}
@@ -392,18 +387,19 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 			     fx_f32(lfe && spk->bass_redirect, 1));
 	if (err)
 		return err;
-	if (lfe && spk->bass_redirect) {
+	if (lfe) {
+		/*
+		 * Windows sends the crossover and subwoofer gain even when
+		 * bass redirection is off (factory reset: 0x15=0, 0x16=80,
+		 * 0x1e=0). Both are soft: the DSP may refuse them while it
+		 * is still coming up.
+		 */
 		soft = zxr_effect_scp(chip, 0x96, 0x16,
 				      fx_f32(spk->xover, 1));
 		if (soft)
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: bass redirect crossover not accepted (%d)\n",
 					     soft);
-		/*
-		 * Windows' "Subwoofer Gain" checkbox (0x96/0x1e, 0 / 1.0).
-		 * The AE-9 sends it soft for the same reason as 0x16: the DSP
-		 * may refuse it during bring-up.
-		 */
 		soft = zxr_effect_scp(chip, 0x96, 0x1e,
 				      fx_f32(spk->sub_boost, 1));
 		if (soft)
@@ -421,6 +417,8 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	err = err ?: zxr_effect_scp(chip, 0x96, 0x1c, full_rear);
 	/* 0x96/0x1d = 1.0 in every Windows 5.1 block (centre/capability). */
 	err = err ?: zxr_effect_scp(chip, 0x96, 0x1d, 0x3f800000);
+	/* CenterEQ position: Windows' factory reset sends 0 here. */
+	err = err ?: zxr_effect_scp(chip, 0x96, 0x20, 0);
 	return err;
 }
 
@@ -555,13 +553,12 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 			return err;
 	}
 	/*
-	 * Speaker EQ bypass bit. 0x96/0x1f = 0 is the ZxR's boot state and
-	 * 0x8f/0x01 (the bypass attenuation) stays 0, exactly as Windows'
-	 * own cold boot sends them. Only the bypass bit has a proven value;
-	 * no curve is written because the Windows speaker-type curves are
-	 * not in the extracted data (05-usermode.md 4.2/6.1).
+	 * Speaker EQ bypass bit. Windows does not write 0x96/0x1f at boot
+	 * (the DSP default is already bypass), only when the user changes
+	 * the speaker-EQ switch. Skip the redundant initial zero.
 	 */
-	if (!old || old->speaker_eq != next->speaker_eq) {
+	if ((old && old->speaker_eq != next->speaker_eq) ||
+	    (!old && next->speaker_eq)) {
 		err = zxr_effect_scp(chip, 0x96, 0x1f,
 				     next->speaker_eq ? 0x3f800000 : 0);
 		if (err)

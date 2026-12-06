@@ -101,11 +101,14 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 ## 6. Fixes applied in this session
 
 `creative_zxr_outfx.c`:
-1. Speaker tuning now writes the **8-channel wire block** (`0x96/21..28`,
-   `29..30`, `31..38`; side pair = 0), matching Windows on this 5.1 board.
+1. Speaker tuning stays at **six channels** (`0x96/21..26`, `29..2e`,
+   `31..36`), exactly what Windows writes on the speaker path; the **eight
+   channel** block (`0x96/27,28`, `2f,30`, `37,38`) is only written by the
+   headphone path, as captured.
 2. Added `0x96/1d = 1.0` to every 5.1 speaker block (Windows sends it).
 3. New `zxr_headphone_tuning()`: the headphone route sends the interleaved
    8-channel block and `0x96/15 = 0`, like the Windows headphone transition.
+   The speaker path was left at 6 channels after re-checking the captures.
 4. Scout Mode no longer forces `0x96/05 = 90`; Windows leaves the Smart
    Volume level at the user value (it writes only `04=1`, `06=0`).
 
@@ -153,6 +156,75 @@ defaults**, not the factory state. The reset capture (`reset_ok_start` ->
 | `0x95/05` NR level | 0.5 | 0.5 |
 | `0x95/08` Focus width | 30 | 30 |
 | `0x95/2c` Voice Smart Volume | 0 | 0 |
+
+## 6.2 Rate / bit-depth options per status (live capture)
+
+The Audio Quality list is the Windows endpoint format list; it changes with
+the processing mode, not with the DAC. Captured with the dropdown open in
+each state:
+
+| Status | Options | Max |
+|---|---|---|
+| DSP mode (Direct off), Speakers or Headphones | 16-bit 44.1/48/88.2/96 kHz and 24-bit 44.1/48/88.2/96 kHz | **96 kHz** |
+| Direct mode (Direct on), Speakers or Headphones | the same **plus 16-bit 192 kHz and 24-bit 192 kHz** | **192 kHz** |
+| Digital (S/PDIF out, DBpro) | 16-bit 44.1/48/88.2/96 kHz and 24-bit 44.1/48/88.2/96 kHz | **96 kHz** |
+
+Evidence: `rates_dsp_sp.png`, `rates_direct2.png` (Speakers, Direct adds
+16/192 and 24/192), `rates_hp_dsp2.png` (Headphones, no 192),
+`rates_digital_w.png` (Digital, 16/44,16/48,16/88,16/96,24/44,24/48,24/88,
+24/96). Channel counts: DSP Speakers 6ch (5.1), Headphones 2ch, Direct 2ch,
+Digital 2ch.
+
+## 6.3 Full request coverage (Windows captures vs our driver)
+
+Captured Windows SCP requests (`boot2.jsonl`, every marker window):
+
+| Module | Requests |
+|---|---|
+| `0x96` | `00..1e`, `20`, `21..38`, `3a`, `3c` |
+| `0x95` | `00`, `04..08`, `0a..12`, `2c`, `2d` |
+| `0x80` | `00`, `01`, `04`, `05`, `0a..0c`, `3a`, `3b`, `3d` |
+| `0x47` | `00` |
+| `0x31` | `00` |
+| `0x32` | `00`, `02..04` |
+| `0x37` | `01..03`, `08`, `10` |
+| `0x30` | `09`, `10`, `11`, `18`, `19`, `20` (one burst, unmapped) |
+
+Our driver now covers:
+
+* `0x96/00..1e`, `0x96/20` (default 0), `0x96/21..26/29..2e/31..36`,
+  `0x96/27,28/2f,30/37,38` (headphone only), `0x96/3a`,
+  `0x96/3c` (winfw opt-in);
+* `0x95/00,04..08,0a,0b..12` (added), `0x95/13,14..1b` (Mic EQ, only when
+  enabled), `0x95/2c,2d`;
+* `0x80/00,01,04,05,3d` and `0x80/10`; `0x47/00`;
+* `0x31/00` (winfw opt-in); `0x32/00,02..04` (volume opt-in);
+* `0x37/01..03,08,10`.
+
+Still different:
+
+1. `0x80/0a..0c`, `0x80/3a`, `0x80/3b` — Windows' early DSP/DMA program
+   upload. Our driver uses its own DMA setup (ChipIO `0x190000` window,
+   `0x80/10`); audio is verified on the default path. Not added: the payloads
+   are stream-program data, not feature settings.
+2. `0x30/09,10,11,18,19,20` — one unmapped burst in the boot trace, absent
+   from both static tables and the reset. Documented, not guessed.
+3. `0x96/20` Above/Below **value encoding** is still unknown; only the
+   default `0` is now written.
+
+## 6.4 Cleanup: no writes Windows does not make
+
+Removed from earlier attempts after re-checking the captures:
+
+* the **8-channel speaker block** (Windows speakers are 6 channels; only the
+  headphone transition is 8);
+* the initial `0x96/1f = 0` write (Windows does not write it at boot);
+* the forced `0x96/05 = 90` in Scout Mode;
+* `0x96/16`/`0x96/1e` are no longer gated on bass redirect being on — the
+  factory reset sends both with `0x15 = 0`.
+
+Remaining non-default behaviour is opt-in and off by default:
+`zxr_winfw` (Windows firmware ABI) and `zxr_dsp_volume` (0x32 master path).
 
 ## 7. Remaining gaps (evidence-backed)
 

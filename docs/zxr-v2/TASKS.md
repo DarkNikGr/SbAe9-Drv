@@ -184,3 +184,29 @@ capture +3/+30, 6-channel sink, SBC + AudioMon running.
 Wave 3 is capped at 5 concurrent. Merge one at a time after review; run the
 hardware suite again after the driver merges (W/L) and the SBC/AudioMon
 suites after S/M.
+
+## Wave 3 results (2026-12-06)
+
+Merged/committed:
+`d6d32bc` + `d57cf77` (5.1 What U Hear, page-bounded periods, BDL 64),
+`4967a29` (period range), `1ff46f6` (firmware selector proof).
+SBC `e94ec43` (Voice Clarity levels + stock profiles), AudioMon `30e883b`
+(AE-9 leakage removed); both pushed.
+
+Hardware:
+```
+tests/zxr-testsuite.sh --release-pipewire --with-reload --strict-parity
+  79 PASS, 0 FAIL, 3 SKIP
+tests/zxr-v3-latency.sh   41 PASS, 0 FAIL
+tests/zxr-v3-wuh.sh       PASS (2/6 ch, 4 ch rejected)
+SBC 542 tests, AudioMon 141 tests
+```
+- Default aplay/arecord now work for stereo and 5.1 (periods 256 B..4 KiB,
+  2..32 periods, 128 KiB ring, BDL 64).
+- 6-channel WUH proof with Speakers/5.1 and six tones: captured FL 300,
+  FR 500, FC 700, LFE 50, RL 900, RR 1100 Hz — discrete, Windows order.
+- Firmware selector: Windows ZxR loads row 0 `90ba1de2` + row 1 432-byte
+  overlay `ecc0740b`; Linux loads `ctefx.bin` `dcf71cab` (30.4% bytes
+  differ). Not changed; opt-in plan in `findings/11-firmware-selector.md`.
+- Remaining SKIPs: Mic Monitor used (AE-9-only), line-in self-loop (cable).
+- Final state: Headphones, 5.1, 6-channel sink, SBC + AudioMon running.

@@ -97,7 +97,7 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 | Settings: driver update, language, startup | app / OS | — | HOST / app |
 | 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
 | Global hotkeys | app | GNOME extension (Direct/Output/SBX) + Scout media-keys binding; KDE desktop actions | Shortcuts | MATCH |
-| Profile add/duplicate/rename/delete/export/import/avatar | app data | profile menu: save as, duplicate, rename, delete, JSON export/import, custom image, per-output apply | MATCH (Creative's bundled photos are not in the package; any image can be picked) |
+| Profile add/duplicate/match output/rename/delete/export/import/avatar | app data | profile menu: save as, duplicate, match output, rename, delete, JSON export/import, custom image | MATCH (Creative's bundled photos are not in the package; any image can be picked) |
 
 ## 6. Fixes applied in this session
 
@@ -367,9 +367,12 @@ an image per profile (built-in or user) in `settings["avatars"]` and draws
 it aspect-filled on the card; **Clear avatar** returns to the palette art.
 It survives restarts and profile switching, and a missing file falls back
 to the art. The same menu has **Duplicate…**, which copies a built-in or
-user profile (and its avatar) under a new user name; applying a profile
-already selects its speaker/headphone variant for the current output.
-Evidence: 611 SBC tests OK (`test_avatars.py`).
+user profile (and its avatar) under a new user name, and **Match output…**,
+which copies the current output's SBX settings to the other output of a
+user profile. Both match the 2021 IL: `BaseSBXPageViewModel::
+MatchOutputProcessing` reads `selectedHPProfile.Settings[1]` and writes it
+to `selectedSPProfile.Settings[0]` (and the reverse for speakers), then
+saves the profile. 612 SBC tests OK (`test_avatars.py`).
 
 ## 6.13 Licensed DTS bitstream - explicitly blocked
 

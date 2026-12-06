@@ -31,8 +31,9 @@
 # /usr/local/bin/zxr-ddl-bridge (mode 755) and records it in the
 # installed-files manifest. The bridge is never started as a service here;
 # docs/INSTALL-FROM-SOURCE.md shows the opt-in systemd --user unit.
-# The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
-# matches by IDs, so moving the card only needs a re-run. --remove deletes
+# The PCI address is read with `lspci -D -d 1102:0012` only to report and
+# find the card; the udev rule and the modprobe override match by IDs, so
+# moving the card to another slot needs no re-run. --remove deletes
 # only files this script installed (or adopted) and leaves the AE-9's own
 # files, /lib/firmware and the mixer state alone.
 #
@@ -59,7 +60,7 @@ Usage: scripts/dkms-install.sh [--dry-run] [--check | --remove] [KERNEL...]
 
 Install this tree's snd-hda-codec-creative-ae9 as a DKMS module for the
 running kernel and every kernel with headers, and when a ZxR is present its
-boot wiring (modprobe option, udev rules, PipeWire profile/path, dracut
+boot wiring (modprobe override, udev rules, PipeWire profile/path, dracut
 omit, early-load file).
 
   (no option)    install; KERNEL... limits it to those kernels
@@ -155,14 +156,18 @@ if [ -n "$ZXR_BDF_OPT" ]; then
 fi
 
 # The ZxR uses the in-tree CA0132 image ctefx.bin. Fedora ships it as
-# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
-# /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
-# is the same 655436-byte size but a different image; never alias it.
+# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel searches the
+# kernel-versioned updates/ and base directories first. The AE-9 image
+# creative-ae9/ctefx-desktop.bin is the same 655436-byte size but a different
+# image; never alias it.
 FW=/lib/firmware/ctefx.bin
 FW_SIZE=655436
 find_fw() {
-	local d f
-	for d in /lib/firmware/updates /lib/firmware; do
+	local kver d f
+
+	kver=$(uname -r 2>/dev/null || true)
+	for d in "/lib/firmware/updates${kver:+/$kver}" /lib/firmware/updates \
+		"/lib/firmware${kver:+/$kver}" /lib/firmware; do
 		for f in "$d/ctefx.bin" "$d/ctefx.bin.xz" "$d/ctefx.bin.zst"; do
 			if [ -f "$f" ]; then
 				FW=$f
@@ -185,11 +190,11 @@ fw_state() {
 	case $FW in
 	*.xz)
 		command -v xz >/dev/null 2>&1 ||
-			{ echo "ok (compressed; xz not installed, not verified)"; return 0; }
+			{ echo "cannot decompress $FW: xz not installed"; return 1; }
 		;;
 	*.zst)
 		command -v zstd >/dev/null 2>&1 ||
-			{ echo "ok (compressed; zstd not installed, not verified)"; return 0; }
+			{ echo "cannot decompress $FW: zstd not installed"; return 1; }
 		;;
 	esac
 	if ! size=$(fw_read | wc -c); then
@@ -463,10 +468,12 @@ if [ "$DO_CHECK" = 1 ]; then
 
 	if [ -f "$MODPROBE" ]; then
 		if awk '$1 == "install" && $2 == "snd_hda_intel" { found = 1 } END { exit found ? 0 : 1 }' "$MODPROBE" &&
-			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE"; then
-			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR)"
+			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE" &&
+			grep -Fq '0x0010' "$MODPROBE" && grep -Fq '0x0071' "$MODPROBE" &&
+			grep -Fq '0x0081' "$MODPROBE"; then
+			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR, AE-7 and AE-9)"
 		else
-			echo "  FAIL $MODPROBE: no snd_hda_intel install fallback for 1102:0012/0033"
+			echo "  FAIL $MODPROBE: the snd_hda_intel install fallback must cover the ZxR (0x0012/0x0033), the AE-7 (0x0010/0x0081) and the AE-9 (0x0010/0x0071)"
 			rc=1
 		fi
 	else

@@ -294,11 +294,11 @@ Expected masks:
 
 * Driver loaded and card registered: `cat /proc/asound/cards` shows `ZxR`;
   `lsmod | grep creative` shows `snd_hda_codec_creative_ae9`.
-* The ZxR is auto-detected by its PCI/codec IDs; no `zxr=` option is needed on reload.
-  Read the current slot with `lspci -D -d 1102:0012` (the address in
-  `/etc/modprobe.d/ae0-zxr-override.conf` must match; after moving the card
-  to another slot the old address makes the driver skip it). Confirm with
-  `cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr`.
+* The ZxR is auto-detected by its PCI/codec IDs; there is no `zxr=`
+  parameter and a reload needs no address. `lspci -D -d 1102:0012` only
+  reports the current slot; `/etc/modprobe.d/ae0-zxr-override.conf` holds no
+  address (it matches the IDs), so moving the card to another slot does not
+  need a re-run.
 * PipeWire normally keeps PCM 3 and PCM 6 open. An `arecord` attempt then
   fails with `-EBUSY`, not `-ENODEV`. Stop the user audio stack for the test
   (the script's `--release-pipewire` does this and restarts it) or use the
@@ -384,7 +384,7 @@ the PCI/codec IDs (auto-detected).
 Stop the holders first (PipeWire keeps the card open), then:
 
 ```sh
-BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # also cat .../parameters/zxr
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # the current slot; the IDs are what the driver matches
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 sudo modprobe -r snd-hda-codec-creative-ae9
 sudo modprobe snd-hda-codec-creative-ae9

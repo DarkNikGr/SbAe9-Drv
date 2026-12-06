@@ -683,7 +683,7 @@ static int zxr_headphone_config(struct creative_chip *chip);
 
 int creative_zxr_unbind_playback(struct creative_chip *chip)
 {
-	int detach = 0, mute = 0, stop = 0, hold = 0;
+	int detach = 0, mute = 0, stop = 0;
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_direct_cleanup)
@@ -698,14 +698,19 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 		stop = zxr_stop_playback_route(chip);
 		chip->zxr_direct_cleanup = mute || stop;
 	}
-	/* Windows clears 0x18b008 bit 3 at stop (ctHda.sys 0xf637). */
-	if (creative_zxr_winfw_abi(chip))
-		hold = zxr_win_hold_update(chip, false, "playback stop");
-	if (mute || detach || stop || hold)
+	/* Windows clears 0x18b008 bit 3 at stop (ctHda.sys 0xf637). This is
+	 * an opt-in ABI extra: an unreadable hold register must not make every
+	 * playback unbind fail, so log it and keep the route teardown result.
+	 */
+	if (creative_zxr_winfw_abi(chip) &&
+	    zxr_win_hold_update(chip, false, "playback stop"))
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: unbind failed mute %d detach %d stop %d hold %d\n",
-				     mute, detach, stop, hold);
-	return mute ?: detach ?: stop ?: hold;
+				     "ZxR winfw-abi: playback stop hold clear failed; continuing\n");
+	if (mute || detach || stop)
+		dev_warn_ratelimited(chip->dev,
+				     "ZxR: unbind failed mute %d detach %d stop %d\n",
+				     mute, detach, stop);
+	return mute ?: detach ?: stop;
 }
 
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,

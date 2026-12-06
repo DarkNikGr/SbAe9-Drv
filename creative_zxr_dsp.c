@@ -182,6 +182,12 @@ static int zxr_win_overlay(struct creative_chip *chip,
 			 err);
 		return err;
 	}
+	if (chan >= DSPDMAC_DMA_CFG_CHANNEL_COUNT) {
+		dev_warn(chip->dev,
+			 "ZxR: Windows firmware: 0x0a DMA channel %#x out of range (%u channels); not using it\n",
+			 chan, DSPDMAC_DMA_CFG_CHANNEL_COUNT);
+		return -EIO;
+	}
 	dev_info(chip->dev, "ZxR: Windows firmware: overlay DMA channel %#x\n",
 		 chan);
 	err = dspxfr_image_chan(chip,

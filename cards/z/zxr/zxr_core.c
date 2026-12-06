@@ -1971,6 +1971,11 @@ static int zxr_hda_start(struct creative_chip *chip)
 	dev_info(chip->dev, "ZxR: GCAP %#06x, STATESTS %#06x, output SD base %#x\n",
 		 gcap, statests, chip->playback_stream_base);
 	pci_set_master(chip->pci);
+	err = z_send_type_verbs(chip);
+	if (err) {
+		dev_err(chip->dev, "Z: codec-type init failed (%d)\n", err);
+		return err;
+	}
 	err = creative_corb_init(chip);
 	if (err)
 		return err;

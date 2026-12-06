@@ -91,3 +91,31 @@ Findings 24–25 plus review follow-ups. The ZxR really exposes
 - Jack notification without the old mutex stall.
 - Live numids on a card registered by the fixed build.
 - Real encoder stop/restore timing and DDL bridge timeouts.
+
+## Host A/B result (2026-12-07, ZxR on the real rig)
+
+Fixed build `sb-refactor` @ `f368ba0`, module srcversion
+`29790B8C2BFB00B4A49749E`, 74 controls.
+
+- Hardware acceptance: **296 PASS / 0 FAIL / 16 SKIP** (12/12 steps).
+- `tests/zxr-ab-direct.sh --run` (root, tracefs kprobes):
+  **PASS=37 FAIL=0 INFO=3**
+  - A Direct(Speakers) -> Headphones: `z_gpio_command 0x002,0x103,0x105`.
+  - B Direct(Headphones) -> Speakers: `z_gpio_command 0x005,0x103,0x102`.
+  - C Master off in Direct: pin `ctl 0x000000c0 -> 0x00000000`, reopened to
+    `0x000000c0` on unmute.
+  - D Speaker EQ on Headphones: **0** `0x96/0x1f` SET headers.
+- Mixer state restored and digest verified after every step.
+
+Original build `sb-refactor` @ `8ccded3` (before 1-9), srcversion
+`2225EF9B95AD76B3D3075A1`:
+
+- C confirms the reviewer: Direct pin was parked but **not reopened** on
+  Master unmute (`ctl 0x00000000`, wanted `0xc0`) - FAIL.
+- A/B/D could not be traced on that build: `z_gpio_command` was inlined
+  (`kallsyms` has no symbol), so the kprobe could not attach. The relay
+  click remains a manual audible check; the fixed build's trace is the
+  positive evidence.
+
+The fixed module was reinstalled afterwards (`29790B8C...`, 74 controls)
+and the ZxR 5.1/optical sinks were restored.

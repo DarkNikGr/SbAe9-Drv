@@ -156,14 +156,18 @@ if [ -n "$ZXR_BDF_OPT" ]; then
 fi
 
 # The ZxR uses the in-tree CA0132 image ctefx.bin. Fedora ships it as
-# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
-# /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
-# is the same 655436-byte size but a different image; never alias it.
+# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel searches the
+# kernel-versioned updates/ and base directories first. The AE-9 image
+# creative-ae9/ctefx-desktop.bin is the same 655436-byte size but a different
+# image; never alias it.
 FW=/lib/firmware/ctefx.bin
 FW_SIZE=655436
 find_fw() {
-	local d f
-	for d in /lib/firmware/updates /lib/firmware; do
+	local kver d f
+
+	kver=$(uname -r 2>/dev/null || true)
+	for d in "/lib/firmware/updates${kver:+/$kver}" /lib/firmware/updates \
+		"/lib/firmware${kver:+/$kver}" /lib/firmware; do
 		for f in "$d/ctefx.bin" "$d/ctefx.bin.xz" "$d/ctefx.bin.zst"; do
 			if [ -f "$f" ]; then
 				FW=$f
@@ -186,11 +190,11 @@ fw_state() {
 	case $FW in
 	*.xz)
 		command -v xz >/dev/null 2>&1 ||
-			{ echo "ok (compressed; xz not installed, not verified)"; return 0; }
+			{ echo "cannot decompress $FW: xz not installed"; return 1; }
 		;;
 	*.zst)
 		command -v zstd >/dev/null 2>&1 ||
-			{ echo "ok (compressed; zstd not installed, not verified)"; return 0; }
+			{ echo "cannot decompress $FW: zstd not installed"; return 1; }
 		;;
 	esac
 	if ! size=$(fw_read | wc -c); then

@@ -87,6 +87,13 @@ static bool z_family;
 module_param(z_family, bool, 0444);
 MODULE_PARM_DESC(z_family, "Enable the first Z SE probe path (default 0; bind with driver_override)");
 
+/* Z cards that completed a successful probe: BIT(z_card_id). z-enable reads
+ * this before it hands the card over; 0 means no Z card has ever probed.
+ */
+static unsigned int z_probe_ready;
+module_param(z_probe_ready, uint, 0444);
+MODULE_PARM_DESC(z_probe_ready, "Z-family cards with a completed probe (BIT: Z=1, Zx=2, Z SE=4, ZxR=8)");
+
 /*
  * The start-up tail: Windows' codec-1 boot stream from the first verb after
  * its MASTERCONTROL boot handshake (entries 1334-3164 of the captured
@@ -4204,6 +4211,10 @@ static int creative_probe(struct pci_dev *pdev,
 		dev_err(chip->dev, "snd_card_register failed: %d\n", ret);
 		goto err_card;
 	}
+	if (chip->board && chip->board->family == CREATIVE_FAMILY_Z &&
+	    chip->board->z)
+		WRITE_ONCE(z_probe_ready,
+			   z_probe_ready | (u32)BIT(chip->board->z->id));
 
 	if (creative_is_zxr(chip)) {
 		zxr_debugfs_init(chip);

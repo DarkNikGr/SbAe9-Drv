@@ -1,0 +1,52 @@
+# 3xHelix review fixes — work log (2026-12-07)
+
+Scope per user: all 25 findings, applied to the driver in BOTH the
+`zxr-final` branch and the `sb-refactor` tree, plus the SBC and AudioMon
+repos.
+
+## Branches / worktrees
+
+| Worktree | Branch | Content |
+|---|---|---|
+| `/tmp/opencode/fix-sb-zxr` | `fix/sb-zxr` | sb-refactor driver, findings 1–9 |
+| `/tmp/opencode/fix-sb-shared` | `fix/sb-shared` | sb-refactor shared/install, findings 10–17 |
+| `/tmp/opencode/fix-zk-zxr` | `fix/zk-zxr` | zxr-final branch driver, findings 1–9 |
+| `/tmp/opencode/fix-zk-shared` | `fix/zk-shared` | zxr-final branch shared/install, findings 10–17 (queued) |
+| `/home/darknik/work/sbc` | `zxr-final` | SBC, findings 18–23 |
+| `/home/darknik/work/audiomon` | `zxr-final` | AudioMon, findings 24–25 |
+
+## Finding map
+
+1. Direct relay never re-driven on Direct→Speakers/Headphones.
+2. Master Playback Switch does not mute Direct.
+3. Direct entry trusts a failed previous output.
+4. Speaker EQ sent on Headphones.
+5. Default-on untraced writes (PMR1, GPIO4, polarity, Port D, full-range).
+6. `reneg_runtime` never cleared on success.
+7. Direct Output put returns -EBUSY outside Direct.
+8. winfw DMA channel / 0x18b008 read failure.
+9. Nits (Mic Monitor error, numids, Headphone Jack notify/sleep, changelog).
+10. `CREATIVE_CAP_BDL_MAX` 64 applied to AE-9/AE-7.
+11. `MODULE_FIRMWARE` winfw entries warn AE users.
+12. `install_copy` subshell loses TOUCHED / leaves .bak / rollback gap.
+13. Firmware check misses `.bin.xz`/`.zst` and `/lib/firmware/updates`.
+14. `ae0-zxr-override.conf` ordering loses AE-7 0x0081.
+15. dracut/initramfs handling on non-dracut distros; unsafe `--remove`.
+16. DDL bridge tmp dir and `--stop` PID checks.
+17. Manifest 0600, restore-stock-audio ZxR files, BDF vs ID binding.
+18. AC-3/DTS profile switch on AE-9 / race / no restore.
+19. AC-3/DTS in Direct kills the sink.
+20. SBX profiles snapshot mic/bass on every card.
+21. Recording page Phantom label row mismatch.
+22. ctl output toggle in Direct ignores shown_output().
+23. ddl.status() on GUI thread; hard-coded path.
+24. AudioMon held="" branch can fire ONE-SIDED wrongly.
+25. AudioMon watches a control the ZxR lacks.
+
+## Verification plan
+
+- Driver: build 0 new warnings, naming audit PASS, merge fix branches, then
+  a host A/B on the ZxR (original vs fixed) for relay/mute/EQ behavior.
+- SBC/AudioMon: full test suites, focused regression tests.
+- VM: no PCI passthrough setup found (IOMMU groups exist, but no VFIO bind
+  and no VM image), so hardware behavior is verified on the host rig.

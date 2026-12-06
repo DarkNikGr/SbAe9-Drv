@@ -99,6 +99,15 @@ const struct z_card_desc *z_card_by_pci(u16 subsys)
 	return NULL;
 }
 
+const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid)
+{
+	const struct z_card_desc *d = z_card_by_codec(codec_ssid);
+
+	if (d)
+		return d;
+	return z_card_by_pci(pci_subsys);
+}
+
 const struct z_card_desc *z_card_by_codec(u32 ssid)
 {
 	unsigned int i;
@@ -108,3 +117,27 @@ const struct z_card_desc *z_card_by_codec(u32 ssid)
 			return &z_cards[i];
 	return NULL;
 }
+
+const struct creative_board creative_board_z = {
+	.subsys = 0x0023,
+	.name = "Sound Blaster Z",
+	.driver_id = "SB-Z",
+	.family = CREATIVE_FAMILY_Z,
+	.caps = Z_COMMON_CAPS,
+};
+
+const struct creative_board creative_board_zx = {
+	.subsys = 0x0025,
+	.name = "Sound Blaster Zx",
+	.driver_id = "SB-Zx",
+	.family = CREATIVE_FAMILY_Z,
+	.caps = Z_COMMON_CAPS | Z_CAP_FRONT_PANEL,
+};
+
+const struct creative_board creative_board_zse = {
+	.subsys = 0x0028,
+	.name = "Sound Blaster Z SE",
+	.driver_id = "SB-ZSE",
+	.family = CREATIVE_FAMILY_Z,
+	.caps = Z_COMMON_CAPS,
+};

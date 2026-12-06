@@ -43,6 +43,16 @@ enum z_card_id {
 #define Z_CAP_SPK_SETUP		BIT(15)	/* speaker levels/distances */
 #define Z_CAP_DIRECT		BIT(16)	/* Direct output */
 
+#define Z_CORE_Z_CAPS	(Z_CAP_INPUTS | Z_CAP_SURROUND | Z_CAP_SBX | \
+			 Z_CAP_EQ | Z_CAP_CV | Z_CAP_SPK_SETUP)
+
+/* All Z/Zx/Z SE common bits; 0025 adds Z_CAP_FRONT_PANEL in its row. */
+#define Z_PROFILE_Z_CAPS (Z_CORE_Z_CAPS | Z_CAP_MAIN_OPTICAL | \
+			  Z_CAP_ALT_DACMAP | Z_CAP_HPAMP_SHDN | \
+			  Z_CAP_FP_DETECT | Z_CAP_192KSR)
+
+#define Z_ALT_DAC_MAPPING 0xff010200u
+
 /* Family-shared ZxR/Z/Zx/Z SE types (names keep the ZxR prefix until the
  * family rename step). */
 enum zxr_output {
@@ -198,6 +208,32 @@ struct z_pincfg {
 	u32	cfg;
 };
 
+enum z_gpio_fn {
+	Z_GPIO_ANTIPOP,
+	Z_GPIO_EXT_DAC_RESET,
+	Z_GPIO_192KSR,
+	Z_GPIO_FP_DETECT,
+	Z_GPIO_HPAMP_SHDN,
+	Z_GPIO_FRONT_MUTE,
+	Z_GPIO_NR,
+};
+
+struct z_gpio {
+	u8	pin;		/* 0..7 */
+	bool	valid;
+	u8	path;		/* 0 = NID 1 GPIO verbs, 1 = CA0113 BAR2 0x320 */
+	bool	input;		/* false = output */
+	bool	invert;		/* INF bit 25 */
+	u8	on_value;	/* enabled/unmuted/run/192k; 0xff unknown */
+};
+
+struct z_optical {
+	u8	cad;		/* 1 for Z/Zx/Z SE */
+	u8	out_nid;	/* 0x0c */
+	u8	out_nid_alt;	/* 0x0d, 0 if none */
+	u8	in_nid;		/* 0x0e */
+};
+
 /*
  * One PCI/codec variant. Z has three PCI subsystems/codec SSIDs and shares
  * one board; Zx, Z SE and ZxR each have one.
@@ -211,12 +247,17 @@ struct z_card_desc {
 	u32		z_caps;		/* Z_CAP_* only; never CREATIVE_CAP_* */
 	const struct z_pincfg *pincfg;
 	unsigned int	pincfg_count;
+	const struct z_gpio *gpio;
+	const struct z_optical *optical;	/* pointer: static z_cards[] cannot
+						 * copy a struct value */
 	u8		out_pins[3];	/* output-switch GPIO pins */
 	u8		out_spk[3];	/* their values for speakers */
 	u8		out_hp[3];	/* their values for headphones */
 	u8		dac2port_spk;
 	u8		dac2port_hp;
-	unsigned int	calib_delay_us;
+	u32		alt_dac_mapping;
+	bool		use_alt_dacmap;
+	u16		calib_delay_us[6];	/* FL,FR,C,LFE,RL,RR */
 	u8		main_cad;
 	u8		dbpro_cad;
 	u32		dbpro_ssid;

@@ -359,3 +359,14 @@ experiment with a live A/B and rollback.
   image/router boot state; a Windows trace is required. Default unchanged.
 - SBC `f5c445f` (profiles save/apply Mic EQ + polarity; 586 tests), pushed.
 - `70a440b` final parity matrix: 18 closed, 9 open mandated, 7 residual.
+
+## Wave 8 — feasible residuals (2 agents)
+
+| # | Work | Branch / tree | Session |
+|---|---|---|---|
+| M | Master Playback Switch (P2-15) | `v8-master` / `zxr-v8-master` | ses_db6e16e6bffeDGsPCszGjeIWl4 |
+| D | DBpro capture rates 44.1/88.2/96 (O8) | `v8-dbpro` / `zxr-v8-dbpro` | ses_db6e15be0ffes6y8YEeddKGm4n |
+
+The Windows-firmware ABI gap (O1) remains blocked on a Windows boot/SCP
+trace; CenterEQ, Mic EQ frequency/width and the polarity payload likewise.
+Licensed DDL/DTS and ASIO/ALchemy/EAX stay explicit exclusions.

@@ -29,7 +29,7 @@ be reproduced.
 | Audio Quality (Speakers/Headphones/Digital) | **0 SCP frames** (HDA stream format only) | ALSA rates | Audio Quality | MATCH (host) |
 | Speaker Configuration Stereo/2.1/4.0/4.1/5.1 | `0x80/04 = 1/2/5/6/8` | `zxr_spk_cfgs[]` | Speaker Setup | MATCH |
 | Speaker Type Desktop | `0x96/16 = 120` | `spk.xover` | Speaker Setup | MATCH |
-| Speaker Type Bookshelf/Tower/Custom | `0x96/16 = 80` | `spk.xover` | Speaker Setup | PARTIAL (Bookshelf added; Custom is free value) |
+| Speaker Type Bookshelf/Tower/Custom | `0x96/16 = 80` | `spk.xover` | Speaker Setup | MATCH (Bookshelf/Tower/Desktop plus Custom with a free crossover) |
 | Full-Range Front | `0x96/1a=0,1b=1,1c=1` | `full_range[0]` | Speaker Setup | MATCH |
 | Full-Range Surround | `0x96/1a=0,1b=0,1c=0` | `full_range[1]` | Speaker Setup | MATCH |
 | Bass Redirection | `0x96/15 = 1/0` | `bass_redirect` | Speaker Setup | MATCH |
@@ -45,23 +45,23 @@ be reproduced.
 | Profile tiles / dropdown | full re-apply of every effect parameter | profiles | SBX Profile | MATCH (values are app profiles) |
 | Surround knob | `0x96/00` (switch), `0x96/01` (amount) | params 0x00/0x01 | Surround | MATCH |
 | Crystalizer knob | `0x96/07`, `0x96/08` | 0x07/0x08 | Crystalizer | MATCH |
-| Bass knob | `0x96/17`, `0x18`, `0x19` | 0x17/0x18/0x19 | Bass | MATCH (global pair) |
+| Bass knob | `0x96/17`, `0x18`, `0x19` | 0x17/0x18/0x19, per-output state swapped on the output change | Bass | MATCH (speakers off/10 and headphones on/50 kept separately) |
 | Smart Volume knob | `0x96/04`, `05`, `06` | 0x04/0x05/0x06 | Smart Vol | MATCH |
 | Dialog+ knob | `0x96/02`, `03` | 0x02/0x03 | Dialog+ | MATCH |
 | EQ master | `0x96/09 = 1/0` | 0x09 gate | Equalizer | MATCH |
-| EQ preset (genre/game) | `0x96/0a..14` float dB | preset enum + bands | EQ Preset | PARTIAL — DSP bands match; the Commander's game-preset **data** (LoL, Battlefield, Fortnite, FPS, …) is app data, not yet in our profile set |
+| EQ preset (genre/game) | `0x96/0a..14` float dB | preset enum + bands | EQ Preset | MATCH — all 35 Commander presets, game data included (`commander_data.EQ_PRESETS`: Battlefield1, Fortnite, LeagueOfLegends, FPS, …), per output |
 | EQ 10 bands | `0x96/0b..14` | same | bands | MATCH |
 | EQ Bass / Treble sliders | not captured yet | bands 0x0b/0x14 likely | Bass/Treble | UNVERIFIED |
 | Scout Mode | `0x96/04=1`, `06=0`, `0x96/0b..14` = Scout curve (no `0x05`) | `zxr_eq_scout` | Scout | MATCH (0x05=90 removed) |
-| Scout hotkey | host-side | — | — | DEFERRED (per user) |
+| Scout hotkey | host-side | — | — | MATCH — `ctl scout toggle`, Scout page key capture; media-keys custom keybinding on GNOME (verified) and a window shortcut elsewhere |
 
 ## 3. Recording / CrystalVoice
 
 | Control | Windows command(s) | Driver | SBC | Status |
 |---|---|---|---|---|
-| Mic volume | `0x37/01`, `02`, `03` | HDA amp (no 0x37 in ZxR path) | Capture | PARTIAL |
+| Mic volume | `0x37/01`, `02`, `03` | `zxr_set_capture()` (same 0x37 block + ADC amp) | Capture | MATCH |
 | Mic boost | **0 SCP** (HDA amp) | amp | Capture | MATCH (host) |
-| Listen to this device | **0 SCP** (loopback stream, `0x18b008`) | loopback? | — | PARTIAL |
+| Listen to this device | **0 SCP** (loopback stream, `0x18b008`) | `Mic Monitor` switch + level, PipeWire Listen | Monitor | MATCH |
 | Voice Clarity master | software gate (0 SCP) | infx master | Voice Clarity | MATCH |
 | Noise Reduction on | `0x95/04=1`, `0x47/00=1`, `0x95/0a=0` | exact | Noise Reduction | MATCH |
 | NR level | `0x95/05 = 0.4` | 0x95/05 | slider | MATCH |
@@ -76,10 +76,10 @@ be reproduced.
 | Control | Windows command(s) | Driver | SBC | Status |
 |---|---|---|---|---|
 | Speakers | `0x32/02=0`, `0x32/03=-5.4`, `0x32/04=-5.4` (float dB) | DAC amp by default; `zxr_dsp_volume=1` sends the 0x32 block | Master | PARTIAL (opt-in exact path) |
-| Digital (S/PDIF) out | **0 SCP** | ALSA endpoint | S/PDIF | HOST |
+| Digital (S/PDIF) out | **0 SCP** | ALSA endpoint | Mixer volume row | MATCH (PipeWire optical-out sink) |
 | Microphone | `0x37/01/02/03` | `zxr_set_capture()` sends the same 0x37 block + ADC amp | Capture | MATCH |
-| Digital (S/PDIF) in | **0 SCP** | ALSA endpoint | — | HOST |
-| What U Hear | **0 SCP** | ALSA endpoint | — | HOST |
+| Digital (S/PDIF) in | **0 SCP** | ALSA endpoint | Mixer volume row | MATCH (PipeWire optical-in source) |
+| What U Hear | **0 SCP** | ALSA endpoint | Mixer volume row | MATCH (PipeWire What U Hear source) |
 
 Windows routes both sliders through the DSP. Capture already matches
 (`0x37/01..03` plus the ADC amp). For playback, the new `zxr_dsp_volume=1`
@@ -96,7 +96,7 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 | Settings: reset to factory | app + DSP block | `profiles.FACTORY` (captured values) | Settings reset | MATCH |
 | Settings: driver update, language, startup | app / OS | — | HOST / app |
 | 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
-| Global hotkeys | app | — | MISSING |
+| Global hotkeys | app | GNOME extension (Direct/Output/SBX) + Scout media-keys binding; KDE desktop actions | Shortcuts | MATCH |
 | Profile export/import/avatars | app data | partial (JSON) | PARTIAL |
 
 ## 6. Fixes applied in this session
@@ -289,20 +289,50 @@ that is user state, not the driver.)
   exact captured reset block (Surround 67, Crystalizer 65, Bass off/10,
   SVM off/74, Dialog off/50; AEC on, NR on/50, Focus 30, Morph 0; bass
   redirect off, 80 Hz, sub boost off; EQ off).
-* Scout hotkey remains deferred by the user.
+* Scout hotkey: `ctl scout toggle` plus the Scout page's key capture and
+  GNOME media-keys binding (verified); fixes the ZxR control name (`Scout
+  Mode`, not the AE-9's `Scout Mode Switch`).
+
+## 6.9 New-Commander Mixer completed after the first pass
+
+The Windows Mixer's five volume rows are now all present. The SBC had
+Speakers and Microphone; the new rows are
+
+* **Digital Audio (S/PDIF)** playback: the optical-out PipeWire sink;
+* **Digital Audio (S/PDIF)** recording: the optical-in source;
+* **What U Hear**: the card's loopback capture source.
+
+Each row follows the node, is disabled when the card/profile does not
+expose it, and uses the desktop's cubic volume scale. Evidence: 2021
+Commander screenshot (`vm/cap_mixer.png`, five rows) and 607 SBC tests OK.
+
+## 6.10 Scope: 2014-only controls (not in the 2021 Commander)
+
+The 2021 Commander/ZxR package does not expose Reverb, PitchShift,
+Speaker EQ curves or the CenterEQ "Front Center Channel Position"; the
+ZxR package ships no `SpeakerEqConfigs`, and the captures contain no
+`0x30` (Reverb/PitchShift), no `0x8f/01` and no `0x96/20` writes. The
+MicEQ centre/width groups (`0x95/1c..2b`) are never written either. These
+are 2014-only or driver-internal values whose units/ranges are unknown;
+they are deliberately not exposed rather than guessed (see `14-miceq.md`
+§4 and `19-hidden-features.md`). Only the 2021 Commander is the reference.
 
 ## 7. Remaining gaps (evidence-backed)
 
-1. **Master/Mic mixer path** — `0x32/02..04` and `0x37/01..03` (see §4).
-2. **Speaker EQ "Fine-tuned for" curves** — Windows sends only the `0x96/1f`
-   enable bit; the curve data is in the APO/driver, not the panel.
-3. **CenterEQ `0x96/20`** — only `0` observed; Above/Below encoding unknown.
-4. **Mic EQ centre/width** — `0x95/1c..2b` are not exposed by the Commander
-   UI; only the gain group (`0x95/14..1b`) is proven.
-5. **Commander EQ preset data** (game profiles) — extract from
-   `Product/ZxR/Profiles/*.json` / app resources (Commander RE).
-6. **DTS Neo:PC / DRC** — licensed software encoder.
-7. **Global hotkeys, guided calibration, polarity wizard** — app workflows.
-8. **Per-output X-Bass** — Windows uses separate speaker/headphone/stereo
-   X-Bass values (`0x96/17`,`19` repeated); our driver has one global pair.
-9. **Module `0x30`** (`0x30/09/10/11/18/19/20`) — seen once, unmapped.
+1. **Playback DSP volume** — the Windows path (`0x32/02..04`) is available
+   with `zxr_dsp_volume=1`; the default stays the DAC-amp path until the
+   hardware A/B (the ZxR was in VFIO during the capture sessions).
+2. **Speaker EQ curves** — the ZxR package has no `SpeakerEqConfigs`; only
+   the `0x96/1f` enable bit exists (already exposed). The curve data is not
+   shipped for this card, so there is nothing to import.
+3. **CenterEQ / Front Center Channel Position** — 2014 panel only; the
+   2021 Commander does not bind it, and `0x96/20 = 0` is the only value seen.
+4. **Mic EQ centre/width, preamp and presets** — `0x95/1c..2b`/preamp are
+   not exposed by the 2021 Commander for the ZxR; the gain group
+   (`0x95/14..1b`) is implemented and tested.
+5. **Licensed DTS bitstream** — the Neo:PC/Cinema/Music/width controls and
+   upmix are implemented; a real licensed DTS encoder is not reproducible
+   (ffmpeg's experimental `dca` is the fallback).
+6. **2014-only pages** — Reverb/PitchShift, guided calibration and the
+   polarity wizard have no 2021 Commander UI and no ZxR feature binding.
+   Module `0x30` is never written by the 2021 driver on this card.

@@ -23,7 +23,7 @@ fi
 echo "Z-family smoke test"
 if [ -z "${CARD:-}" ]; then
 	echo "  [SKIP] no Z-family card in /proc/asound/cards"
-	exit 0
+	exit 77
 fi
 echo "  card: $CARD"
 

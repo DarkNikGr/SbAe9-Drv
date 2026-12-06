@@ -96,7 +96,7 @@ On a card-less machine a full run looks like:
 ```text
   [PASS] z-family-names.sh        exit 0
   [SKIP] z-family-smoke.sh        exit 77
-          [SKIP] no Z-family card in /proc/asound/cards
+            [SKIP] no Z-family card in /proc/asound/cards
   [SKIP] z-family-controls.sh     exit 77
           SKIP: no Z-family card detected (...)
   [SKIP] z-family-config.sh       exit 77

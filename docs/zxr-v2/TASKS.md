@@ -350,3 +350,12 @@ differences are `0x18b008` bit-3 hold release, missing `0x96/0x3c = 0` and
 
 The default firmware and existing behavior stay unchanged; F is an opt-in
 experiment with a live A/B and rollback.
+
+## Wave 7 results (2026-12-06)
+
+- `53d2aed` (Windows firmware ABI opt-in) merged. Live A/B: handshake and
+  the three ABI steps run, but the Windows image still gives WUH RMS 0
+  (default `ctefx.bin` 161826489. Confirms the remaining gap is the
+  image/router boot state; a Windows trace is required. Default unchanged.
+- SBC `f5c445f` (profiles save/apply Mic EQ + polarity; 586 tests), pushed.
+- `70a440b` final parity matrix: 18 closed, 9 open mandated, 7 residual.

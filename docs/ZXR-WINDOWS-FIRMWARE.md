@@ -255,3 +255,22 @@ pre-wave-7 build. Use `tests/zxr-v7-fwabi.sh` for the read-only log check
 and the manual 1 kHz playback + What U Hear A/B; the pass criterion is a
 non-zero capture RMS with `zxr_winfw=1 zxr_winfw_abi=1`, measured against
 both `zxr_winfw_abi=0` and `zxr_winfw=0` on the same card and file.
+
+## ABI experiment result (2026-12-06)
+
+With `zxr_winfw=1 zxr_winfw_abi=1`, the driver applied the report's three
+differences:
+
+```
+DSP start 0x18b008 pulse 0xf0 -> 0xf8 -> 0xf0
+post-load 0x96/0x3c=0, 0x31/0=0x40000000
+output unmute forced 0x96/0x3a=0
+playback start/stop 0x18b008 pulses
+```
+
+The card still produced **silence** on the What U Hear capture (RMS 0) while
+the default `ctefx.bin` path immediately after gave RMS 161826489. The ABI
+steps are not sufficient: the Windows image still diverges in its boot/router
+state. Closing this needs a Windows boot/SCP trace (or porting the full
+Windows init/tail sequence), not more blind writes. `zxr_winfw` remains
+default 0; `zxr_winfw_abi` only applies with it.

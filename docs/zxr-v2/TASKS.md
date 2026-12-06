@@ -373,3 +373,22 @@ Licensed DDL/DTS and ASIO/ALchemy/EAX stay explicit exclusions.
 
 - R2 (6ch 88.2/96 kHz) closed by hardware: raw 6-channel playback ran at
   both rates and hw_params reported 6 channels at 88200/96000.
+
+## Wave 8 results (2026-12-06)
+
+- `d3d611c` Master Playback Switch merged; mute uses `AC_AMP_MUTE` on
+  DACs 0x02/0x03/0x04, volume unchanged, re-applied on output/resume.
+  `tests/zxr-v8-master.sh`: 18/18.
+- `b0b352a` DBpro rates: PCM 3/6 advertise `[44100 96000]`, ADC 0x08/0x09
+  capability read, captures at 44.1/48/88.2/96 complete. A matching
+  TOSLINK/RCA source is still needed for lock/pitch (O8 code done,
+  hardware-source verification pending). Test 14/0/4.
+- R2 closed: 6ch playback ran at 88200/96000 with `channels: 6` in
+  hw_params.
+
+## Wave 9 — final UI (2 agents)
+
+| # | Work | Tree | Session |
+|---|---|---|---|
+| S | SBC Master mute toggle | SBC `zxr-v2` | ses_db6d2c14effeWq8hnOhqnLiWVj |
+| M | AudioMon muted indicator | AudioMon `zxr-v2` | ses_db6d2b224ffeSHM926e62XoJOR |

@@ -11,7 +11,7 @@ repos.
 | `/tmp/opencode/fix-sb-zxr` | `fix/sb-zxr` | DONE + MERGED 2580b55: sb-refactor driver 1–9 (9 commits; finding 8 n/a, winfw removed) |
 | `/tmp/opencode/fix-sb-shared` | `fix/sb-shared` | DONE: sb-refactor shared/install, 10–17 (7a506ec, 9ae809c, 41aa89d, 326d7d3, 88c9170, 05a134a, dfc6b70) |
 | `/tmp/opencode/fix-zk-zxr` | `fix/zk-zxr` | DONE: zxr-final branch driver 1–9 (7411392, 33f79d1, e9729f3, 4dcf624, f42a7f5, 7c9e5a8, e6d7fe1, e21a902, 6df0969) |
-| `/tmp/opencode/fix-zk-shared` | `fix/zk-shared` | DONE: zxr-final shared/install, 10–17 (2468dc0, 8b53f5e, 9d3865d, df1c8eb, f97449d, abc3d66, 018a589, dc6aa5f) |
+| `/tmp/opencode/fix-zk-shared` | `fix/zk-shared` | DONE + review follow-ups (0539b4f, cc74ca0, df0e16d, 28d4e2c); to merge on 194d6fa base |
 | `/home/darknik/work/sbc` | `zxr-final` | DONE: SBC 18–23 (a7ab72f, af55b57, 7073e66, e9de54e, 87de558, 5e66416; 625 tests OK) |
 | `/home/darknik/work/audiomon` | `zxr-final` | DONE: AudioMon 24–25 (94114ef, 158 tests) |
 

@@ -29,8 +29,10 @@ Back to the [card index](README.md) · [README](../../README.md) ·
 
 ## Code
 
-- `cards/z/zxr/`: `zxr_core.c`, `zxr_pcm.c`, `zxr_dsp.c`, `zxr_seq.c`,
-  `zxr_infx.c`, `zxr_outfx.c`, `zxr.h` (including `struct zxr_state`).
+- `cards/z/zxr/`: `zxr_core.c`, `zxr_pcm.c`, `zxr_seq.c`, `zxr_data.c`,
+  `zxr.h` (including `struct zxr_state`). The R3 data move (`6fb1b2b`)
+  put the ZxR pincfg/optical/seq_hw, PCM/InFX/OutFX profiles, EQ/scout/
+  speaker tables and the Rear RCA control in `zxr_data.c`.
 - `cards/z/z_family.c` and `cards/z/z/z.c`: the Z-family include order and
   the shared Z/Zx/Z SE quirks.
 - `cards/common/`: the generic engine.

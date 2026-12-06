@@ -2,7 +2,8 @@
 
 Status: evidence dashboard, 2026-12-06. Read-only on driver source; no QEMU.
 Basis: source tree `6fb1b2b` (`z: move ZxR data to cards/z/zxr/zxr_data.c
-(R3 data)`), docs `ed0967a`. C7b/C7c are committed in `5b840f3`, R1 in
+(R3 data)`); docs `ed0967a` and later docs/test-only commits. C7b/C7c are
+committed in `5b840f3`, R1 in
 `71e446d`, R3 data in `6fb1b2b`. The audit at this basis is **FAIL, 165**
 offending lines (163 token + 2 include), down from 183 after R1. The R3
 function/helper move, the include-order move and R5 remain. C6c+C8b is still
@@ -73,16 +74,17 @@ for this report (no hardware run).
 R2 (`b358a62`) is a pure rename: 200 identifiers / 939 lines, no statement,
 value, mixer-name or ABI change. R1 (`71e446d`) is likewise a pure rename
 (550 family macro/enum occurrences). The R3 data commit message records
-**74 controls, 293 acceptance PASS and PipeWire sinks OK**, but that run was
-not repeated for this report and is **unverified**; the last independently
-recorded full acceptance is 288 PASS at `9b484f9`. None of R2/R1/R3 changes
-any card's readiness by itself.
+**74 controls and 293 acceptance PASS**; the same run is reported to have
+**PipeWire sinks OK**. That run was not repeated for this report and all
+three results are **unverified**; the last independently recorded full
+acceptance is 288 PASS at `9b484f9`. None of R2/R1/R3 changes any card's
+readiness by itself.
 
 ## 2. Per-card matrix
 
 | Card | PCI / codec | State | Evidence | Blocking item |
 | --- | --- | --- | --- | --- |
-| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | R3 data commit message records 74 controls/293 acceptance PASS/sinks OK, but that is **unverified** here; source audit at `6fb1b2b` is FAIL 165; last independently recorded full acceptance 288 PASS at `9b484f9`, not rerun after C3–C7/R2/R1/R3 | rerun full acceptance at `6fb1b2b`; R3 remainder + R5 audit debt |
+| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | R3 data commit message records 74 controls/293 acceptance PASS; the reported run has sinks OK, but all are **unverified** here; source audit at `6fb1b2b` is FAIL 165; last independently recorded full acceptance 288 PASS at `9b484f9`, not rerun after C3–C7/R2/R1/R3 | rerun full acceptance at `6fb1b2b`; R3 remainder + R5 audit debt |
 | **Z SE** | `0012:0028` / `11020028` | **scaffolding; PCM0 base wired, no probe** | C8a selects it; C5 `zse_pcm_init` calls `z_pcm_init_base`; C6b2 family helpers exist but Z SE `seq_hw` is NULL; `zse_identify`/`zse_bringup`/`zse_controls_add`/`zse_shutdown` are stubs; bit 4 clear; no card | C6c+C8b rebased over R3, C8c; then S1 |
 | **Z** | `0012:0023/0024/0027` / `11020023/24/27` | **refused, pending** | descriptors only; `z_pci_match` accepts ZxR and (with `z_family`) Z SE only; no board ops; no `seq_hw` | after Z SE S1–S4: open 0023/24/27, board ops, family data, S1–S4 |
 | **Zx** | `0012:0025` / `11020025` | **refused, pending** | descriptors only; no `cards/z/zx/` ACM code; no `seq_hw`; bit 2 clear | after Z SE S1–S4: open 0025, ACM/FP quirks, S1–S4 |
@@ -304,15 +306,16 @@ from descriptors.
 | z-enable guard test | `tests/z-enable-guard.sh` | PASS 9/0 (fake root) |
 | z-enable helper test | `tests/z-enable-test.sh` | PASS 44/0 |
 | Script syntax | `bash -n scripts/z/z-enable tests/z-enable-*.sh tests/z-family-probe.sh` | PASS |
-| ZxR acceptance at R3 data | `tests/zxr-acceptance.sh` | **not rerun**; `6fb1b2b` message records **293 PASS**, **74 controls**, **PipeWire sinks OK** — all **unverified** here; last independently recorded 288 PASS at `9b484f9` |
+| ZxR acceptance at R3 data | `tests/zxr-acceptance.sh` | **not rerun**; `6fb1b2b` message records **293 PASS** and **74 controls**, and the reported run has **PipeWire sinks OK** — all **unverified** here; last independently recorded 288 PASS at `9b484f9` |
 | Z SE S1/S2 | `04m` runbook | not run; no Z SE hardware and no C8b/C8c in the committed tree; `zse_bringup` still `-EOPNOTSUPP` |
 
 All audit/apply-check rows are source-only: no build, module load, hardware
 or QEMU. Rows marked "last observed/recorded" are carried forward, not
-re-measured at `6fb1b2b`. The 293 PASS / 74 controls / sinks-OK row is from
-the `6fb1b2b` commit message, not an independent run; the 165 row is the
-requested basis. Numbers are per named commit; concurrent R3-remainder/R5
-work in the shared checkout is not included.
+re-measured at `6fb1b2b`. The 293 PASS / 74 controls result is from the
+`6fb1b2b` commit message and sinks OK from the same reported run; none is
+an independent run here. The 165 row is the requested basis. Numbers are per
+named commit; concurrent R3-remainder/R5 work in the shared checkout is not
+included.
 
 Gates:
 
@@ -341,10 +344,10 @@ PCM 5, 6-ch WUH, Direct, rear jack, LED. A SKIP is not a PASS for promotion.
   C8a accepts only ZxR and Z SE (with `z_family`); Z/Zx refused; no
   `seq_hw`, no runtime evidence.
 - `docs/cards/ZxR.md`: keep supported/experimental. R3 data is a
-  data-ownership move only; its 74 controls/293 PASS/sinks evidence is
-  from the commit message and remains unverified. Only a full acceptance
-  run at `6fb1b2b` upgrades it. The code list now names
-  `cards/z/zxr/zxr_data.c` with the ZxR tables/profiles.
+  data-ownership move only; its 74 controls/293 PASS result is from the
+  commit message and sinks OK from the same reported run, all unverified.
+  Only a full acceptance run at `6fb1b2b` upgrades it. The code list now
+  names `cards/z/zxr/zxr_data.c` with the ZxR tables/profiles.
 - `docs/dev/reverse/RENAMES.md`: R2 688, R1 183, R3 data 165. R3 remainder
   is expected to leave 29 `creative_zxr_*` lines; R5 or an exemption is
   required for PASS. Do not describe the family files as renamed yet.

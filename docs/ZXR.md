@@ -544,6 +544,15 @@ is not feasible from the public CA0132 information. The SBC Digital tab's
 Passthrough indicator reads PCM 4 and can stay Off during a real PCM 5
 stream; use the Encoder page or the passthrough script as the status.
 
+For a 5.1 software encode from the six-channel What U Hear, use
+`scripts/zxr-ddl-bridge.sh`. It captures PCM 2 (6 ch S32 48 kHz, Windows order
+FL FR FC LFE RL RR), encodes with the system FFmpeg AC-3 or DTS encoder, and
+writes the IEC 61937 bitstream to PCM 5. It is a user-space bridge, not
+Creative's licensed Dolby Digital Live/DTS Connect, and has no Dolby/DTS
+certification; it bundles no codec. See
+[`docs/zxr-v2/ddl-bridge.md`](zxr-v2/ddl-bridge.md) for the signal path,
+licensing note, latency numbers and live test.
+
 ### DBpro optical and RCA input
 
 The DBpro's two recording inputs are implemented as separate capture-only

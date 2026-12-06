@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// ZxR CrystalVoice mixer settings and application to the microphone path.
+// Z-family CrystalVoice/InFX controls and application to the microphone path.
+// The ZxR profile lives in cards/z/zxr/zxr_fx.c; cards without a profile
+// (Z/Zx/Z SE until measured) expose no InFX controls and apply no requests.
 
 #define ZXR_CV_MODULE		0x95
 #define ZXR_CV_AEC		0x00
@@ -25,15 +27,52 @@
 #define ZXR_MICEQ_GAIN_MIN	(-120)	/* tenths of a dB */
 #define ZXR_MICEQ_GAIN_MAX	120
 
-static const struct zxr_infx_state zxr_infx_defaults = {
-	.value = {
-		[ZXR_INFX_NR] = 1,
-		[ZXR_INFX_AEC] = 1,
-		[ZXR_INFX_NR_LEVEL] = 50,
-		[ZXR_INFX_SVM_LEVEL] = 74,
-		[ZXR_INFX_FOCUS_WIDTH] = 30,
-	},
-};
+/* num/den as IEEE-754 single bits, without the FPU.  Same conversion as the
+ * AE family's fx_f32(), kept local so z_fx.c does not depend on AE code.
+ * |num/den| >= 2^-16.
+ */
+static u32 z_fx_f32(s32 num, u32 den)
+{
+	u64 q;
+	u32 sign = num < 0 ? BIT(31) : 0, mant;
+	int p, e;
+
+	if (!num)
+		return 0;
+	q = div_u64((u64)abs(num) << 40, den);
+	p = fls64(q) - 1;
+	e = p - 40;
+	if (p > 23)
+		mant = (u32)((q + (1ULL << (p - 24))) >> (p - 23));
+	else
+		mant = (u32)(q << (23 - p));
+	if (mant >> 24) {
+		mant >>= 1;
+		e++;
+	}
+	return sign | ((u32)(e + 127) << 23) | (mant & 0x7fffff);
+}
+
+static const struct z_fx_profile *z_fx_profile(const struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d ? d->fx : NULL;
+}
+
+static bool z_fx_infx_available(const struct creative_chip *chip)
+{
+	const struct z_fx_profile *p = z_fx_profile(chip);
+
+	return z_has_cap(chip, Z_CAP_CV) && p && p->infx;
+}
+
+static const char *z_fx_tag(const struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && d->name ? d->name : "Z-family";
+}
 
 static int zxr_voice_switch(struct creative_chip *chip, u8 request, bool on)
 {
@@ -109,7 +148,7 @@ static int zxr_miceq_apply(struct creative_chip *chip, const s16 *next,
 			continue;
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE,
 					    ZXR_CV_MICEQ_BAND0 + i,
-					    fx_f32(next[id], 10));
+					    z_fx_f32(next[id], 10));
 	}
 	if (!err && enable)
 		err = zxr_voice_switch(chip, ZXR_CV_MICEQ, true);
@@ -142,7 +181,7 @@ static int zxr_program_voice(struct creative_chip *chip, const s16 *next,
 	err = zxr_voice_morph(chip, next, old);
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_NR, ZXR_INFX_NR_LEVEL))
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_NR_LEVEL,
-					   fx_f32(next[ZXR_INFX_NR_LEVEL], 100));
+					   z_fx_f32(next[ZXR_INFX_NR_LEVEL], 100));
 	if (zxr_voice_changed(old, next, ZXR_INFX_NR)) {
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_NR, next[ZXR_INFX_NR]);
 		err = err ?: zxr_effect_scp(chip, 0x47, 0x00,
@@ -152,7 +191,7 @@ static int zxr_program_voice(struct creative_chip *chip, const s16 *next,
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_AEC, next[ZXR_INFX_AEC]);
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_SVM, ZXR_INFX_SVM_LEVEL))
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_SVM_LEVEL,
-					   fx_f32(next[ZXR_INFX_SVM_LEVEL], 100));
+					   z_fx_f32(next[ZXR_INFX_SVM_LEVEL], 100));
 	if (zxr_voice_changed(old, next, ZXR_INFX_SVM))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_SVM, next[ZXR_INFX_SVM]);
 	if (next[ZXR_INFX_FOCUS] && zxr_voice_changed(old, next, ZXR_INFX_FOCUS))
@@ -163,7 +202,8 @@ static int zxr_program_voice(struct creative_chip *chip, const s16 *next,
 					   creative_int_f32(next[ZXR_INFX_FOCUS_WIDTH]));
 	if (zxr_voice_changed(old, next, ZXR_INFX_FOCUS))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_FOCUS, next[ZXR_INFX_FOCUS]);
-	err = err ?: zxr_miceq_apply(chip, next, old);
+	if (z_fx_profile(chip)->mic_eq)
+		err = err ?: zxr_miceq_apply(chip, next, old);
 	return err;
 }
 
@@ -207,6 +247,8 @@ static int zxr_apply_infx(struct creative_chip *chip,
 	int err, restore;
 
 	lockdep_assert_held(&chip->z.mutex);
+	if (!z_fx_infx_available(chip))
+		return 0;
 	if (!next.value[ZXR_INFX_MASTER]) {
 		next.value[ZXR_INFX_NR] = 0;
 		next.value[ZXR_INFX_AEC] = 0;
@@ -229,8 +271,8 @@ static int zxr_apply_infx(struct creative_chip *chip,
 					  reroute ? NULL : next.value, binding);
 		zxr_route_valid(chip, old && !restore);
 		if (restore)
-			dev_warn(chip->dev, "ZxR: InFX rollback failed (%d)\n",
-				 restore);
+			dev_warn(chip->dev, "%s: InFX rollback failed (%d)\n",
+				 z_fx_tag(chip), restore);
 		else
 			chip->z.infx_applied = previous;
 		return err;
@@ -239,15 +281,17 @@ static int zxr_apply_infx(struct creative_chip *chip,
 	chip->z.infx_applied = next;
 	zxr_route_valid(chip, true);
 	if (zxr_voice_changed(old, next.value, ZXR_INFX_MASTER))
-		dev_info(chip->dev, "ZxR: InFX %s (ADC stream/channel %#x)\n",
+		dev_info(chip->dev, "%s: InFX %s (ADC stream/channel %#x)\n",
+			 z_fx_tag(chip),
 			 next.value[ZXR_INFX_MASTER] ? "enabled" : "disabled",
 			 binding);
 	if (zxr_voice_changed(old, next.value, ZXR_INFX_NR))
-		dev_info(chip->dev, "ZxR: Noise Reduction %s (level %u%%)\n",
+		dev_info(chip->dev, "%s: Noise Reduction %s (level %u%%)\n",
+			 z_fx_tag(chip),
 			 next.value[ZXR_INFX_NR] ? "enabled" : "disabled",
 			 next.value[ZXR_INFX_NR_LEVEL]);
 	if (zxr_voice_changed(old, next.value, ZXR_INFX_MICEQ))
-		dev_info(chip->dev, "ZxR: Mic EQ %s\n",
+		dev_info(chip->dev, "%s: Mic EQ %s\n", z_fx_tag(chip),
 			 next.value[ZXR_INFX_MICEQ] ? "enabled" : "disabled");
 	return 0;
 }

@@ -124,6 +124,16 @@ struct zxr_infx_state {
 	s16 value[ZXR_INFX_COUNT];
 };
 
+/*
+ * Card-only FX capability/defaults. ZxR has the measured InFX map; a card
+ * with .fx == NULL exposes no InFX controls and applies no requests.
+ */
+struct z_fx_profile {
+	const struct zxr_infx_state *infx_defaults;
+	bool infx;
+	bool mic_eq;
+};
+
 
 /* Family Z state (chip->z; chip->zxr is the temporary alias). */
 struct z_state {
@@ -245,6 +255,7 @@ struct z_card_desc {
 	const char	*name;		/* card shortname */
 	const char	*driver_id;	/* card->driver, e.g. SB-ZxR */
 	u32		z_caps;		/* Z_CAP_* only; never CREATIVE_CAP_* */
+	const struct z_fx_profile *fx;	/* card-only InFX/FX profile, NULL = none */
 	const struct z_pincfg *pincfg;
 	unsigned int	pincfg_count;
 	const struct z_gpio *gpio;
@@ -271,6 +282,7 @@ struct z_card_desc {
 
 extern const struct z_card_desc z_cards[];
 extern const unsigned int z_card_count;
+extern const struct z_fx_profile zxr_fx_profile;
 
 const struct z_card_desc *z_card_by_pci(u16 subsys);
 const struct z_card_desc *z_card_by_codec(u32 ssid);

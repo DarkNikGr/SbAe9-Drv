@@ -573,7 +573,8 @@ static int zxr_outfx_restore(struct creative_chip *chip, bool speakers);
 static int zxr_headphone_config(struct creative_chip *chip);
 
 #include "zxr_seq.c"
-#include "zxr_infx.c"
+#include "zxr_fx.c"
+#include "../z_fx.c"
 #include "zxr_outfx.c"
 
 int creative_zxr_unbind_playback(struct creative_chip *chip)
@@ -1909,9 +1910,10 @@ static int zxr_add_controls(struct creative_chip *chip)
 	for (i = 0; !err && i < ARRAY_SIZE(zxr_capture_controls); i++)
 		err = snd_ctl_add(chip->card,
 				  snd_ctl_new1(&zxr_capture_controls[i], chip));
-	for (i = 0; !err && i < ARRAY_SIZE(zxr_infx_controls); i++)
-		err = snd_ctl_add(chip->card,
-				  snd_ctl_new1(&zxr_infx_controls[i], chip));
+	if (z_fx_infx_available(chip))
+		for (i = 0; !err && i < ARRAY_SIZE(zxr_infx_controls); i++)
+			err = snd_ctl_add(chip->card,
+					  snd_ctl_new1(&zxr_infx_controls[i], chip));
 	if (err)
 		return err;
 

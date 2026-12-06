@@ -66,6 +66,7 @@ const struct z_card_desc z_cards[] = {
 	{ .id = Z_CARD_ZXR, .pci_subsys = 0x0033, .codec_ssid = 0x11020033,
 	  .name = "Sound Blaster ZxR", .driver_id = "SB-ZxR",
 	  .z_caps = Z_ZXR_Z_CAPS,
+	  .fx = &zxr_fx_profile,
 	  .pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),
 	  .gpio = NULL, .optical = &zxr_optical,
 	  .out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },

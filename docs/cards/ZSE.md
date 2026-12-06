@@ -34,6 +34,10 @@ Z SE is **new in the 2020 INF** (`0028`/`11020028`); it is absent from the
 
 ## Features
 
+`yes` below is the capability recorded in Creative's Windows INF/SBCommand
+data, not a claim that this tree implements it. The Z SE probe ends at the
+`zse_bringup()` stub.
+
 | Feature | Z SE | Notes |
 | --- | --- | --- |
 | CA0113 controller, CA0132 codec | yes | family-shared |
@@ -69,7 +73,7 @@ set.
   AE5/AE5Plus/AE7/AE9/AE9PE. Example:
   `model Creative Aurvana Air` / `order 50`. This is the headphone-model /
   SpeakerEQ selection list; it is **app data**, not an ALSA control. The
-  driver only has `Speaker EQ Switch` (enable/bypass).
+  target mixer has only `Speaker EQ Switch` (enable/bypass).
 - **`VoiceEq`**: 11 microphone-EQ presets in `PresetConfig.json` (line 1054
   in the Z/Z SE file), 8 bands at 31, 62, 125, 250, 500, 1000, 2000,
   4000 Hz. This is the microphone EQ block, not speaker voicing; the
@@ -80,10 +84,11 @@ set.
 
 ## Controls
 
-Golden map: [02d §1.1](../dev/reverse/02d-z-controls-golden.md). Z SE uses
-the 82-line block verbatim; no optional `Headphone Jack` in the golden map.
+Golden map: [02d §1.1](../dev/reverse/02d-z-controls-golden.md). The target
+is the 82-line block verbatim; no optional `Headphone Jack` in the golden
+map. These are not registered in this tree: `zse_controls_add()` is a stub.
 
-| Group | Count / names |
+| Group | Count / names (target) |
 | --- | --- |
 | Optical | 2: `Optical Out Playback Switch`, `Optical Out Mirror Switch` |
 | Core / capture | `Master Playback Volume`, `Master Playback Switch`, `Mic Gain Capture Volume`, `Capture Volume`, `Capture Switch`, `Input Select` (planned) |
@@ -96,7 +101,7 @@ the 82-line block verbatim; no optional `Headphone Jack` in the golden map.
 `Output Select` has `Headphones` and `Speakers` only. `Direct Stereo` is
 ZxR-only until Direct is proven. `Input Select` is the Z3 3-source extension
 and is not in the current source. `Speaker EQ Switch` is the only SpeakerEQ
-ALSA control; the 33-file model list is app-side.
+ALSA control in the target map; the 33-file model list is app-side.
 
 ### Forbidden on Z SE
 
@@ -122,6 +127,9 @@ Do **not** expose these ZxR-only controls/PCMs:
 detect is confirmed.
 
 ## PCM map
+
+Target map only; the Z SE `zse_bringup()` stub fails, so no ALSA card or PCM
+is registered in this tree.
 
 | PCM | Name (target) | Direction | Notes |
 | ---: | --- | --- | --- |
@@ -243,6 +251,7 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_PROFILE_Z_CAPS` |
 | `cards/z/z/z.c` | shared Z3 quirks |
+| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; ZxR-only data is in `zxr/zxr_data.c`; there is no `zxr_outfx.c`/`zxr_infx.c` |
 | `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; C5 `zse_pcm_init` → `z_pcm_init_base`; `zse_bringup`/`zse_controls_add` are `-EOPNOTSUPP`; no card |
 | `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
 | Family sequence data | C6b2 moved capture/route helpers to `cards/z/z_seq.c`, but the Z SE row still has `.seq_hw == NULL`; C6c/C8b must add Z SE pins/streams before the family paths can run |

@@ -299,7 +299,8 @@ after R5; the only remaining `creative_zxr_*` identifiers are card-only and
 outside the scanned set. Adding a `creative_zxr_` prefix exemption would
 mask the exact leak the audit is meant to catch.
 
-Appendix B updates the script's exemption documentation only:
+Appendix B updates the script's exemption documentation only (proposed,
+not applied; this workstream writes only this report):
 
 - the header records that R5 renamed the family API and that a
   `creative_zxr_` token in a family file remains a failure;

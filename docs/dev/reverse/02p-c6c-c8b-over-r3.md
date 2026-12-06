@@ -9,17 +9,18 @@ source in `/home/darknik/work/zxr-final` was changed, no QEMU/VM was
 started, and the rebased `.ko` was not installed or loaded. This document
 is the only file written.
 
-While this work ran, the shared checkout advanced from `6fb1b2b` to
-`ed0967a` (docs/tests: R3 documentation, R1 audit, S1 corrections) and then
-`f0431da` (fake-root S1 probe tests). Both are **source-identical** to
-`6fb1b2b`: `git diff 6fb1b2b f0431da -- cards creative_core.c scripts` is
-empty. The patch is verified on both bases.
+While this work ran, the shared checkout advanced from `6fb1b2b` through
+`ed0967a` (docs/tests: R3 documentation, R1 audit, S1 corrections) and
+`f0431da` (fake-root S1 probe tests), then further docs-only commits. All
+of them are **source-identical** to `6fb1b2b`: `git diff 6fb1b2b HEAD --
+cards creative_core.c scripts` is empty. The patch is verified on
+`6fb1b2b` and on the `f0431da` tests tree.
 
 ## 1. Result
 
 | Check | Result |
 |---|---|
-| Base | `6fb1b2b` (R3 data move); current docs/tests HEAD `f0431da` has identical source |
+| Base | `6fb1b2b` (R3 data move); the later docs/tests commits have identical source |
 | Input | 02o combined C6c+C8b patch against `71e446d` (14 files, +523/−219, 1003 lines, 34254 bytes) |
 | Patch | one patch, 14 changed files, +522/−219, 1002 lines, 34189 bytes |
 | `git apply --check` on clean `6fb1b2b` and `f0431da` | **0** |
@@ -71,8 +72,12 @@ reject:
 
 Every other hunk applied cleanly: `z_cards.c` hunk 2 (`.seq_ops =
 &zxr_seq_ops` in the descriptor), `zxr.h` at +4 lines, `z_family.c` at +1
-line (`zxr_data.c`), and the `z_core.c` five-forward deletion. The patch
-does not touch `zxr_data.c`, `zxr_fx.c` or `zxr_pcm.c`.
+line (`zxr_data.c`), and the `z_core.c` five-forward deletion. There is no
+conflict in the other files named in the task: the patch has no hunk in
+`z_fx.c` or `zxr_data.c` at all, `zxr_fx.c`/`zxr_pcm.c` are not touched,
+and R3's `z_core.c` six-line removal (the Rear RCA control) is in a
+different part of the file from the five-forward block. The only reject is
+therefore the `zxr_seq_ops` definition.
 
 ## 3. Resolutions
 
@@ -151,7 +156,7 @@ git apply -R --check /tmp/opencode/02p-rebased.patch                 # rc 0
 ```
 
 The same check/apply/build passes on a clean `f0431da` worktree
-(`/tmp/opencode/02p-head`), the current docs/tests HEAD. Both builds are
+(`/tmp/opencode/02p-head`). Both builds are
 full builds in fresh worktrees: kernel `7.3.6-200.fc44.x86_64`, rc 0,
 `creative_core.o`, the `cards/common/*` and AE objects,
 `snd-hda-codec-creative.o` and the final `.ko` linked, **0** `error:` and
@@ -445,14 +450,24 @@ DSP after a failed bring-up may still need a power-cycle.
    R3's "data in the card folder, descriptor ops in the family table"
    split, but a later R4 hook-registry move must update both files.
 9. **Shared checkout advanced during this work.** The base moved from
-   `6fb1b2b` to docs/tests-only `ed0967a`/`f0431da`; source is identical.
-   The patch applies and builds on both. Keep 02o (R1+R2 base) and 02p
+   `6fb1b2b` through docs/tests-only `ed0967a`/`f0431da` and later
+   docs-only commits; source is identical. The patch applies and builds on
+   both tested trees. Keep 02o (R1+R2 base) and 02p
    (R3 base) separate so a future rebase does not run the wrong patch
    against the wrong tree.
 10. **R3's own audit target is 165, not 0.** R3 reduced the backlog but
     did not clear it. The +16 from C6c/C8b is expected; the remaining
     165 at the base still need the R4/R5 cleanup, including family
     references to `zxr_fx_profile`/`zxr_pcm_profile` in `z.h`.
+11. **Concurrent R5 source edits appeared after verification.** The shared
+    working tree now has uncommitted R5 changes in
+    `cards/ae/ae_fx.c`, `cards/common/{creative.h,pcm.c}`,
+    `cards/z/{z.h,z_core.c,z_fx.c,z_pcm.c,z_seq.c}`,
+    `cards/z/zxr/{zxr.h,zxr_core.c,zxr_data.c,zxr_pcm.c,zxr_seq.c}` and
+    `creative_core.c`. The 02p patch is against committed R3 and is **not**
+    expected to apply to that dirty tree; it would first conflict in the
+    C6c block of `z_seq.c` and in `zxr_seq.c`/`zxr_data.c`. Rebase over R5
+    once it commits. This is the same situation 02o documented for R3.
 
 ## 9. Apply the patch
 
@@ -475,7 +490,7 @@ make -j4
 git diff --check
 ```
 
-(`f0431da`, the current docs/tests HEAD, has identical source and works
+(`f0431da` and the later docs-only commits have identical source and work
 the same way.)
 
 ## 10. Combined patch

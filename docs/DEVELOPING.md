@@ -9,7 +9,7 @@ How the driver is built and where its knowledge comes from. Back to the
 The driver replays what Creative's Windows driver does, recorded from a
 Windows VM with the card passed through (VFIO). The capture data, analysis
 and decode tools live in the development repository; the
-`creative_ae9_seq.c` and `creative_ae9_seq_run.c` here hold everything the
+`cards/common/seq.c` and `cards/common/seq_run.c` here hold everything the
 driver uses from them, as code. Creative's Windows driver files are
 not included, and none of its code is. Each source file names what it
 adapted, with the original copyright notices.
@@ -25,12 +25,13 @@ under `cards/<family>/`, and each card under `cards/<family>/<card>/`.
 | `creative_core.c` | module entry, PCI probe/remove, bring-up, IRQ, debugfs |
 | `creative_board_id.c` | PCI/subsystem identification and card selection |
 | `cards/common/` | generic engine: `corb.c`, `pcm.c`, `dsp.c`, `seq.c`, `seq_run.c`, `creative.h`, `creative_board.h`, `creative_seq.h`, `ca0132_regs.h` |
-| `cards/ae/` | AE family (AE-9 + AE-7): `ae.h`, `ae_fx.c`, `ae_voice.c`, `ae_state.c`, `ae_dispatch.c`, `ae_tail.c`, `ae_tail_data.c`, `ae_family.c`, `ae_core_family.c` |
+| `cards/ae/` | AE family (AE-9 + AE-7): `ae.h`, `ae_fx.c`, `ae_cv.c`, `ae_mic.c`, `ae_state.c`, `ae_dispatch.c`, `ae_tail.c`, `ae_tail_data.c`, `ae_family.c`, `ae_core_family.c` |
 | `cards/ae/ae9/` | AE-9 only: `ae9_core.c`, `ae9_bringup.c`, `ae9_post.c`, `ae9_out.c`, `ae9_tail.c`, `ae9_i2c.c`, `ae9.h` |
 | `cards/ae/ae7/` | AE-7 only: `ae7_core.c`, `ae7_fx.c`, `ae7_pcm.c`, `ae7_run.c`, `ae7_seq.c`, `ae7.h`, `ae7_state.h` |
-| `cards/z/` | Z family: `z_family.c`, and the target shared layer `z.h`, `z_core.c`, `z_pcm.c`, `z_seq.c`, `z_fx.c` for ZxR / Z / Zx / Z SE |
-| `cards/z/zxr/` | ZxR only: `zxr_core.c`, `zxr_pcm.c`, `zxr_dsp.c`, `zxr_seq.c`, `zxr_infx.c`, `zxr_outfx.c`, `zxr.h` |
-| `cards/z/z/` | Z / Zx / Z SE family quirks (scaffolding) |
+| `cards/z/` | Z family: `z_family.c` (include order), `z_cards.c`, `z.h`, and the shared `z_core.c`, `z_pcm.c`, `z_seq.c`, `z_fx.c`, `z_dsp.c` for ZxR / Z / Zx / Z SE |
+| `cards/z/zxr/` | ZxR only: `zxr_core.c`, `zxr_pcm.c`, `zxr_seq.c`, `zxr_data.c`, `zxr.h`. R2/R3 removed `zxr_dsp.c`, `zxr_infx.c` and `zxr_outfx.c` |
+| `cards/z/z/` | Z / Zx / Z SE family quirks (scaffolding): `z.c`, `z_route.c` |
+| `cards/z/zse/` | Z SE probe skeleton (scaffolding): `zse.c`; `cards/z/zx/` is still planned |
 | `docs/cards/` | per-card user documentation |
 | `docs/dev/reverse/` | Z-family reverse-engineering workstreams |
 | `config/`, `scripts/`, `packaging/` | boot wiring, helper scripts and packages |

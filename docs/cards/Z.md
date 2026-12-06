@@ -3,8 +3,18 @@
 The Z family shares the `cards/z/` folder with the ZxR:
 
 - `cards/z/z_family.c`: the Z-family include order.
-- `cards/z/z/z.c`: the shared Z/Zx/Z SE quirks.
-- `cards/z/zxr/`: the ZxR implementation.
+- `cards/z/z_cards.c`: the Z/Zx/Z SE/ZxR descriptor table.
+- `cards/z/z_core.c`, `z_seq.c`, `z_fx.c`, `z_pcm.c`, `z_dsp.c`: the shared
+  implementation (R2/R3 split; InFX and OutFX are both in `z_fx.c`).
+- `cards/z/z/z.c` and `cards/z/z/z_route.c`: the shared Z/Zx/Z SE quirks and
+  route helpers.
+- `cards/z/zxr/`: the ZxR implementation; its card-only tables and profiles
+  are in `zxr_data.c`.
+- `cards/z/zse/zse.c`: the Z SE probe skeleton.
+
+There is no `cards/z/zxr/zxr_outfx.c`, `zxr_infx.c` or `zxr_dsp.c`: the
+family code is in `z_core.c`/`z_seq.c`/`z_fx.c`/`z_pcm.c`, and the ZxR
+tables and profiles are in `zxr_data.c` (the R2/R3 layout).
 
 The generic `snd-hda-codec-creative` module is the only module; Z-family
 cards use the same CORB/RIRB, PCM, DSP and start-up engine from
@@ -24,11 +34,13 @@ cards use the same CORB/RIRB, PCM, DSP and start-up engine from
 driver; only `0033` is `"ZxR"`. Z SE is new in the 2020 INF (absent from the
 2014 CD). The driver-side classification is in `creative_board_id.c`.
 
-**Status: scaffolding.** The ZxR is the verified Z-family card in this tree.
-The Z / Zx / Z SE entries exist so the family layout is explicit; a card is
-not claimed as supported until it has its own bring-up, controls and tests.
-The current probe accepts ZxR and, with `z_family=1`, Z SE; Z and Zx are
-still refused.
+**Status: scaffolding.** The ZxR is the only implemented Z-family card and
+the regression baseline for the family. The last independently recorded full
+acceptance predates R2/R3, so rerun it at HEAD before treating the refactored
+tree as verified. The Z / Zx / Z SE entries exist so the family layout is
+explicit; a card is not claimed as supported until it has its own bring-up,
+controls and tests. The current probe accepts ZxR and, with `z_family=1`,
+Z SE; Z and Zx are still refused.
 
 ## Implementation status
 
@@ -42,11 +54,18 @@ still refused.
 | Optical / DDL | supported | pending | pending | pending |
 | Suspend / reload tests | supported | pending | pending | pending |
 
+The ZxR column is the regression baseline; the R2/R3 refactors have not had
+an independent full-acceptance rerun here. The Z/Zx/Z SE columns are targets,
+not code in this tree.
+
 C6b2 moved the shared capture/mic/WUH and route helpers into
 `cards/z/z_seq.c`, but the Z/Zx/Z SE descriptor rows still have
 `.seq_hw == NULL`. C6c/C8b add the Z SE profile first; Z and Zx need their
 own pin/stream data before their probes. These rows therefore remain
-descriptors only; the ZxR is the only `seq_hw` row today.
+descriptors only; the ZxR is the only `seq_hw` row today. In the R2/R3
+tree the family code is in `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c`,
+and the ZxR tables/profiles are in `zxr/zxr_data.c`;
+`zxr_outfx.c`/`zxr_infx.c` no longer exist.
 
 The reverse-engineering workstreams that feed this table are in
 [docs/dev/reverse/](../dev/reverse/README.md); the family layer will live in

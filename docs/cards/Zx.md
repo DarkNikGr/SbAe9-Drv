@@ -32,6 +32,10 @@ same pair. The ZxR is the separate `0033`/`11020033` card with the DBpro.
 
 ## Features / ACM
 
+`yes` below is the capability recorded in Creative's Windows INF/SBCommand
+data, not a claim that this tree implements it. Only the ZxR has a wired
+family path today.
+
 | Feature | Zx | Notes |
 | --- | --- | --- |
 | CA0113 controller, CA0132 codec | yes | family-shared |
@@ -63,9 +67,10 @@ Zx if ACM jack detect is confirmed.
 ## Controls
 
 Golden map: [02d §1.1](../dev/reverse/02d-z-controls-golden.md) plus the
-optional Zx line in §1.2.
+optional Zx line in §1.2. The counts below are the **target** map; this tree
+does not bind a Zx and registers none of them.
 
-| Group | Count / names |
+| Group | Count / names (target) |
 | --- | --- |
 | Optical | 2: `Optical Out Playback Switch`, `Optical Out Mirror Switch` |
 | Core / capture | `Master Playback Volume`, `Master Playback Switch`, `Mic Gain Capture Volume`, `Capture Volume`, `Capture Switch`, `Input Select` (planned) |
@@ -107,6 +112,9 @@ and is only valid there if rear-jack detect is confirmed.
 `ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not the Zx ACM bundle.
 
 ## PCM map
+
+Target map only; the Zx probe is refused, so none of these PCMs is registered
+by this tree.
 
 | PCM | Name (target) | Direction | Notes |
 | ---: | --- | --- | --- |
@@ -223,6 +231,7 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZX`, `0x0025`, `11020025`, `SB-Zx`, `Z_PROFILE_Z_CAPS` plus `Z_CAP_FRONT_PANEL` |
 | `cards/z/z/z.c` | shared Z3 quirks; no Zx-specific ACM code yet |
+| Family implementation | `z_core.c`, `z_seq.c`, `z_fx.c` and `z_pcm.c` hold the R2/R3 family code; there is no `zxr_outfx.c`/`zxr_infx.c` |
 | `cards/z/zx/zx.c` | **planned**; ACM/front-panel/jack quirks |
 | `cards/z/zx/` | **not created** |
 | Family sequence data | absent after C6b2: the Zx row has `.seq_hw == NULL`; C6c/C8b cover Z SE first, and Zx needs its own pins/streams before family routes can run |

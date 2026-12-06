@@ -89,7 +89,7 @@ Counts are static (one `record` per normal path). Sections from
 | Preflight (`preflight`, 385–502) | 11 | card id/driver/module, AE-9 isolation, tools, mixer access, PCM 0/1/2 + 4 + 6 exist | no PCM **direction/name** check; no busy gate; no PipeWire probe |
 | WAVs (`generate_wavs`, 509–610) | 1 | 10 stereo WAVs, 5 rates × 2 formats | no 6-channel, no long file, no loop-level file |
 | dev0 (`playback_dev0_tests`, 678–686) | 10 | rc=0 and >1500 ms | no 6ch, no 88.2k |
-| dev1 Direct (`playback_dev1_tests`, 688–754) | 10 | select Direct, 8 plays, restore | 88.2k missing; no EBUSY/leave-Direct case |
+| dev1 Direct (`playback_dev1_tests`, 688–754) | 10 | select Direct, 8 plays, restore | 88.2k missing; the v4 exit case is in `tests/zxr-v4-direct-exit.sh` |
 | Direct clock (`direct_clock_switch_test`, 796–844) | 5 | 96→192→96 each ~2 s | no 96k “switch while open”, no direct-output change |
 | Mixer (`mixer_tests`, 1238–1271) | 30 | read all simple controls; 39-name presence; SBX/EQ/Output/Speaker Config cycles; 6 level + 6 distance sweeps (3 values); redirect/xover/full-range; line-in mute; Scout; Mic Monitor; ACM 600; restore-all | ranges/TLV not checked; FX sub-effects never cycled; InFX never cycled; capture controls never cycled; EQ has no per-band sweep and no Custom detection; no EBUSY cases; no live-stream cases; no defaults; expected list is a subset (39 short names) |
 | Capture (`capture_tests`, 1311–1316) | 2 | dev0 S16, dev2 S32 start and run 1 s | no formats/rates, no concurrency, no reopen, no 16 kHz |
@@ -171,8 +171,8 @@ confirm. “Linux” = this driver, 0.14.0-zxr.
 | `Direct Output` outside Direct | EBUSY, value unchanged | `core.c:1044–1047` |
 | `ACM 600 Ohm Gain on` outside Headphones | EBUSY | `core.c:1210–1212` |
 | `ACM 600 Ohm Gain off` outside Headphones when invalid/high | EIO | `core.c:1213–1214` |
-| Leaving Direct with a >96 kHz stream open | EBUSY, stays Direct | `core.c:939–948` |
-| Leaving Direct at ≤96 kHz | succeeds, stream XRUN | `core.c:949–960` |
+| Leaving Direct with a >96 kHz stream open (v4) | stops it (XRUN), completes the switch, app reopens at 96 kHz | `core.c` `zxr_output_put`; `tests/zxr-v4-direct-exit.sh` |
+| Leaving Direct at ≤96 kHz | succeeds, stream XRUN | `core.c` `zxr_output_put` |
 | Speaker tuning while `output_valid=false` | EIO | `outfx.c:694–697` |
 | All mixer writes while suspended/!dsp_done | EBUSY | `zxr_mixer_ready`, `core.c:286–293` |
 | 6ch on Direct | EINVAL at prepare | `pcm.c:629–632`, `:507` |
@@ -207,7 +207,7 @@ switches), SPDIF out source select, direct-monitor input select/levels
 | G-01 | Control surface not contracted: 63 elements, ranges/TLV, enum items never asserted as a set; InFX/FX/capture controls not exercised | §2, §6.1 | T-A1…A6 |
 | G-02 | Fresh defaults differ from Windows (bass management, mic boost/+30, capture +3) and Windows retains speaker config across reload | 02 §8 A2/A3; `outfx.c:201`, `core.c:1613–1615` | T-G2, T-A7 |
 | G-03 | `Output Select` HP↔Speakers stops the running PCM (XRUN) although `docs/ZXR.md:152` says the stream keeps running | `core.c:949–960` → `pcm.c:315–343` (`snd_pcm_stop_xrun`) | T-B2 |
-| G-04 | Leaving Direct >96 kHz EBUSY path untested | `core.c:939–948` | T-B4 |
+| G-04 | Direct-exit >96 kHz renegotiation untested after the v4 fix | `core.c` `zxr_output_put` | `tests/zxr-v4-direct-exit.sh` |
 | G-05 | `Direct Output` guard/no-op/route untested (**Linux extension**, Windows Direct is Speakers-only) | `core.c:1017–1082`; 06 P7 | T-B1, T-B3, T-B6 |
 | G-06 | Speaker Config follow (2↔6 ch, 4.0 stays) untested; observed live flip 5.1→2.1 | `outfx.c:519–556`; live 23:24 | T-C3, T-B9 |
 | G-07 | 6ch rates >48 kHz vs Windows `MultichannelBasicRatesOnly=2`; 6ch playback missing entirely from suite; Direct 88.2k untested | `pcm.c:125–153`; INF2020:930 | T-C1, T-C2 |
@@ -232,7 +232,7 @@ switches), SPDIF out source select, direct-monitor input select/levels
 | G-01 control-surface contract | (hygiene; guards P1-12, P2-15, P2-17) | 08 §8.1 classifies 09 as test hygiene; the inventory test is the guard that no fix wave leaks/removes a control |
 | G-02 fresh defaults | **P1-03**, **P1-05**, **P1-09** (verify) | one reload test covers all three; P1-09 must stay a probe until 05/07 confirm Windows default |
 | G-03 output-switch stream continuity | **not in 08** | new candidate for 08 §8.3: Windows endpoint restart vs Linux `snd_pcm_stop_xrun`; T-B2 strict mode is the evidence |
-| G-04 leave-Direct EBUSY | **P1-06** | T-B4 |
+| G-04 Direct-exit renegotiation (v4) | **P1-06** (fixed) | `tests/zxr-v4-direct-exit.sh` |
 | G-05 Direct Output | (Linux extension, `06` P7; no parity gap) | no 08 row; T-B1/T-B3/T-B6 prevent regressions |
 | G-06 speaker follow | (at parity, untested) | no 08 gap; T-C3 proves the 1.5 s debounce |
 | G-07 6ch >48 k / Direct 88.2 | **P1-12** | T-C1/T-C2 |
@@ -280,7 +280,7 @@ Matrix gaps that needed additional tests not derived from my own scan:
 | SBX last-state | master off/on keeps sub-switches | none | A5 | T0 |
 | Output/HP/Speakers/Direct | one sink, Direct a mode | happy path only | B1–B7 | T1 |
 | Direct Output | only inside Direct | presence only | B1, B3 | T1 |
-| EBUSY >96k | documented | none | B4 | T1 |
+| Direct exit >96k | v4: stops stream, switches, reopen at 96k | none | B4 + v4 script | T1 |
 | Stream continuity | Windows does not kill app streams [?] | none | B2 (probe/strict) | T1 |
 | Speaker Config follow | follows format | none | C3 | T1 |
 | Speaker tuning only on Speakers | APO on speaker topology | none | B9 | T1 |
@@ -368,7 +368,7 @@ at-a-glance table collects the last four for review.
 | B1 | Direct Output guard/no-op | T1 | yes | card | 1 s | G-05 |
 | B2 | output switch vs live stream | T1 | yes | card | 10 s | G-03 |
 | B3 | Direct Output vs live Direct stream | T1 | yes | card | 10 s | G-05 |
-| B4 | leave Direct 192k EBUSY / 96k ok | T1 | yes | card | 14 s | G-04, P1-06 |
+| B4 | leave Direct 192k: switch succeeds, 96k replay recovers (v4) | T1 | yes | card | 14 s | G-04, P1-06 |
 | B5 | same-value writes are no-ops | T1 | yes | card | 9 s | G-08 |
 | B6 | Direct origin round-trip | T1 | yes | card | 14 s | G-05/14 |
 | B7 | 600 Ω gating/reset/retain probe | T1 | no | card + ears optional | 2 s | G-14, P2-16 |

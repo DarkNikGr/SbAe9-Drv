@@ -75,8 +75,9 @@ Method notes:
    AC-3/DTS passthrough. The main gaps are **fixed 4 KiB/12 KiB periods
    (no low-latency buffer sizes)**, **no 176.4 kHz**, **no 32/22.05/16 kHz
    playback**, **no live DDL/DTS encode**, **no 6-channel What U Hear**,
-   and Direct-exit/EBUSY and speaker-config-follow semantics that differ
-   from Windows.
+   and speaker-config-follow semantics that differ from Windows. The
+   wave-1 Direct-exit `-EBUSY` difference is fixed in the v4 driver (see
+   §3.5).
 
 ---
 
@@ -374,11 +375,15 @@ So on Windows, leaving Direct/encoder mode with an open stream either
 renegotiates the endpoint format (audio engine restart) or fails with an
 exclusive-use error; the previous format is restored from registry.
 
-Linux difference: leaving `Direct Stereo` while a **> 96 kHz** stream is
-open is refused with `-EBUSY` and the control reverts
-(`creative_zxr_core.c` 928-948). At ≤ 96 kHz the driver stops the stream,
-unbinds, and switches. There is no saved-format restore because ALSA apps
-own the format.
+Linux difference: the v2/wave-1 driver refused to leave `Direct Stereo`
+while a **> 96 kHz** stream was open, returning `-EBUSY`
+(`creative_zxr_core.c` 928-948). The v4 driver matches Windows instead:
+leaving Direct stops the stream (XRUN), unbinds the Direct DAC/route and
+completes the output switch; a stream above 96 kHz is stopped before the
+192→96 kHz clock change, so the app reopens at 96 kHz and plays on the new
+output. At ≤ 96 kHz the driver already stopped the stream, unbound and
+switched. There is no saved-format restore because ALSA apps own the
+format; the XRUN is the renegotiation point.
 
 ---
 
@@ -615,7 +620,7 @@ Windows ASIO can. This is the largest user-visible streaming gap.
 | G3 | No 32/22.05/16/8 kHz playback | kernel gate supports all; static template 4 k–96 k | pcm.c 50-53 (44.1/48/88.2/96 only) | Medium-low (legacy/voice content) |
 | G4 | No live DDL/DTS encoder | separate packs, software encoders | none; PCM 5 is passthrough only | Medium (HTPC/games) |
 | G5 | What U Hear is 2 ch only; Windows uses 6 ch for encoding | IL `SetAudioEngineDeviceFormatOfInputEndpointForEncoding(...,6,...)` | pcm.c 211-216 | Medium for G4, low otherwise |
-| G6 | Leaving Direct with >96 kHz open returns `-EBUSY` | panel restores saved format or errors "exclusive use" | `creative_zxr_core.c` 928-948 | Medium (surprising UI) |
+| G6 | Leaving Direct with >96 kHz open used to return `-EBUSY` | panel restores saved format or errors "exclusive use" | v4: `creative_zxr_core.c` xruns the stream, tears Direct down, switches the clock, then completes the output switch; the app reopens at 96 kHz (`tests/zxr-v4-direct-exit.sh`) | Fixed in v4 (parity) |
 | G7 | Speaker Config follows the stream (1.5 s debounce) | Windows config is explicit; format change is user-driven | pcm.c 722-730; `creative_ae9_fx.c` 1543-1588 | Low-medium (surprise config changes) |
 | G8 | No SPDIF-Out Direct / "play stereo mix to digital" / source select | params 217/902, text quoted in §3.1 | IEC958 Default/Con Mask exist (`creative_ae9_pcm.c` 2533-2605) but no routing switches | Medium (routing control) |
 | G9 | DBpro optical input 48 k only | MS HDAudio + SPDIF-In Direct up to 24/96 | `docs/ZXR.md` table; PCM 3 48 k | Low-medium (recording) |
@@ -644,10 +649,11 @@ are 192 k parts and the Windows gate has an explicit case.
    software pack fed from 6-channel What U Hear. Linux has bitstream
    passthrough but no live encode and no 6-channel WUH. Affects HTPC and
    games that only output 5.1 PCM.
-3. **G6 — Direct exit behaviour.** Linux refuses to leave Direct while a
-   >96 kHz stream is open (`-EBUSY`), whereas Windows renegotiates or
-   reports an exclusive-use error and restores the saved format. Users
-   see a control that "does not switch".
+3. **G6 — Direct exit behaviour (fixed in v4).** The wave-1 driver
+   refused to leave Direct while a >96 kHz stream was open (`-EBUSY`),
+   whereas Windows renegotiates or reports an exclusive-use error and
+   restores the saved format. The v4 driver stops the stream (XRUN) and
+   completes the switch so the app can reopen at 96 kHz.
 4. **G7 — Speaker Config auto-follow.** Streams silently change the DSP
    speaker layout after 1.5 s; Windows keeps the user's explicit config.
    Can surprise multi-channel users and breaks "what you set is what you
@@ -753,7 +759,7 @@ strings -a -el -n 4 extract/cabs/DTSCon/Common/CTDTSSvc.dll | grep -i \
 | direct stereo-only | `-EINVAL` | `creative_zxr_pcm.c:506-508, 629-631` |
 | speaker follow delay | 1500 ms | `creative_zxr_pcm.c:726-730` |
 | PCM devices | 0 ACM, 1 Direct, 2 WUH, 3 opt-in, 4 opt-out, 5 passthru, 6 RCA-in | `creative_zxr_pcm.c:941-971` |
-| Direct exit `-EBUSY` | > 96 kHz open | `creative_zxr_core.c:928-948` |
+| Direct exit, v4 | stop/XRUN, switch, reopen at 96 kHz | leaving Direct with a stream open (`creative_zxr_core.c` `zxr_output_put`) |
 | Direct clock 96/192 | no GPIO reset | `creative_zxr_seq.c:1352-1375` |
 | Direct route rates | 44.1/48/88.2/96/192 (no 176.4) | `creative_zxr_seq.c:1430-1459` |
 | `CREATIVE_PCM_BDL_MAX` | 32 | `creative_ae9_pcm.c:40` |

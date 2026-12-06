@@ -53,9 +53,10 @@ do not churn the output routing on a guess.
 4. **P1 — capture defaults are ~6 dB off in both directions.** Windows:
    mic +3 dB with +30 dB boost; Linux source: +9 dB with +10 dB boost (live
    state often masks this because userspace restored +30 dB).
-5. **P1 — leaving Direct with an open >96 kHz stream returns `-EBUSY`.**
-   Windows renegotiates the endpoint format or reports exclusive use; the
-   Linux user must stop the stream or reopen at 96 kHz.
+5. **P1 — leaving Direct with an open >96 kHz stream used to return
+   `-EBUSY`.** Fixed in v4: the driver stops the stream (XRUN) and
+   completes the switch, matching Windows' endpoint renegotiation; the app
+   reopens at 96 kHz. `tests/zxr-v4-direct-exit.sh` covers it.
 6. **P1 — the ZxR runs a generic DSP image and skips the Windows ZxR boot
    overlay/handshake.** 30 % of the image differs; the `0x80020` data segment
    is only 14 % equal. Effects may differ; verification is needed before any
@@ -170,9 +171,12 @@ DBpro inputs are a deliberate current limit, not proven hardware capability
   has no amp. `Rear RCA In Mute Switch` gates pin `0x11` (`0x24` unmuted,
   `0x00` muted). `creative_zxr_core.c:1438-1524`,
   `creative_ae9_pcm.c:3255-3272`.
-- **Leaving Direct >96 kHz.** `Output Select` returns `-EBUSY` and stays
-  Direct until the stream is closed or reopened at ≤96 kHz.
-  `creative_zxr_core.c:928-948`, docs "Direct Stereo".
+- **Leaving Direct with an open stream (v4).** `Output Select` no longer
+  returns `-EBUSY`. The driver stops the stream (XRUN), tears down the
+  Direct DAC/route and switches the 192→96 kHz clock before completing the
+  Headphones/Speakers switch; the app reopens at 96 kHz. The wave-1
+  snapshot returned `-EBUSY` and stayed Direct. `creative_zxr_core.c`
+  `zxr_output_put`, docs "Direct Stereo".
 - **Pin 0.** The old 96↔192 GPIO reset pulse (pins 5/2/3 low, pin 0 low then
   high) was removed; only the converter rate and clock source switch remain.
   `creative_zxr_seq.c:1352-1375`, docs "Direct Stereo". The Windows INF calls
@@ -266,7 +270,7 @@ found. The rest of the matrix is parity/polish, not rescue work.
 | **P1-03** | Bass-management default: only LFE full-range, fronts/rears redirected. | `ctHda.inf:973` `FullRangeSpeaker=0x8` (only LFE); 02 A2; 07 §2.2. | `zxr_outfx_init()` sets `full_range[0]=1`, `[1]=1` (`outfx.c:197-203`); live controls on/on; requests `0x1a..0x1c` send 0 for full-range. | default (wrong) | 5.1 bass stays in the mains; the sub gets no redirected bass on a fresh config; Windows sends it to the sub. | S | **P1** | driver | Fresh bind, 5.1, 60 Hz front-only file; measure sub vs front with `Full-Range Front/Rear` on/off; compare defaults. | 02,07 |
 | **P1-04** | SBC exposes `Full-Range Front/Rear Speakers`. | `SBZ.resources.dll` "Full-Range Speakers:" @0x7c218; manual "Bass Management"; driver controls exist. | `SpeakerSetup` has bass redirect, crossover, levels, distances, but **no full-range widgets** (`pages.py:2117-2350`; grep finds no `Full-Range`). | UI | Users cannot fix/inspect P1-03 from SBC; only alsamixer. | S | **P1** | SBC | SBC → Playback → Speaker Setup shows both checkboxes, writes and reflects the driver controls. | independent,02 |
 | **P1-05** | Capture defaults: mic +3 dB, boost +30 dB, line-in 0 dB. | `ctHda.inf:945-950`: `Mic1Topo_Boost=+30.0`, `Mic1Topo_Volume=+3.0`, `LineIn1Topo_Volume≈0.0`; 02 A3. | source: `capture=99` (+9 dB), `mic_boost=1` (+10 dB) (`core.c:1611-1615`); live is +9/+30 because userspace restored it. Line-in ADC is fixed 0 dB (`ae9_pcm.c:3268-3272`), so line-in itself matches. | default | Fresh probe mic is 6 dB hot (clipping risk) and boost 20 dB low vs Windows; saved state hides it. | S | **P1** | driver | Fresh bind with no userspace restore: `Capture Volume` = +3 dB, `Mic Gain` = +30 dB; loopback level vs Windows. | 02 |
-| **P1-06** | Leaving Direct with an open >96 kHz stream. | 07 §3.5: panel saves/restores endpoint format, forces 48/24, or reports exclusive use; audio engine restart. | `Output Select` returns `-EBUSY` and stays Direct until the stream is closed or reopened at ≤96 kHz (`core.c:928-948`). | ordering | At 192 k the user cannot switch output while playing; must stop. Windows renegotiates/restarts. | M | **P1** | driver | Play 192 k in Direct, set Output Select Speakers; expect a clean switch/restart (or a documented stop), not `EBUSY`. | 07 |
+| **P1-06** | Leaving Direct with an open >96 kHz stream. | 07 §3.5: panel saves/restores endpoint format, forces 48/24, or reports exclusive use; audio engine restart. | **Fixed in v4:** `Output Select` stops the stream (XRUN), tears Direct down and completes the switch; the app reopens at 96 kHz (`core.c` `zxr_output_put`). The wave-1 driver returned `-EBUSY` and stayed Direct. | ordering | Fixed: the switch succeeds while the app is playing; the app sees XRUN and reopens at 96 kHz. | M | **P1** | driver | Play 192 k in Direct, set Output Select Speakers; the switch must succeed and a 96 k replay must run. `tests/zxr-v4-direct-exit.sh`. | 07 |
 | **P1-07** | ZxR runs the Windows ZxR DSP image + boot overlay/handshake. | 04 §4.1: Windows image 1 SHA `90ba1de2…`; 04 §4.2: overlay transfer and MASTERCONTROL 0x0c handshake; row 5 vs 3 unresolved. | loads `/lib/firmware/ctefx.bin` SHA `dcf71cab…` (generic), no overlay, different ready marker (`creative_zxr_dsp.c`); 04 §4.1. | wrong/missing | Unknown; 30 % of the image differs, `0x80020` only 14 % equal. Possible SBX/EQ/Scout/limiting differences. | H | **P1** | driver/firmware | A/B generic vs `90ba1de2` + correct overlay on one card, loopback SBX/EQ/Scout and read `0x3f3b4`; gate with a module param, default off. | 04 |
 | **P1-08** | Low-latency streaming (64/128/256-frame buffers). | 07 §5.1: ASIO 2–100 ms, 64/128/256 frames; KS 4–96 k. | fixed 4 KiB / 12 KiB periods, `period_bytes_min == max`, min 2 periods = 10.7–42.7 ms; no 64/128/256 (`pcm.c:23-24, 44-58`). | missing | DAW/JACK latency 10–40 ms vs 2–10 ms; small buffers rejected. | H | **P1** | driver | `aplay -D hw:ZxR,0 --period-size=128 --buffer-size=512` and `jackd -d alsa -p 128`; measure xruns/latency. | 07 |
 | **P1-09** | Fresh default output and speaker layout. | Windows Speaker endpoint DeviceFormat is 6 ch/48 k (`ctHda.inf:969-973`, 07 §2.2); panel lists Speakers/Headphones; 2020 `SpeakerMode=1` (`ctHda.inf:887`). Fresh Windows is most likely Speakers 5.1. | `zxr_output` zero-initialises to Headphones; `zxr_speaker_cfg = ZXR_SPK_2_0` (`outfx.c:197-203`); docs: "a fresh driver probe starts on headphones." | default | Speakers are silent until the user switches; 5.1 plays as stereo until a 6-ch stream. | S | **P1** (verify) | driver | Fresh bind with state cleared; compare `Output Select`/`Speaker Config` with a fresh Windows install's endpoint/registry. Change only if Windows is confirmed Speakers/5.1. | 02,07 |

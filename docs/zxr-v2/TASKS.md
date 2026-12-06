@@ -224,3 +224,32 @@ SBC 542 tests, AudioMon 141 tests
 Default firmware and all wave-3 behavior stay unchanged; each change is
 opt-in or evidence-backed, merged one at a time, then the strict hardware
 suite runs again.
+
+## Wave 4 results (2026-12-06)
+
+Merged:
+`2acc1de` (opt-in Windows firmware), `f2e7965` (Direct-exit renegotiation),
+`f80137f` (read-only Headphone Jack), `dd8a7dc` (sub boost, monitor level,
+speaker EQ), `802e225` (6ch WUH AC-3/DTS bridge), `41a4438` (quarantine only
+the stale Direct runtime; fix the controls test).
+
+Hardware/offline:
+```
+strict suite (with-reload)   79 PASS, 0 FAIL, 3 SKIP
+Direct-exit test             25 PASS, 0 FAIL, 2 SKIP
+Jack test                    11 PASS, 0 FAIL, 1 SKIP
+Controls test                14 PASS, 0 FAIL
+DDL offline encode           22 PASS, 0 FAIL
+```
+- Windows firmware opt-in: handshake `0x0c 3→4→5`, `0x0b=1`, overlay
+  channel 0, `0x40004=1`, but 1 kHz playback produced silence on WUH
+  (RMS 0 vs 167833105 with `ctefx.bin`). Default stays 0; needs a Windows
+  DSP command trace.
+- Direct exit with a 192 kHz stream: switch succeeds, stale runtime is
+  quarantined, app reopens at 96 kHz; fresh 192 kHz streams still work.
+- Jack: Windows default does not auto-mute/auto-switch; read-only
+  `Headphone Jack` added, routing untouched.
+- New controls: Mic Monitor Playback Volume, Bass Redirect Sub Boost
+  Switch, Speaker EQ Switch. Mic EQ/PMR1/polarity remain unproven.
+- DDL bridge: AC-3/DTS IEC 61937 from 6ch What U Hear, offline verified;
+  live receiver indication not measured.

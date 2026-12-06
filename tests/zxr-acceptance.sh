@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# ZxR v2/v3/v4 acceptance runner.
+# ZxR v2..v6 acceptance runner.
 #
-# One entry point for the wave-3/4 acceptance scripts.  It runs, in order:
+# One entry point for the wave-3..6 acceptance scripts.  It runs, in order:
 #
 #   1. bash -n / python ast syntax checks for every test script
 #   2. the offline 6ch What U Hear -> S/PDIF AC-3/DTS encoder test
@@ -14,6 +14,12 @@
 #   7. the v4 Windows-panel controls test
 #   8. the v4 Direct-exit renegotiation test
 #   9. the main zxr-testsuite.sh suite
+#  10. the v6 Mic EQ control test (optional; SKIP if the script is absent)
+#  11. the v6 polarity / CenterEQ / PMR1 control test (optional; SKIP if absent)
+#
+# The two v6 steps are appended after the main suite so the existing ten
+# rows (nine steps plus post-run safety) keep their numbers.  Each optional
+# step SKIPs with a clear detail when its script has not merged yet.
 #
 # Every step records PASS / FAIL / SKIP plus a one-line summary.  A SKIP is
 # not a failure: PCM busy, no headphones, no debugfs, no DBpro and a missing
@@ -40,6 +46,8 @@
 #   ./tests/zxr-acceptance.sh
 #       full sequence without stopping PipeWire; PCM tests self-SKIP when a
 #       PCM is busy.
+#   ./tests/zxr-acceptance.sh --list
+#       print the step plan and whether the optional v6 scripts are present.
 #
 # Options:
 #   --read-only       no PCM/audio/mixer writes (safe anywhere)
@@ -50,7 +58,11 @@
 #                     restore them at exit (also passed to the main suite)
 #   --keep            keep the runner's per-step logs and the main suite's
 #                     generated WAVs
+#   --list            list every step and exit without running anything
 #   -h, --help        show this help
+#
+# Optional SBC/AudioMon unit suites are added as one extra step only when
+# ZXR_SBC_DIR and/or ZXR_AUDIOMON_DIR points at a checkout with tests/.
 #
 # Exit status: 0 when no step FAILed (SKIPs are ignored), 1 otherwise.
 
@@ -63,6 +75,7 @@ READ_ONLY=0
 WITH_HARDWARE=0
 RELEASE_PW=0
 KEEP=0
+LIST=0
 HAVE_CARD=0
 FAILED=0
 
@@ -394,6 +407,132 @@ run_direct_exit() {
   fi
 }
 
+# Optional wave-6 steps.  The scripts are owned by v6-miceq and v6-pol; this
+# runner only knows how to invoke them.  Until those branches merge, the
+# step is a deliberate SKIP with the merge hint, never a failure.
+run_v6_step() { # name script missing_detail
+  local name=$1 script=$2 missing=$3
+
+  if [ ! -f "$script" ]; then
+    skip_step "$name" "$missing"
+  elif [ "$HAVE_CARD" -eq 0 ]; then
+    skip_step "$name" 'card ZxR is not present'
+  elif [ "$READ_ONLY" -eq 1 ]; then
+    skip_step "$name" 'read-only mode (the wave-6 test writes mixer values)'
+  else
+    run_step "$name" bash "$script"
+  fi
+}
+
+run_v6_steps() {
+  run_v6_step 'Mic EQ (v6)' "$SCRIPT_DIR/zxr-v6-miceq.sh" \
+    'tests/zxr-v6-miceq.sh not present (merge v6-miceq first)'
+  run_v6_step 'polarity/centre (v6)' "$SCRIPT_DIR/zxr-v6-pol.sh" \
+    'tests/zxr-v6-pol.sh not present (merge v6-pol first)'
+}
+
+# The SBC and AudioMon projects live in their own repositories.  They are
+# opt-in: one extra step is appended only when a checkout is named in the
+# environment, so the driver run stays self-contained otherwise.
+run_unittest_suite() { # label directory
+  local label=$1 dir=$2 out rc ran
+
+  if [ ! -d "$dir/tests" ]; then
+    printf '  [SKIP] %s suite (%s/tests is not present)\n' "$label" "$dir"
+    return 0
+  fi
+  if ! have python3; then
+    printf '  [SKIP] %s suite (python3 is not installed)\n' "$label"
+    return 0
+  fi
+
+  out=$(cd "$dir" && python3 -m unittest discover -s tests 2>&1)
+  rc=$?
+  printf '%s\n' "$out" | tail -n 6
+  ran=$(printf '%s\n' "$out" |
+    sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' | tail -n 1)
+
+  if [ "$rc" -ne 0 ]; then
+    printf '  [FAIL] %s suite (%s tests)\n' "$label" "${ran:-?}"
+    return 1
+  fi
+  case "$ran" in
+    ''|0)
+      printf '  [SKIP] %s suite (no tests discovered)\n' "$label"
+      ;;
+    *)
+      printf '  [PASS] %s suite (%s tests)\n' "$label" "$ran"
+      ;;
+  esac
+  return 0
+}
+
+run_external_suites() {
+  local rc=0
+
+  if [ -n "${ZXR_SBC_DIR:-}" ]; then
+    run_unittest_suite SBC "$ZXR_SBC_DIR" || rc=1
+  fi
+  if [ -n "${ZXR_AUDIOMON_DIR:-}" ]; then
+    run_unittest_suite AudioMon "$ZXR_AUDIOMON_DIR" || rc=1
+  fi
+  return "$rc"
+}
+
+maybe_run_external_suites() {
+  if [ -n "${ZXR_SBC_DIR:-}" ] || [ -n "${ZXR_AUDIOMON_DIR:-}" ]; then
+    run_step 'SBC/AudioMon suites' run_external_suites
+  fi
+}
+
+# --list: print the fixed plan without creating logs or touching the card.
+list_steps() {
+  local miceq=absent pol=absent
+
+  [ -f "$SCRIPT_DIR/zxr-v6-miceq.sh" ] && miceq=present
+  [ -f "$SCRIPT_DIR/zxr-v6-pol.sh" ] && pol=present
+
+  printf '%s\n' '============================================================'
+  printf ' Sound Blaster ZxR acceptance step plan\n'
+  printf '%s\n\n' '============================================================'
+  printf '  %-3s %-30s %s\n' '#' 'STEP' 'SCRIPT / NOTE'
+  printf '  %-3s %-30s %s\n' '---' '------------------------------' \
+    '----------------------------------------'
+  printf '  %-3s %-30s %s\n' '1' 'syntax checks' \
+    'bash -n tests/*.sh; ast.parse tests/*.py'
+  printf '  %-3s %-30s %s\n' '2' 'DDL offline encode' \
+    'zxr-ddl-encode.py (needs python3)'
+  printf '  %-3s %-30s %s\n' '3' 'codec defaults' \
+    'zxr-v2-codec.sh (card ZxR)'
+  printf '  %-3s %-30s %s\n' '4' 'WUH 6ch' \
+    'zxr-v3-wuh.sh (card; SKIP in --read-only)'
+  printf '  %-3s %-30s %s\n' '5' 'latency/periods' \
+    'zxr-v3-latency.sh (card; SKIP in --read-only)'
+  printf '  %-3s %-30s %s\n' '6' 'jack presence' \
+    'zxr-v4-jack.sh (card; read-only reads)'
+  printf '  %-3s %-30s %s\n' '7' 'panel controls' \
+    'zxr-v4-controls.sh (card; SKIP in --read-only)'
+  printf '  %-3s %-30s %s\n' '8' 'Direct exit' \
+    'zxr-v4-direct-exit.sh (card; --read-only in safe mode)'
+  printf '  %-3s %-30s %s\n' '9' 'main suite' \
+    'zxr-testsuite.sh (--dry-run in safe mode)'
+  printf '  %-3s %-30s %s\n' '10' 'Mic EQ (v6)' \
+    "zxr-v6-miceq.sh ($miceq; card; SKIP in --read-only)"
+  printf '  %-3s %-30s %s\n' '11' 'polarity/centre (v6)' \
+    "zxr-v6-pol.sh ($pol; card; SKIP in --read-only)"
+  if [ -n "${ZXR_SBC_DIR:-}" ] || [ -n "${ZXR_AUDIOMON_DIR:-}" ]; then
+    printf '  %-3s %-30s %s\n' '12' 'SBC/AudioMon suites' \
+      'enabled by ZXR_SBC_DIR / ZXR_AUDIOMON_DIR'
+  else
+    printf '  %-3s %-30s %s\n' '--' 'SBC/AudioMon suites' \
+      'not configured (set ZXR_SBC_DIR / ZXR_AUDIOMON_DIR)'
+  fi
+  printf '  %-3s %-30s %s\n' 'end' 'post-run safety' \
+    'PipeWire/WirePlumber units + udev restore rule'
+  printf '\n  Missing optional scripts are recorded as SKIP, never FAIL.\n'
+  printf '  Merge wave-6 scripts in order: v6-miceq, v6-pol, then v6-tests.\n'
+}
+
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
@@ -488,6 +627,7 @@ main() {
       --with-hardware)  WITH_HARDWARE=1 ;;
       --release-pipewire) RELEASE_PW=1 ;;
       --keep)           KEEP=1 ;;
+      --list)           LIST=1 ;;
       -h|--help)        usage 0 ;;
       *) printf '%s: unknown option: %s (see --help)\n' "$PROG" "$1" >&2
          exit 2 ;;
@@ -507,6 +647,11 @@ main() {
   fi
   if [ "$WITH_HARDWARE" -eq 1 ]; then
     export ZXR_LOOPBACK="${ZXR_LOOPBACK:-all}"
+  fi
+
+  if [ "$LIST" -eq 1 ]; then
+    list_steps
+    exit 0
   fi
 
   LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/zxr-acceptance.XXXXXX") || {
@@ -562,6 +707,8 @@ main() {
     skip_step 'panel controls' 'card ZxR is not present'
     skip_step 'Direct exit' 'card ZxR is not present'
     run_step 'main suite' run_main_suite
+    run_v6_steps
+    maybe_run_external_suites
     return 0
   fi
 
@@ -604,6 +751,13 @@ main() {
 
   # 9. main suite
   run_step 'main suite' run_main_suite
+
+  # 10/11. optional wave-6 controls (appended so the existing step numbers
+  # stay stable).  They SKIP until v6-miceq and v6-pol merge their scripts.
+  run_v6_steps
+
+  # Optional SBC/AudioMon unit suites, only when their checkout is named.
+  maybe_run_external_suites
 
   return 0
 }

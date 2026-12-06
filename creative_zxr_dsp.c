@@ -52,8 +52,6 @@ bool creative_zxr_winfw_abi(const struct creative_chip *chip)
 #define ZXR_WIN_OVERLAY_CHECK	0x3f3b4	/* informational only on the ZxR */
 
 MODULE_FIRMWARE(ZXR_FIRMWARE);
-MODULE_FIRMWARE(ZXR_WIN_MAIN);
-MODULE_FIRMWARE(ZXR_WIN_OVERLAY);
 
 /*
  * Start the main image: reset, clear the ready marker, transfer the FLS

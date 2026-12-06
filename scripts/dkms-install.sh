@@ -154,19 +154,53 @@ if [ -n "$ZXR_BDF_OPT" ]; then
 	ZXR_BDF_OPT=$(printf '%s' "$ZXR_BDF_OPT" | tr 'A-F' 'a-f')
 fi
 
-# The ZxR uses the in-tree CA0132 image /lib/firmware/ctefx.bin. The AE-9
-# image creative-ae9/ctefx-desktop.bin is the same 655436-byte size but a
-# different image; never alias it.
+# The ZxR uses the in-tree CA0132 image ctefx.bin. Fedora ships it as
+# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
+# /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
+# is the same 655436-byte size but a different image; never alias it.
 FW=/lib/firmware/ctefx.bin
 FW_SIZE=655436
+find_fw() {
+	local d f
+	for d in /lib/firmware/updates /lib/firmware; do
+		for f in "$d/ctefx.bin" "$d/ctefx.bin.xz" "$d/ctefx.bin.zst"; do
+			if [ -f "$f" ]; then
+				FW=$f
+				return 0
+			fi
+		done
+	done
+	return 1
+}
+fw_read() {
+	case $FW in
+	*.xz) xz -dc -- "$FW" ;;
+	*.zst) zstd -dcq -- "$FW" ;;
+	*) cat -- "$FW" ;;
+	esac
+}
 fw_state() {
 	local size hash
-	[ -f "$FW" ] || { echo "missing"; return 1; }
-	size=$(wc -c < "$FW" 2>/dev/null | tr -d '[:space:]' || true)
+	find_fw || { echo "missing"; return 1; }
+	case $FW in
+	*.xz)
+		command -v xz >/dev/null 2>&1 ||
+			{ echo "ok (compressed; xz not installed, not verified)"; return 0; }
+		;;
+	*.zst)
+		command -v zstd >/dev/null 2>&1 ||
+			{ echo "ok (compressed; zstd not installed, not verified)"; return 0; }
+		;;
+	esac
+	if ! size=$(fw_read | wc -c); then
+		echo "cannot read $FW"
+		return 1
+	fi
+	size=$(printf '%s' "$size" | tr -d '[:space:]')
 	[ -n "$size" ] || size=0
 	[ "$size" = "$FW_SIZE" ] || { echo "wrong size ($size, expected $FW_SIZE)"; return 1; }
 	if command -v sha256sum >/dev/null 2>&1; then
-		hash=$(sha256sum "$FW" 2>/dev/null | awk '{print $1}' || true)
+		hash=$(fw_read | sha256sum 2>/dev/null | awk '{print $1}' || true)
 		[ -n "$hash" ] || { echo "ok ($size bytes; sha256sum failed)"; return 0; }
 		case $hash in
 		90ba1de2*) echo "AE-9 image ($hash), not the ZxR image"; return 1 ;;
@@ -185,6 +219,7 @@ ZXR_PW_RULE=/etc/udev/rules.d/89-zxr-pipewire.rules
 PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
 PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
 DRACUT=/etc/dracut.conf.d/ae9-omit.conf
+DRACUT_PKG=/usr/lib/dracut/dracut.conf.d/ae9-omit.conf
 ML=/etc/modules-load.d/creative-ae9.conf
 MLSRC=$SRC/config/ae9-modules-load.conf
 MANIFEST=/var/lib/creative-ae9/installed-files
@@ -217,7 +252,7 @@ install_copy() {
 		else
 			printf '  install -Dm%s %s %s\n' "$mode" "$src" "$dst"
 			case $dst in
-			"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+			"$DRACUT") CHANGED_INITRAMFS=1 ;;
 			esac
 		fi
 		return 0
@@ -236,7 +271,7 @@ install_copy() {
 	TOUCHED+=("$dst")
 	install -Dm"$mode" "$src" "$dst"
 	case $dst in
-	"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+	"$DRACUT") CHANGED_INITRAMFS=1 ;;
 	esac
 	printf '  + %s\n' "$dst"
 }
@@ -260,14 +295,14 @@ remove_file() {
 	if is_dry; then
 		if [ -e "$dst" ]; then printf '  rm -f %s\n' "$dst"; fi
 		case $dst in
-		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		"$DRACUT") CHANGED_INITRAMFS=1 ;;
 		esac
 		return 0
 	fi
 	if [ -e "$dst" ]; then
 		rm -f "$dst" && printf '  - %s\n' "$dst"
 		case $dst in
-		"$DRACUT"|"$ML") CHANGED_INITRAMFS=1 ;;
+		"$DRACUT") CHANGED_INITRAMFS=1 ;;
 		esac
 	fi
 }
@@ -374,11 +409,22 @@ if [ "$DO_CHECK" = 1 ]; then
 
 	echo
 	echo "boot wiring:"
-	if [ -f "$DRACUT" ] && grep -Fq 'omit_drivers' "$DRACUT" && grep -Fq "$NAME" "$DRACUT"; then
-		echo "  OK   $DRACUT"
+	if command -v dracut >/dev/null 2>&1; then
+		dracut_ok=0
+		for f in "$DRACUT" "$DRACUT_PKG"; do
+			if [ -f "$f" ] && grep -Fq 'omit_drivers' "$f" &&
+				grep -Fq "$NAME" "$f"; then
+				echo "  OK   $f"
+				dracut_ok=1
+				break
+			fi
+		done
+		if [ "$dracut_ok" = 0 ]; then
+			echo "  FAIL $DRACUT: missing omit_drivers for $NAME"
+			rc=1
+		fi
 	else
-		echo "  FAIL $DRACUT: missing omit_drivers for $NAME"
-		rc=1
+		echo "  OK   dracut not installed; no omit config needed"
 	fi
 	if [ -n "$mlfile" ] && [ -f "$mlfile" ] && grep -qxF "$NAME" "$mlfile"; then
 		echo "  OK   $mlfile"
@@ -407,6 +453,7 @@ if [ "$DO_CHECK" = 1 ]; then
 	fi
 	echo
 	echo "ZxR: $bdf (1102:0012/1102:0033)"
+	find_fw || true
 	if state=$(fw_state); then
 		echo "  OK   firmware: $FW ($state)"
 	else
@@ -560,7 +607,6 @@ early_install() {
 		return 0
 	fi
 	install_copy "$MLSRC" "$ML" 644
-	CHANGED_INITRAMFS=1
 }
 early_remove() {
 	if [ -f "$ML" ] && [ ! -L "$ML" ] &&
@@ -570,11 +616,10 @@ early_remove() {
 	return 0
 }
 
-# The ZxR-specific boot wiring. The modprobe file carries this machine's
-# address; the udev rule matches by IDs and needs no address.
+# The ZxR-specific boot wiring. Both the modprobe override and the udev
+# rule match by PCI IDs, so moving the card to another slot needs no re-run.
 write_zxr_modprobe() {
-	{
-		cat <<'EOF'
+	install_content "$MODPROBE" 644 <<'EOF'
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (c) 2026 3xHelix
 # Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
@@ -585,11 +630,11 @@ write_zxr_modprobe() {
 
 # Fallback for 00-zxr-override.rules: snd_hda_intel must not grab the ZxR
 # before udev has handed it over. modprobe uses the first "install" line it
-# reads for a module, and this file is read before ae9-override.conf, so it
-# marks the AE-9 (subsystem 0x0071) too, exactly as that file does.
+# reads for a module, and this file is read before ae7-override.conf and
+# ae9-override.conf, so it also marks an AE-7 (subsystem 0x0081) and an
+# AE-9 (0x0071), exactly as those files do.
 install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && { [ "$sub" = 0x0071 ] || [ "$sub" = 0x0081 ]; }; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
 EOF
-	} | sed "s/@ZXR_BDF@/$ZXR_BDF/" | install_content "$MODPROBE" 644
 }
 
 zxr_config_install() {
@@ -603,7 +648,11 @@ zxr_config_install() {
 
 shared_config_install() {
 	echo "initramfs/early-load wiring:"
-	install_copy "$SRC/config/ae9-omit.conf" "$DRACUT" 644
+	if command -v dracut >/dev/null 2>&1; then
+		install_copy "$SRC/config/ae9-omit.conf" "$DRACUT" 644
+	else
+		echo "  = $DRACUT (dracut not installed; not needed)"
+	fi
 }
 
 config_remove() {
@@ -611,6 +660,16 @@ config_remove() {
 	echo "boot wiring:"
 	for f in "${CONFIG_FILES[@]}"; do
 		[ -e "$f" ] || continue
+		if [ "$f" = "$DRACUT" ]; then
+			if ! command -v dracut >/dev/null 2>&1; then
+				echo "  = $f (dracut not installed; left as it is)"
+			elif cmp -s "$SRC/config/ae9-omit.conf" "$f"; then
+				remove_file "$f"
+			else
+				echo "  ! $f differs from this tree's copy; left as it is"
+			fi
+			continue
+		fi
 		if manifest_has "$f" || looks_like_ours "$f"; then
 			remove_file "$f"
 		else
@@ -642,6 +701,7 @@ manifest_write() {
 			fi
 		done
 	} | sort -u > "$tmp"
+	chmod 0644 "$tmp"
 	mv -f "$tmp" "$MANIFEST"
 	printf '  = %s\n' "$MANIFEST"
 }
@@ -790,6 +850,7 @@ fi
 # Preflight before any write: a ZxR without the right firmware would install
 # a driver that cannot start its DSP.
 if [ -n "$ZXR_BDF" ]; then
+	find_fw || true
 	if state=$(fw_state); then
 		echo "ZxR: $ZXR_BDF, firmware $FW: $state"
 		case $state in

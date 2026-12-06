@@ -15,6 +15,8 @@
 #   the AE-7's opt-in (ae9-ae7-enable): /etc/udev/rules.d/00-ae7-override.rules,
 #   /etc/modprobe.d/ae7-override.conf, its PipeWire rule and profile set,
 #   and the AE-7 test kits' files
+#   the Sound Blaster ZxR's boot wiring (dkms-install.sh): its modprobe
+#   override, both udev rules and its PipeWire profile set and path
 # plus older file names from earlier versions of this project, and the
 # "*.off-vfio" copies scripts/toggle-ae9-mode.sh sets aside. Then clears an
 # AE-7's driver_override (not a parked one's), runs depmod, rebuilds the
@@ -83,6 +85,13 @@ FILES=(
     /usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
     /usr/local/share/creative-ae9/ae7/00-ae7-override.rules
     /usr/local/share/creative-ae9/ae7/ae7-override.conf
+    # the Sound Blaster ZxR (source install / DKMS): its boot wiring and
+    # PipeWire profile/path
+    /etc/modprobe.d/ae0-zxr-override.conf
+    /etc/udev/rules.d/00-zxr-override.rules
+    /etc/udev/rules.d/89-zxr-pipewire.rules
+    /usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
+    /usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
     # the AE-7 test kits' files
     /etc/modprobe.d/ae7-kit.conf
     /etc/modules-load.d/ae7-kit.conf
@@ -136,6 +145,16 @@ for d in /sys/bus/pci/devices/*; do
         else
             echo > "$d/driver_override" && echo "  AE-7 at ${d##*/}: driver_override cleared"
         fi
+    fi
+done
+# a ZxR (PCI 1102:0012, subsystem 0x0033) marked for this driver: clear the
+# mark, so the stock driver can take it.
+for d in /sys/bus/pci/devices/*; do
+    if [ "$(cat "$d/vendor" 2>/dev/null)" = 0x1102 ] &&
+       [ "$(cat "$d/device" 2>/dev/null)" = 0x0012 ] &&
+       [ "$(cat "$d/subsystem_device" 2>/dev/null)" = 0x0033 ] &&
+       [ "$(cat "$d/driver_override" 2>/dev/null)" = "$MOD" ]; then
+        echo > "$d/driver_override" && echo "  ZxR at ${d##*/}: driver_override cleared"
     fi
 done
 

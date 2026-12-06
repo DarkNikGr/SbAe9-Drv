@@ -10,6 +10,20 @@ The generic `snd-hda-codec-creative` module is the only module; Z-family
 cards use the same CORB/RIRB, PCM, DSP and start-up engine from
 `cards/common/`.
 
+## PCI / codec IDs (from the 6.0.102.0075 INF)
+
+| Card | PCI (device / subsystem) | Codec SSID | Creative `CodecType` |
+| --- | --- | --- | --- |
+| Z | `1102:0012` / `0023`, `0024`, `0027` | `11020023`, `11020024`, `11020027` | `Zx` |
+| Zx | `1102:0012` / `0025` | `11020025` | `Zx` |
+| Z SE | `1102:0012` / `0028` | `11020028` | `Zx` |
+| ZxR | `1102:0012` / `0033` | `11020033` | `ZxR` |
+| ZxR DBpro | `1102:0012` / `003F` | `1102003F` | none (MS `hdaudio`) |
+
+`0023/0024/0025/0027/0028` are grouped as `CodecType "Zx"` by Creative's
+driver; only `0033` is `"ZxR"`. Z SE is new in the 2020 INF (absent from the
+2014 CD). The driver-side classification is in `creative_board_id.c`.
+
 **Status: scaffolding.** The ZxR is the verified Z-family card in this tree.
 The Z / Zx / Z SE entries exist so the family layout is explicit; a card is
 not claimed as supported until it has its own bring-up, controls and tests.

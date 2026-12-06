@@ -552,7 +552,8 @@ card.
   4200-4600` (`grep -n creative_is_zxr creative_core.c`).
 - Current ZxR board: `cards/z/zxr/zxr_core.c:2218-2226`.
 - ZxR codec/DBpro IDs: `cards/z/zxr/zxr_core.c:14-16`.
-- Z PCI/codec table: `creative_board_id.c:34-69`.
+- Z PCI/codec table and Z SE defaults:
+  `docs/dev/reverse/01-windows-packages.md` §§3.1–3.3, 7.1–7.2.
 - Z INF matrix, DAC mapping, pin contrasts, delays, clamps:
   `docs/zxr-v2/findings/02-inf-registry.md:86-95, 218-300`.
 - ZxR PCM devices/rates: `docs/zxr-v2/findings/08-gap-matrix.md:135-145`,

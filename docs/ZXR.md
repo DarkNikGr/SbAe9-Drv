@@ -29,7 +29,7 @@ The fork's module reports version `0.14.0-zxr`, so a dump is
 distinguishable from upstream `0.14.0` even when the `srcversion` differs.
 
 
-## Feature status (2026-12-05)
+## Feature status (2026-12-06)
 
 Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pending · ❌ not supported by the card · ➖ not a ZxR feature.
 
@@ -41,6 +41,9 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Speaker Config (2.0/2.1/4.0/4.1/5.1) | ✅ | DSP 0x80/0x04 values | — |
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
 | Speaker Distance (6 speakers) | ✅ | 100 cm = +2.937 ms, 500 cm = +14.687 ms (scale 1.000); 220 µs base for C/Sub/Rear | C/Sub/Rear jacks not looped |
+| Speaker Polarity Invert (6 switches, `0x96/0x29..0x2e`) | 🟡 | per-speaker 0/1 flag, default normal; sent inside the muted speaker block after levels and before delays | one Windows SCP trace to confirm the 0.0/1.0 payload; audible polarity test |
+| PMR1 `0x18b030` bit 4 (PDSNS) | 🟡 | boot read-modify-write, bit 3 (SNSP) untouched, logged at codec init | A/B power/analog behaviour against Windows |
+| CenterEQ / front centre position (`0x96/0x20`) | ➖ | documented gap: command known, Above/Below value encoding not decoded | a Windows trace before exposing any enum |
 | Bass Redirect + Crossover | ✅ | 80 Hz front drops 4.15 dB at XO 90; XO 60/90/200 = 1.19/4.15/16.02 dB | sub jack itself not looped |
 | Bass Redirect Sub Boost (`0x96/0x1e`) | 🟡 | Windows "Subwoofer Gain" checkbox; sent only with redirect on and an LFE layout | hardware A/B of the sub level |
 | Full-Range Front/Rear | ✅ | front on→off drops 4.15 dB with redirect on, 0.00 dB with redirect off; rear adds no front crosstalk | rear jack itself not looped |
@@ -277,15 +280,16 @@ absolute levels; compare each with the opposite channel and with the
 other pair. The per-channel checks used the AE-9 rear RCA input
 (`hw:AE9,3`), one ZxR output pair at a time.
 
-Bass redirection, crossover, per-speaker level/distance and full-range
-speaker controls are implemented for the Speakers output. They use the
-same DSP module `0x96` requests as upstream `patch_ca0132` for the ZxR
-(`QUIRK_ZXR`):
+Bass redirection, crossover, per-speaker level/distance/polarity and
+full-range speaker controls are implemented for the Speakers output. They
+use the same DSP module `0x96` requests as upstream `patch_ca0132` for the
+ZxR (`QUIRK_ZXR`):
 
 | Control | Request | Value |
 | --- | --- | --- |
 | `Speaker Level Front L/R, Center, Sub, Rear L/R Volume` | `0x21`..`0x26` | dB as IEEE-754 float, -12..+12 |
 | `Speaker Distance Front L/R, Center, Sub, Rear L/R` | `0x31`..`0x36` | seconds as float, 0..500 cm |
+| `Speaker Polarity Invert Front L/R, Center, Sub, Rear L/R Switch` | `0x29`..`0x2e` | 1.0 inverted, 0 normal; Speakers only, inside the mute |
 | `Bass Redirect Switch` | `0x15` | 1.0 on, 0 off |
 | `Bass Redirect Crossover` | `0x16` | Hz as float, 10..1000 |
 | `Bass Redirect Sub Boost Switch` | `0x1e` | 1.0 on, 0 off; only with redirect on and an LFE layout |
@@ -345,10 +349,32 @@ is in use.
 the extracted Windows data, so there is deliberately no preset control;
 enabling the switch may be inaudible or apply a firmware default.
 
-The speaker-tuning controls (levels, distances, redirect, crossover,
-full-range, sub boost) keep their values on every output, but only the
-Speakers output sends them to the DSP, inside the `0x96/0x3a` mute, and
-unmutes last. Headphones and Direct Stereo get no speaker-tuning writes;
+The six `Speaker Polarity Invert ... Switch` controls invert one speaker
+each through `0x96/0x29`..`0x2e` in the order Front L, Front R, Center,
+Sub, Rear L, Rear R. The request positions are proven by the Windows
+playback table, the SpeakerCalibrator parameter IDs (inverts 9..14) and
+the panel's own parameter names. The payload, 0.0 normal / 1.0 inverted,
+is a derived decode and still needs one Windows SCP trace; the
+evidence-backed default is therefore normal (off). The six values are
+stored on every output and sent with the speaker block only on Speakers,
+after the levels and before the delays, inside the `0x96/0x3a` mute.
+
+CenterEQ (`0x96/0x20`, the Windows "Front Center Channel Position"
+Above/Below setting) is **not** exposed. The command is known, but the
+value encoding is not decoded, so there is no guessed enum and the driver
+never writes `0x96/0x20`.
+
+At codec init the driver also reads PMR1 `0x18b030` and sets bit 4
+(PDSNS), preserving every other bit; bit 3 (SNSP) is left alone because
+the ZxR INF sets `PMR1_PDSNS=1` and not `PMR1_SNSP`. This matches the
+decoded Windows boot read-modify-write and does not copy the AE-9's
+`0x27`. The transition is logged once as
+`ZxR: PMR1 0x18b030 <old> -> <new> (PDSNS)`.
+
+The speaker-tuning controls (levels, distances, polarity, redirect,
+crossover, full-range, sub boost) keep their values on every output, but
+only the Speakers output sends them to the DSP, inside the `0x96/0x3a`
+mute, and unmutes last. Headphones and Direct Stereo get no speaker-tuning writes;
 switching back to Speakers sends the saved block. `Speaker EQ Switch`
 does reach both processed outputs. A `Speaker Config`
 change re-sends the block too. The 5.1 route itself (page-split BDL,

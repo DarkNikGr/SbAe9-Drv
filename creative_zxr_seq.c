@@ -512,18 +512,42 @@ static int zxr_wake_codec(struct creative_chip *chip)
 	return 0;
 }
 
+/*
+ * PMR1 / PDSNS. Windows' boot path (ctHda!0x9e88) reads chip register
+ * 0x18b030 and, because the ZxR INF sets PMR1_PDSNS=1 (and leaves
+ * PMR1_SNSP unset), sets bit 4 and writes it back without touching bit 3
+ * (13-dsp-command-map.md 3.6). Preserve every other bit and do not copy the
+ * AE-9's 0x27, which is that board's warm-state value. This is a ZxR-only
+ * helper: the AE-7/AE-9 path keeps its own cold-chipio sequence.
+ */
+static int zxr_pmr1(struct creative_chip *chip)
+{
+	u32 reg, new;
+	int err;
+
+	err = creative_dsp_chipio_read(chip, 0x18b030, &reg);
+	if (err)
+		return err;
+	/* A failed data read is reported as all ones by the transport. */
+	if (reg == U32_MAX)
+		return -EIO;
+	new = reg | BIT(4);
+	err = creative_dsp_chipio_write(chip, 0x18b030, new);
+	if (!err)
+		dev_info(chip->dev, "ZxR: PMR1 0x18b030 %#x -> %#x (PDSNS)\n",
+			 reg, new);
+	return err;
+}
+
 static int zxr_prepare_codec(struct creative_chip *chip)
 {
 	/*
 	 * Port D's 10 kOhm load stays off: ctHda.inf sets only the global
 	 * PortA10KOhmLoad=1 and never PortD10KOhmLoad, so the Windows ZxR
 	 * runs with port A enabled and port D disabled (ctHda!0x9e88).
-	 *
-	 * PMR1 0x18b030 is also left alone. Windows read-modify-writes bits
-	 * 3/4 from PMR1_PDSNS/PMR1_SNSP (INF: PDSNS=1, SNSP unset), but the
-	 * bit meanings come from the AE-7/AE-9 traces and no ZxR cold-start
-	 * capture exists; a blind RMW would change codec power state on an
-	 * unverified assumption. Kept as a documented parity gap.
+	 * PMR1 0x18b030 is programmed after the codec reset by zxr_pmr1(),
+	 * from the decoded Windows read-modify-write (bit 4 PDSNS=1, bit 3
+	 * SNSP untouched).
 	 */
 	static const u8 flags[] = {
 		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
@@ -554,6 +578,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	if (!err)
 		zxr_log_codec_power(chip, "after-reset", false);
 	err = err ?: zxr_mute_pins(chip);
+	err = err ?: zxr_pmr1(chip);
 	err = err ?: zxr_set_pin_configs(chip);
 	/*
 	 * Mic nodes that were already in D3 can remain asleep after the

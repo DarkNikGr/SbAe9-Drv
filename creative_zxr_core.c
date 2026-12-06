@@ -1142,7 +1142,8 @@ static void zxr_debugfs_init(struct creative_chip *chip)
 			    &zxr_dbg_jack_fops);
 }
 
-static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
+static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output,
+			    bool previous_valid)
 {
 	int err;
 
@@ -1157,13 +1158,17 @@ static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 		}
 		err = err ?: zxr_set_dsp_playback_ref(chip, false);
 		/*
-		 * Entering Direct from the same output leaves the relay, DAC2PORT
-		 * and headphone gain exactly as the processed path set them. Do
-		 * not re-drive that GPIO (or reset 600 Ohm); only a Direct entry
-		 * from the other output needs the relay switch.
+		 * Entering Direct from the same live output leaves the relay,
+		 * DAC2PORT and headphone gain exactly as the processed path set
+		 * them. Do not re-drive that GPIO (or reset 600 Ohm); only a
+		 * Direct entry from the other output, or from an output whose
+		 * setup failed, needs the relay switch. output_valid itself is
+		 * already clear for the switch, so the caller passes the
+		 * previous output's validity.
 		 */
-		if ((chip->zxr_direct_hp && chip->zxr_output == ZXR_HEADPHONES) ||
-		    (!chip->zxr_direct_hp && chip->zxr_output == ZXR_SPEAKERS))
+		if (previous_valid &&
+		    ((chip->zxr_direct_hp && chip->zxr_output == ZXR_HEADPHONES) ||
+		     (!chip->zxr_direct_hp && chip->zxr_output == ZXR_SPEAKERS)))
 			return err;
 		/* Unmute during prepare, once the new converter is ready. */
 		return err ?: (chip->zxr_direct_hp ?
@@ -1209,6 +1214,7 @@ static int zxr_output_put(struct snd_kcontrol *kc,
 	struct snd_pcm_runtime *runtime;
 	enum zxr_output previous;
 	bool previous_direct_hp;
+	bool previous_valid;
 	bool change_dac;
 	bool renegotiate;
 	int err, recovery, retries = 0;
@@ -1219,6 +1225,7 @@ retry:
 	mutex_lock(&chip->zxr_mutex);
 	previous = chip->zxr_output;
 	previous_direct_hp = chip->zxr_direct_hp;
+	previous_valid = chip->zxr_output_valid;
 	change_dac = (previous == ZXR_DIRECT) != (output == ZXR_DIRECT);
 	err = zxr_mixer_ready(chip);
 	if (err || (chip->zxr_output_valid && output == previous))
@@ -1285,7 +1292,7 @@ retry:
 		chip->zxr_direct_hp = previous == ZXR_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
 	zxr_outfx_xbass_swap(chip, previous, output);
-	err = zxr_apply_output(chip, output);
+	err = zxr_apply_output(chip, output, previous_valid);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,
 				     "ZxR: output switch to %s failed (%d); trying %s\n",
@@ -1295,7 +1302,7 @@ retry:
 				     previous == ZXR_HEADPHONES ? "Headphones" :
 				     previous == ZXR_SPEAKERS ? "Speakers" : "Direct");
 		chip->zxr_direct_hp = previous_direct_hp;
-		recovery = zxr_apply_output(chip, previous);
+		recovery = zxr_apply_output(chip, previous, false);
 		if (recovery) {
 			int stop_err, mute_err;
 
@@ -2181,7 +2188,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (clock_err)
 		err = clock_err;
 	else if (chip->zxr_output == ZXR_DIRECT)
-		err = zxr_apply_output(chip, ZXR_DIRECT);
+		err = zxr_apply_output(chip, ZXR_DIRECT, false);
 	else
 		err = zxr_setup_output(chip, chip->zxr_output == ZXR_SPEAKERS);
 	if (creative_ae9_dead(chip))

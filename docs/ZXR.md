@@ -242,10 +242,11 @@ channels to `0x14` was wrong, but it was not the cause of the `-EIO`.
 The processed PCM `hw:CARD=ZxR,DEV=0` accepts six channels in the Windows
 order `FL FR FC LFE RL RR` up to 96 kHz. Stereo keeps the 192 kHz option,
 and Direct Stereo stays stereo. Periods are no longer fixed: the PCMs offer
-256 bytes (64 S16 stereo frames) up to half of the BDL ring, 64 KiB
-playback and 16 KiB capture, in 128-byte steps. That covers 64/128/256-frame
-DAW buffers and large two-period rings; the 6-channel 12/24-byte frames no
-longer need a 12 KiB period.
+256 bytes (64 S16 stereo frames) up to 4 KiB per period, 2..32 periods and
+a 128 KiB ring, in 128-byte steps. That covers 64/128/256-frame DAW buffers,
+low-latency 6-channel playback and large rings; the 6-channel 12/24-byte
+frames no longer need a 12 KiB period, and periods above one page stay out
+so a page-split period cannot overflow the BDL.
 `Speaker Config` selects the DSP layout `2.0`, `2.1`, `4.0`, `4.1` or
 `5.1`. It changes DSP request `0x80/0x04` (`1`, `2`, `5`, `6`, `8`). On
 speakers, `2.0`/`2.1` open the front RCA pair; `2.1` and larger also open
@@ -715,8 +716,8 @@ significant bits in an `S32_LE` container and accepts two channel counts:
   order **FL FR FC LFE RL RR**, the format Windows reconfigures this
   endpoint to for its software encoder. The 5.1 output profile exposes it
   as "What U Hear 5.1"; `arecord -D hw:ZxR,2 -c 6 -r 48000 -f S32_LE`
-  works in any profile. Six channels use the 12 KiB period (a 4 KiB
-  period is not a whole 6-channel S32 frame); stereo keeps 4 KiB.
+  works in any profile. Six channels use the same 256 B..4 KiB period range
+  as stereo; the BDL page split handles the 12/24-byte frames.
 
 The 6-channel tap is the DSP's real speaker mix, not a software upmix:
 Windows runs no capture APO on this board (the INF's `CaptureAPO.AddReg`

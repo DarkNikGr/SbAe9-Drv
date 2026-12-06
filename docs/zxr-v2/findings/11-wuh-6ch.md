@@ -90,3 +90,14 @@ tests/zxr-v3-wuh.sh
 
 Expected: the six captured channels match the six played channels in
 order, each level-exact; a 4-channel request is refused.
+
+
+## Update after the merge (2026-12-06)
+
+The latency work replaced the fixed periods with a page-bounded range, so the
+`zxr_rule_period_by_ch()` 12 KiB rule was dropped. The merged driver exposes
+2/6 channels and 256 B..4 KiB periods (2..32 periods, 128 KiB ring); a
+4-period 8064-byte capture needs 11 page entries, so the shared capture BDL
+was raised to 64. Hardware proof with Speakers/5.1 and six per-channel tones
+(FL 300, FR 500, FC 700, LFE 50, RL 900, RR 1100 Hz) recorded on PCM 2 shows
+the discrete channels in Windows order FL FR FC LFE RL RR.

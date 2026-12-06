@@ -37,7 +37,7 @@
 #define CREATIVE_OPT_STREAM_TAG	3
 #define CREATIVE_PCM_CODEC_ADDR	1	/* main codec */
 #define CREATIVE_PCM_DAC_NID	0x02	/* front DSP DAC */
-#define CREATIVE_PCM_BDL_MAX		32	/* one entry per period */
+#define CREATIVE_PCM_BDL_MAX		64	/* page-split BDL entries */
 #define CREATIVE_PCM_BDL_SIZE		(CREATIVE_PCM_BDL_MAX * 16)
 
 /* playback buffer limit (preallocated per substream); also optical out and
@@ -2662,7 +2662,7 @@ static void creative_ae9_opt_new(struct creative_chip *chip)
 /* Capture BDL entries. The ZxR WUH 5.1 capture needs more than 8 page
  * entries for arbitrary period layouts (e.g. 8064-byte periods split at
  * 4 KiB boundaries); 16 also keeps the AE-9 capture path working. */
-#define CREATIVE_CAP_BDL_MAX		16
+#define CREATIVE_CAP_BDL_MAX		64
 
 /*
  * cap_bits: the recording's sample bits, 24 (default) or 32, as Windows'
@@ -3118,11 +3118,11 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 		 * the other ZxR PCMs: 256 bytes (64 S16 stereo frames) up to
 		 * two 8-entry rings (16 KiB), with the 128-byte BDL address
 		 * step added below. */
-		runtime->hw.buffer_bytes_max = CREATIVE_CAP_BDL_MAX * SZ_4K;
+		runtime->hw.buffer_bytes_max = 32 * SZ_4K;
 		runtime->hw.period_bytes_min = 256;
-		runtime->hw.period_bytes_max = CREATIVE_CAP_BDL_MAX * SZ_4K / 2;
+		runtime->hw.period_bytes_max = SZ_4K;
 		runtime->hw.periods_min = 2;
-		runtime->hw.periods_max = CREATIVE_CAP_BDL_MAX;
+		runtime->hw.periods_max = 32;
 	} else {
 		runtime->hw.buffer_bytes_max = CREATIVE_PCM_BUF_MAX;
 		runtime->hw.period_bytes_min = 1024;

@@ -19,20 +19,29 @@
  * per period. This makes any frame-aligned period work, not only 4 KiB
  * multiples: the 6-channel 12/24-byte frames no longer force 12 KiB.
  *
- * The range follows the BDL, not a fixed value: playback has
- * CREATIVE_PCM_BDL_MAX (32) one-page entries, capture CREATIVE_CAP_BDL_MAX
- * (8), so the largest two-period ring is 64 KiB playback and 16 KiB
- * capture. The 256-byte floor is 64 frames of S16 stereo (512 bytes for
- * S32, 768/1536 bytes for 6 channels), which covers the 64/128/256-frame
- * ASIO-sized buffers. Periods step by 128 bytes because a BDL entry
- * address must be 128-byte aligned; with the frame size this also keeps
- * every split entry aligned for the DSP slots.
+ * The range is bounded by the BDL page-split budget: a period is at most
+ * one page (4 KiB), the ring is up to 32 periods (128 KiB), and the BDL
+ * allows 64 entries (two per period when a boundary falls mid-page). The
+ * 256-byte floor is 64 frames of S16 stereo (512 bytes for S32, 768/1536
+ * bytes for 6 channels), which covers the 64/128/256-frame ASIO-sized
+ * buffers. Periods step by 128 bytes because a BDL entry address must be
+ * 128-byte aligned; with the frame size this also keeps every split entry
+ * aligned for the DSP slots.
  */
 #define ZXR_BDL_ENTRY_BYTES	SZ_4K
 #define ZXR_PERIOD_BYTES_MIN	256
 #define ZXR_PERIOD_BYTES_STEP	128
-#define ZXR_PERIOD_BYTES_MAX	(CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES / 2)
-#define ZXR_CAP_PERIOD_BYTES_MAX (CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES / 2)
+/* One page per period keeps the BDL page-split bounded; large rings come
+ * from up to 32 periods, so low latency and 128 KiB buffers both work. */
+#define ZXR_PERIOD_BYTES_MAX	SZ_4K
+#define ZXR_PERIODS_MAX		32
+#define ZXR_BUFFER_BYTES_MAX	(ZXR_PERIODS_MAX * SZ_4K)
+/* Capture periods stay <= one page: a larger arbitrary period can split
+ * into many BDL entries and overflow the ring. Low-latency small periods
+ * and large buffers (32 periods) both remain available. */
+#define ZXR_CAP_PERIOD_BYTES_MAX SZ_4K
+#define ZXR_CAP_PERIODS_MAX 32
+#define ZXR_CAP_BUFFER_BYTES_MAX (ZXR_CAP_PERIODS_MAX * SZ_4K)
 #define ZXR_RATE_MAX_6CH	96000
 
 /* Windows' 5.1 order: FL FR FC LFE RL RR. Pin 0x10 carries C/LFE and
@@ -64,11 +73,11 @@ static const struct snd_pcm_hardware zxr_pcm_hardware = {
 	.rate_max = 96000,
 	.channels_min = 2,
 	.channels_max = 2,
-	.buffer_bytes_max = CREATIVE_PCM_BDL_MAX * ZXR_BDL_ENTRY_BYTES,
+	.buffer_bytes_max = ZXR_BUFFER_BYTES_MAX,
 	.period_bytes_min = ZXR_PERIOD_BYTES_MIN,
 	.period_bytes_max = ZXR_PERIOD_BYTES_MAX,
 	.periods_min = 2,
-	.periods_max = CREATIVE_PCM_BDL_MAX,
+	.periods_max = ZXR_PERIODS_MAX,
 };
 
 static bool zxr_optical_available(struct creative_chip *chip);
@@ -176,8 +185,8 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 		return err;
 	*hw = zxr_pcm_hardware;
 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
-		hw->periods_max = CREATIVE_CAP_BDL_MAX;
-		hw->buffer_bytes_max = CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES;
+		hw->periods_max = ZXR_CAP_PERIODS_MAX;
+		hw->buffer_bytes_max = ZXR_CAP_BUFFER_BYTES_MAX;
 		hw->period_bytes_max = ZXR_CAP_PERIOD_BYTES_MAX;
 	}
 	switch (path) {
@@ -882,7 +891,7 @@ static void zxr_wuh_pcm_free(struct snd_pcm *pcm)
 
 static void zxr_wuh_pcm_init(struct creative_chip *chip)
 {
-	size_t buffer = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * ZXR_BDL_ENTRY_BYTES);
+	size_t buffer = ae9_dma_size(chip, ZXR_CAP_BUFFER_BYTES_MAX);
 	struct snd_pcm *pcm;
 	int err;
 

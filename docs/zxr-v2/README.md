@@ -35,5 +35,7 @@ docs/zxr-v2/
   README.md          this file
   TASKS.md           wave board and 10 roles
   findings/          one report per agent
-  parity-matrix.md   final feature/behavior comparison (generated from 08)
+  findings/08-gap-matrix.md    wave-1 ranked gaps (superseded)
+  findings/15-final-parity.md  current definitive parity status and
+                               definition of done
 ```

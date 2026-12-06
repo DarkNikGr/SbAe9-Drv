@@ -1,5 +1,10 @@
 # 08 — Linux parity gap matrix (ZxR v2, wave 1)
 
+> **Superseded 2026-12-06 (wave 7).** This wave-1 matrix is kept for its
+> evidence trail and stable IDs. The current, definitive status is
+> [`15-final-parity.md`](15-final-parity.md); do not add new gaps here, and
+> use the §7 supersession map there for the state of each P1/P2 ID.
+
 Owner: Linux parity analyst (agent 8). Read-only on hardware, driver, SBC and
 AudioMon. Only this file was written. The live card was inspected with
 `amixer -c ZxR scontrols/contents/cget`, `/proc/asound/ZxR/*` and `lspci`

@@ -3351,7 +3351,7 @@ static void creative_log_state(struct creative_chip *chip, const char *when)
 static int dma_pad = -1;
 
 /* posted_flush: -1 = auto (on behind an ASMedia bridge), 0 = off, 1 = on;
- * see creative_ae9.h */
+ * see creative.h */
 
 static int posted_flush = -1;
 module_param(posted_flush, int, 0444);

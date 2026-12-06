@@ -780,8 +780,8 @@ if [ "$DO_REMOVE" = 1 ]; then
 fi
 
 # --- install -------------------------------------------------------------
-VER=$(sed -n 's/^#define CREATIVE_AE9_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/creative_ae9.h")
-[ -n "$VER" ] || { echo "no CREATIVE_AE9_DRV_VERSION in creative_ae9.h" >&2; exit 1; }
+VER=$(sed -n 's/^#define CREATIVE_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/creative.h")
+[ -n "$VER" ] || { echo "no CREATIVE_DRV_VERSION in creative.h" >&2; exit 1; }
 
 if [ -n "$ZXR_BDF_OPT" ]; then
 	ZXR_BDF=$ZXR_BDF_OPT
@@ -827,18 +827,17 @@ done	# leftovers
 
 DEST=/usr/src/$NAME-$VER
 # Include the experimental board sources pulled in by the common objects.
-sources=("$SRC"/Makefile "$SRC"/creative_ae[79]*.c "$SRC"/creative_ae[79]*.h "$SRC"/ca0132_regs.h)
-if compgen -G "$SRC/creative_zxr*.c" >/dev/null; then
-	sources+=("$SRC"/creative_zxr*.c)
-fi
+sources=("$SRC"/Makefile "$SRC"/creative*.c "$SRC"/creative*.h "$SRC"/ca0132_regs.h)
 if is_dry; then
 	echo "  mkdir -p $DEST"
 	printf '  cp %s %s/\n' "${sources[*]}" "$DEST"
+	echo "  cp -r $SRC/cards $DEST/"
 	printf '  sed PACKAGE_VERSION=%s %s/dkms.conf > %s/dkms.conf\n' "$VER" "$SRC" "$DEST"
 	echo "  dkms add -m $NAME -v $VER"
 else
 	mkdir -p "$DEST"
 	cp "${sources[@]}" "$DEST"/
+	cp -r "$SRC/cards" "$DEST/"
 	sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$DEST/dkms.conf"
 	dkms add -m "$NAME" -v "$VER"
 fi
@@ -870,6 +869,8 @@ for k in "${kernels[@]}"; do
 		continue
 	fi
 	rm -f "/lib/modules/$k/extra/$NAME.ko"	# the hand-copied one
+	# the module's old AE-9 name must not shadow the generic one
+	rm -f "/lib/modules/$k/updates/$NAME-ae9.ko" "/lib/modules/$k/extra/$NAME-ae9.ko"
 	# one failed kernel doesn't stop the others
 	if dkms build -m "$NAME" -v "$VER" -k "$k" && dkms install -m "$NAME" -v "$VER" -k "$k" --force; then
 		built=$((built + 1))

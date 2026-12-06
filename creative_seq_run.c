@@ -1058,7 +1058,7 @@ static void hu_dac(struct creative_chip *chip, u8 group, u8 reg, u8 val)
 }
 
 /*
- * A head-unit frame (struct creative_hu_frame, creative_ae9.h): f0 <command>
+ * A head-unit frame (struct creative_hu_frame, creative.h): f0 <command>
  * <length> <length bytes> f7, its UART protocol (i2c.c; the commands are
  * decoded in docs/DECODED-SEQUENCES.md). One frame and its reply (not used
  * here); < 0: no reply.

@@ -90,7 +90,7 @@ the wrong size, or is the AE-9 image (`90ba1de2…`); the known-good ZxR
 image is `dcf71cab…`.
 
 `sudo scripts/dkms-install.sh --remove` takes it all out of DKMS and
-removes the boot wiring this script installed (the ZxR modprobe option and
+removes the boot wiring this script installed (the ZxR modprobe override and
 rules, the PipeWire profile set/path, the shared modules-load and dracut
 omit). It leaves the AE-9's own `00-ae9-override.rules`/`ae9-override.conf`
 and profile alone, and does not delete `/lib/firmware` (including
@@ -161,7 +161,8 @@ the shared `snd_hda_intel` fallback, plus
 `/etc/udev/rules.d/89-zxr-pipewire.rules`,
 `/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf` and
 `.../paths/creative-zxr-output.conf`. `--dry-run` prints the exact writes.
-The udev rule matches by IDs, so moving the card only needs a re-run.
+The udev rule and the modprobe override match by IDs, so moving the card to
+another slot does not need a re-run.
 
 - The early load matters: loaded by udev alone, the DSP's first start failed
   on 11 of 26 cold boots (0 of 150 loaded early).

@@ -31,8 +31,9 @@
 # /usr/local/bin/zxr-ddl-bridge (mode 755) and records it in the
 # installed-files manifest. The bridge is never started as a service here;
 # docs/INSTALL-FROM-SOURCE.md shows the opt-in systemd --user unit.
-# The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
-# matches by IDs, so moving the card only needs a re-run. --remove deletes
+# The PCI address is read with `lspci -D -d 1102:0012` only to report and
+# find the card; the udev rule and the modprobe override match by IDs, so
+# moving the card to another slot needs no re-run. --remove deletes
 # only files this script installed (or adopted) and leaves the AE-9's own
 # files, /lib/firmware and the mixer state alone.
 #
@@ -59,7 +60,7 @@ Usage: scripts/dkms-install.sh [--dry-run] [--check | --remove] [KERNEL...]
 
 Install this tree's snd-hda-codec-creative-ae9 as a DKMS module for the
 running kernel and every kernel with headers, and when a ZxR is present its
-boot wiring (modprobe option, udev rules, PipeWire profile/path, dracut
+boot wiring (modprobe override, udev rules, PipeWire profile/path, dracut
 omit, early-load file).
 
   (no option)    install; KERNEL... limits it to those kernels

@@ -192,12 +192,15 @@ static int z_master_switch_put(struct snd_kcontrol *kc,
 	changed = was_muted != !on;
 	chip->z.muted = !on;
 	err = z_set_volume(chip, chip->z.volume);
+	/* Direct has no DAC amp in its path: mute its analog pin as well. */
+	err = err ?: z_direct_mute_sync(chip);
 	if (err) {
 		/* A partial write can leave one DAC muted: put the old state
 		 * back before reporting the failure.
 		 */
 		chip->z.muted = was_muted;
 		z_set_volume(chip, chip->z.volume);
+		z_direct_mute_sync(chip);
 	} else {
 		err = changed;
 	}

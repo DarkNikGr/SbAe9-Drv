@@ -467,6 +467,7 @@ bool z_is_card(const struct creative_chip *chip, enum z_card_id id);
 /* Card hooks implemented in cards/z/zxr/ (one per bound Z-family board). */
 int z_set_volume(struct creative_chip *chip, const u8 volume[2]);
 int z_select_direct_output(struct creative_chip *chip, bool hp);
+int z_direct_mute_sync(struct creative_chip *chip);
 
 static inline bool z_has_cap(const struct creative_chip *chip, u32 cap)
 {

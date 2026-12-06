@@ -225,6 +225,33 @@ static int z_apply_infx(struct creative_chip *chip,
 static int z_outfx_restore(struct creative_chip *chip, bool speakers);
 static int z_headphone_config(struct creative_chip *chip);
 
+/*
+ * Master Playback Switch is the DAC amp mute, and the Direct converter 0x06
+ * has no hardware volume or mute. The analog pin is the only mute that
+ * reaches a Direct stream, so desktop mute (which the output path maps to
+ * the Master switch) has to park that pin. Outside Direct the DAC amp mute
+ * already applies and this is a no-op.
+ */
+int z_direct_mute_sync(struct creative_chip *chip)
+{
+	if (!creative_is_zxr(chip) || chip->z.output != Z_OUTPUT_DIRECT)
+		return 0;
+	if (chip->z.muted)
+		return z_set_output_pin(chip, zxr_direct_pin(chip), 0);
+	if (!chip->z.output_valid)
+		return 0;
+	return chip->zxr.direct_hp ? zxr_enable_acm_hp_pins(chip) :
+				     zxr_enable_rca_pins(chip);
+}
+
+/* Reopen the ACM pin, respecting the Master mute when it carries Direct. */
+static int zxr_enable_acm_hp_pin(struct creative_chip *chip)
+{
+	if (chip->z.output == Z_OUTPUT_DIRECT)
+		return z_direct_mute_sync(chip);
+	return z_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
+}
+
 /* Direct Stereo's own output, independent of the Output Select value. */
 static const char * const zxr_direct_output_names[] = { "Headphones", "Speakers" };
 
@@ -279,8 +306,7 @@ static int zxr_direct_output_put(struct snd_kcontrol *kc,
 	}
 	chip->zxr.direct_hp = hp;
 	err = hp ? zxr_select_acm_hp(chip) : zxr_select_rca(chip);
-	err = err ?: (hp ? zxr_enable_acm_hp_pins(chip) :
-			   zxr_enable_rca_pins(chip));
+	err = err ?: z_direct_mute_sync(chip);
 	if (err) {
 		int recovery = z_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
 
@@ -288,8 +314,7 @@ static int zxr_direct_output_put(struct snd_kcontrol *kc,
 		chip->zxr.direct_hp = was_hp;
 		recovery = recovery ?: (was_hp ? zxr_select_acm_hp(chip) :
 						  zxr_select_rca(chip));
-		recovery = recovery ?: (was_hp ? zxr_enable_acm_hp_pins(chip) :
-						  zxr_enable_rca_pins(chip));
+		recovery = recovery ?: z_direct_mute_sync(chip);
 		if (recovery)
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: Direct output recovery failed (%d)\n",
@@ -394,8 +419,7 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 	if (was_valid && high == was_high) {
 		/* Off can reopen the pin after a failed change. */
 		if (!high) {
-			err = z_set_output_pin(chip, ZXR_ACM_HP_PIN,
-						 ZXR_HEADPHONE_PIN_ON);
+			err = zxr_enable_acm_hp_pin(chip);
 			if (err)
 				goto notify;
 		}
@@ -415,8 +439,7 @@ static int zxr_headphone_gain_put(struct snd_kcontrol *kc,
 			goto recover_low;
 	}
 	err = zxr_set_headphone_gain(chip, high);
-	err = err ?: z_set_output_pin(chip, ZXR_ACM_HP_PIN,
-					ZXR_HEADPHONE_PIN_ON);
+	err = err ?: zxr_enable_acm_hp_pin(chip);
 	if (err)
 		goto recover_low;
 	err = changed;
@@ -426,8 +449,7 @@ recover_low:
 	/* An unverified pin enable may have taken effect. Mute again first. */
 	recovery = z_set_output_pin(chip, ZXR_ACM_HP_PIN, 0);
 	recovery = recovery ?: zxr_set_headphone_gain(chip, false);
-	recovery = recovery ?: z_set_output_pin(chip, ZXR_ACM_HP_PIN,
-						  ZXR_HEADPHONE_PIN_ON);
+	recovery = recovery ?: zxr_enable_acm_hp_pin(chip);
 	if (recovery) {
 		chip->zxr.hp_gain_valid = false;
 		dev_warn_ratelimited(chip->dev,
@@ -949,9 +971,7 @@ int z_bind_playback(struct creative_chip *chip, u16 format,
 		if (!err && binding != (u32)tag << 4)
 			err = -EIO;
 		err = err ?: zxr_direct_route(chip, rate);
-		err = err ?: (chip->zxr.direct_hp ?
-			      zxr_enable_acm_hp_pins(chip) :
-			      zxr_enable_rca_pins(chip));
+		err = err ?: z_direct_mute_sync(chip);
 		if (err) {
 			int detach = z_unbind_playback(chip);
 

@@ -3920,4 +3920,4 @@ static void creative_pcm_free(struct snd_pcm *pcm)
 
 /* the AE-7 (experimental): its pcm part, on this file's helpers */
 #include "cards/ae/ae7/ae7_pcm.c"
-#include "cards/z/zxr/zxr_pcm.c"
+#include "cards/z/z_pcm.c"

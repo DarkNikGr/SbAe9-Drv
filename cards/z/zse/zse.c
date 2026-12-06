@@ -24,7 +24,7 @@ static int zse_bringup(struct creative_chip *chip)
 
 static int zse_pcm_init(struct creative_chip *chip)
 {
-	return -EOPNOTSUPP;
+	return z_pcm_init_base(chip);	/* PCM 0 only, Z default profile */
 }
 
 static int zse_controls_add(struct creative_chip *chip)

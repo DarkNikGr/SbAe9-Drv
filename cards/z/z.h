@@ -21,7 +21,29 @@ struct creative_chip;
 struct snd_kcontrol;
 struct snd_pcm;
 struct snd_pcm_runtime;
+struct creative_xcap;
 struct zxr_outfx;
+
+/* PCM device map and limits. A card descriptor may point at its own row;
+ * a NULL descriptor uses the Z/Zx/Z SE default (PCM 0/2/3/4, no Direct). */
+struct z_pcm_profile {
+	u8 direct_pcm;		/* 0xff = absent */
+	u8 optical_in_pcm;
+	u8 optical_out_pcm;
+	u8 passthrough_pcm;	/* 0xff = absent */
+	u8 wuh_pcm;		/* 0xff = absent */
+	u8 pcm0_channels;	/* 2 or 6 */
+	unsigned int rate_max;	/* stereo playback max */
+	unsigned int rate_max_6ch;
+	u32 rates;		/* common SNDRV_PCM_RATE_* bits */
+	bool pcm0_capture;	/* PCM 0 has the capture direction */
+	bool main_optical;	/* codec 1 optical, not DBpro */
+	bool wuh_6ch;		/* What U Hear exposes 5.1 */
+	const char *tag;	/* dmesg prefix, e.g. "ZxR" */
+	const char *pcm0_name;	/* NULL = use the card shortname */
+	const char *wuh_name;
+	const struct creative_xcap *(*xcap_desc)(unsigned int i);
+};
 
 enum z_card_id {
 	Z_CARD_Z,
@@ -274,6 +296,7 @@ struct z_card_desc {
 	const char	*driver_id;	/* card->driver, e.g. SB-ZxR */
 	u32		z_caps;		/* Z_CAP_* only; never CREATIVE_CAP_* */
 	const struct z_fx_profile *fx;	/* card-only InFX/FX profile, NULL = none */
+	const struct z_pcm_profile *pcm;	/* NULL = Z/Zx/Z SE default */
 	const struct z_pincfg *pincfg;
 	unsigned int	pincfg_count;
 	const struct z_gpio *gpio;
@@ -301,6 +324,7 @@ struct z_card_desc {
 extern const struct z_card_desc z_cards[];
 extern const unsigned int z_card_count;
 extern const struct z_fx_profile zxr_fx_profile;
+extern const struct z_pcm_profile zxr_pcm_profile;
 
 const struct z_card_desc *z_card_by_pci(u16 subsys);
 const struct z_card_desc *z_card_by_codec(u32 ssid);
@@ -309,6 +333,12 @@ struct creative_chip;
 
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 const struct z_card_desc *z_card(const struct creative_chip *chip);
+int z_pcm_init_base(struct creative_chip *chip);
+const struct z_pcm_profile *z_pcm_profile(const struct creative_chip *chip);
+const struct creative_xcap *z_pcm_xcap_desc(const struct creative_chip *chip,
+					    unsigned int i);
+unsigned int z_pcm_xcap_idx_for_device(const struct creative_chip *chip,
+				       unsigned int device);
 int z_load_firmware(struct creative_chip *chip);
 int z_send_type_verbs(struct creative_chip *chip,
 		      const u32 *card_verbs, size_t card_n);

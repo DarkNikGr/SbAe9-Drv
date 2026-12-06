@@ -8,16 +8,18 @@
 # CARD is an optional ALSA card id or number. Without it the first Z/Zx/Z SE
 # card is used; a ZxR is deliberately ignored.
 #
-# This is the S0-S2 gate from docs/dev/reverse/05m-zse-matrix.md:
-#   - module/opt-in/override state and expected dmesg lines;
-#   - /proc/asound PCM map (0/2/3/4, 1/6 absent, 5 optional);
+# This is the S1-S4 gate from docs/dev/reverse/05m-zse-matrix.md:
+#   - module/opt-in/override state, z_probe_ready bit 4 and exact dmesg;
+#   - /proc/asound PCM map: pcm0p only at S1/S2 (pcm0c absent); PCM
+#     2/3/4 at S3/S4, 1/6 absent, 5 optional;
 #   - minimal amixer controls and forbidden AE/ZxR names.
 #
 # It never writes to the card, never plays audio and never reloads a module.
 #
 # Environment:
 #   Z_PROBE_STAGE=S1|S2|S3|S4   default S2
-#       S1/S2: PCM 0 and Master controls only; PCM 2/3/4 absent = SKIP.
+#       S1/S2: PCM 0 playback (pcm0p) + Master controls only; pcm0c
+#              must be absent; PCM 2/3/4 absent = SKIP.
 #       S3/S4: PCM 2c/3c/4p required; PCM 5 optional = SKIP.
 #   Z_MODEL=Z|Zx|ZSE            override model detection for diagnostics.
 #   Z_REQUIRE_OPTIN=0           do not fail a bound card whose opt-in
@@ -220,19 +222,50 @@ N|n|0) fail "z_family opt-in is 0 but the card is bound" ;;
 *) fail "z_family has unexpected value '$ZOPT'" ;;
 esac
 
+ZPR=
+for p in /sys/module/${MOD}/parameters/z_probe_ready \
+	 /sys/module/snd_hda_codec_creative/parameters/z_probe_ready; do
+	[ -r "$p" ] || continue
+	ZPR=$(cat "$p")
+	break
+done
+case "$ZPR" in
+"")
+	fail "z_probe_ready parameter is not exposed (C8b/C8c missing)"
+	;;
+*[!0-9]*)
+	fail "z_probe_ready has unexpected value '$ZPR'"
+	;;
+*)
+	if [ $((ZPR & 4)) -ne 0 ]; then
+		pass "z_probe_ready has the Z SE bit 4 (value $ZPR)"
+	else
+		fail "z_probe_ready value $ZPR lacks the Z SE bit 4"
+	fi
+	;;
+esac
+
 # --- dmesg ---------------------------------------------------------------
 
 if DMESG=$(dmesg 2>/dev/null); then
-	if printf '%s\n' "$DMESG" | grep -qE 'first-probe opt-in enabled|z_family=1'; then
-		pass "dmesg shows the Z first-probe opt-in"
+	dm_lit() { printf '%s\n' "$DMESG" | grep -qF -- "$1"; }
+	dm_re() { printf '%s\n' "$DMESG" | grep -qE -- "$1"; }
+
+	if dm_lit 'Sound Blaster Z SE detected: first-probe opt-in enabled'; then
+		pass "dmesg: Z SE first-probe opt-in"
 	else
 		if [ "$REQUIRE_OPTIN" = 1 ]; then
-			fail "dmesg has no first-probe/opt-in line"
+			fail "dmesg has no 'Sound Blaster Z SE detected: first-probe opt-in enabled'"
 		else
 			skip "dmesg opt-in line not found (diagnostic mode)"
 		fi
 	fi
-	if printf '%s\n' "$DMESG" | grep -q 'Z: codec-type Zx, 37 dwords'; then
+	if dm_re 'Z SE: GCAP 0x[0-9a-fA-F]+, STATESTS 0x[0-9a-fA-F]+, output SD base 0x[0-9a-fA-F]+'; then
+		pass "dmesg: Z SE GCAP/STATESTS/output SD base"
+	else
+		fail "dmesg: missing 'Z SE: GCAP 0x..., STATESTS 0x..., output SD base 0x...'"
+	fi
+	if dm_lit 'Z: codec-type Zx, 37 dwords'; then
 		pass "dmesg: 37-dword Zx codec-type table"
 	else
 		TV=$(cat "/sys/module/${MOD}/parameters/type_verbs" 2>/dev/null || true)
@@ -242,22 +275,32 @@ if DMESG=$(dmesg 2>/dev/null); then
 			fail "dmesg: missing 'Z: codec-type Zx, 37 dwords'"
 		fi
 	fi
-	if printf '%s\n' "$DMESG" | grep -qE 'main codec confirmed|SSID 0x11020028'; then
+	if dm_lit 'Z SE: main codec confirmed (SSID 0x11020028)'; then
 		pass "dmesg: Z SE main codec confirmed"
 	else
-		fail "dmesg: missing Z SE codec confirmation (11020028)"
+		fail "dmesg: missing 'Z SE: main codec confirmed (SSID 0x11020028)'"
 	fi
-	if printf '%s\n' "$DMESG" | grep -qE 'DSP ready \(ctefx\.bin|DSP ready'; then
-		pass "dmesg: DSP ready"
+	if dm_lit 'Z SE: DSP ready (ctefx.bin, 0x40004 = 1)'; then
+		pass "dmesg: Z SE DSP ready"
 	else
-		fail "dmesg: missing DSP ready"
+		fail "dmesg: missing 'Z SE: DSP ready (ctefx.bin, 0x40004 = 1)'"
 	fi
-	if printf '%s\n' "$DMESG" | grep -qE 'SB-ZSE|Sound Blaster Z SE'; then
-		pass "dmesg: card registration/model"
+	if dm_lit 'Z SE: PCM 0 path ready (stage 2)'; then
+		pass "dmesg: Z SE PCM 0 path ready (stage 2)"
 	else
-		fail "dmesg: no SB-ZSE/Sound Blaster Z SE line"
+		fail "dmesg: missing 'Z SE: PCM 0 path ready (stage 2)' (need z_hw_stage=2)"
 	fi
-	if printf '%s\n' "$DMESG" | grep -qE 'WARNING:|BUG:|Call Trace|DSP initialisation failed|did not start'; then
+	if dm_re 'IRQ [0-9]+ registered'; then
+		pass "dmesg: IRQ registered"
+	else
+		fail "dmesg: missing 'IRQ N registered'"
+	fi
+	if dm_lit 'Z SE: first-probe card registered (no debugfs yet)'; then
+		pass "dmesg: Z SE first-probe card registered"
+	else
+		fail "dmesg: missing 'Z SE: first-probe card registered (no debugfs yet)'"
+	fi
+	if dm_re 'WARNING:|BUG:|Call Trace|DSP initialisation failed|did not start|Z SE: main codec rejected|HDA/codec probe failed|Z SE: codec setup failed|Z SE: output switch failed|codec SSID .* not supported'; then
 		fail "dmesg contains a warning/BUG/bring-up failure"
 	else
 		pass "dmesg: no WARN/BUG/bring-up failure in the tail"
@@ -270,10 +313,15 @@ fi
 
 pcm_exists() { [ -e "/proc/asound/$CARD/$1" ]; }
 
-if pcm_exists pcm0p && pcm_exists pcm0c; then
-	pass "PCM 0 playback+capture registered"
+if pcm_exists pcm0p; then
+	pass "PCM 0 playback registered (pcm0p)"
 else
-	fail "PCM 0 playback/capture missing"
+	fail "PCM 0 playback missing (pcm0p)"
+fi
+if pcm_exists pcm0c; then
+	fail "PCM 0 capture (pcm0c) present; C5's Z default profile is playback-only"
+else
+	pass "PCM 0 capture (pcm0c) absent"
 fi
 
 if pcm_exists pcm1p; then
@@ -299,7 +347,7 @@ if [ "$STAGE" = S3 ] || [ "$STAGE" = S4 ]; then
 else
 	for p in pcm2c pcm3c pcm4p; do
 		if pcm_exists "$p"; then
-			skip "$p present already; S3 check not required at $STAGE"
+			fail "$p present at $STAGE; S1/S2 expect PCM 2/3/4 absent"
 		else
 			skip "$p absent at $STAGE (S3)"
 		fi
@@ -364,6 +412,18 @@ else
 		for c in "FX " "Speaker Level" "Speaker Distance" \
 			"Speaker Polarity" "Mic EQ"; do
 			has_prefix "$c" && fail "control group beyond minimal $STAGE: $c"
+		done
+		# Exact S1/S2 set: the two Master controls, plus Card Model when
+		# this amixer build lists card-interface controls. The Z family
+		# pcm_init returns before the AE bit-depth/capture controls.
+		while IFS= read -r c; do
+			case "$c" in
+			''|"Master Playback Volume"|"Master Playback Switch"|"Card Model") ;;
+			*) fail "unexpected $STAGE control: $c" ;;
+			esac
+		done <<< "$CTL_NAMES"
+		for c in "PCM Bit Depth" "Capture Bit Depth"; do
+			has_ctl "$c" && fail "AE/generic bit-depth control exposed: $c"
 		done
 	else
 		for c in "Optical Out Playback Switch" "Optical Out Mirror Switch"; do

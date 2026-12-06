@@ -157,8 +157,7 @@ Direct, line-in, ZxR pincfg/optical/profile data).
 
 The family files keep only the descriptor pointer/ops hooks; the data lives
 in the card folder. R3 must also move the card-only uppercase macros listed
-above, otherwise the audit still flags them after the data move (the
-published 03i patch moved tables/profiles only; see §R3).
+above; the published 03i data move does not clear them all (see §R3).
 
 ## C. Keep as-is
 
@@ -172,12 +171,13 @@ published 03i patch moved tables/profiles only; see §R3).
 
 ## Implementation order
 
-R2 landed first as `b358a62`; R1 is the next rename commit, then R3, then
-the `creative_zxr_*` decision. Each step is its own commit; no behavior
+R2 landed first as `b358a62`; R1 then landed as `71e446d` (post-basis),
+taking the audit from 688 to 183. R3 is the next rename commit, then the
+`creative_zxr_*` decision. Each step is its own commit; no behavior
 change. The audit is expected to **FAIL** after R1 and R3; only R3 plus R5
 (or an explicit audit exemption) is expected to pass.
 
-### R1 — family `ZXR_*` macros/enums/types → `Z_*`
+### R1 — family `ZXR_*` macros/enums/types → `Z_*` (applied after this basis as `71e446d`)
 
 Driver files:
 
@@ -213,7 +213,8 @@ Work list on the current `b358a62` tree:
 | `cards/z/z_cards.c` | 0 | 0 |
 | **total** | **152** | **523** |
 
-Expected audit: **FAIL, 183 offending lines** = 181 token + 2 include:
+Audit after R1 (observed at `71e446d`): **FAIL, 183 offending lines** =
+181 token + 2 include:
 
 | File | token | include | total |
 | --- | ---: | ---: | ---: |
@@ -248,10 +249,10 @@ z_cards.c ZXR_Z_CAPS
 
 The pre-R2 R1 patch (`01n-r1-rebased.md`) does not apply to `b358a62`: on
 a clean archive, `git apply --check` fails for all 11 files it touches.
-Use `01o-r1-remaining.md` instead: it is the remaining R1 rebased over R2,
-reports `git apply --check` exit 0 on `b358a62`, and measures **183**
-offending lines (181 token + 2 include), matching the forecast above. It
-is a proposal, not a committed state at this basis.
+`01o-r1-remaining.md` was the remaining R1 rebased over R2; it reports
+`git apply --check` exit 0 on `b358a62` and measures **183** offending
+lines (181 token + 2 include), matching the forecast above. It landed after
+this basis as `71e446d`; a run at that commit reports 183.
 
 ### R2 — family `zxr_*` functions/types → `z_*` (applied `b358a62`)
 
@@ -352,8 +353,8 @@ R3 cannot reach `PASS` by itself. The 29 lines are the family API
 
 Reaching 29 also assumes the card helpers (`zxr_direct_*`, ACM/RCA,
 line-in, optical, BAR2) are reached through ops rather than called
-directly from family code; the published 03i patch moves only the
-tables/profiles and does not add those hooks.
+directly from family code; the published 03i is a data move and does not
+add those hooks.
 
 The rebased `03i-r3-move.md` (stacked on C7b/C7c + R2, against `b358a62`)
 applies with `git apply --check` exit 0. It is a **data-move only**: it
@@ -395,12 +396,12 @@ tests/z-family-names.sh ; echo "exit=$?"
   per offending line. The list can be fed directly to the R1/R3/R5
   workstreams; `token` and `include` are the two hit kinds.
 
-Current tree at `b358a62` (R2 applied): **FAIL**, exit 1, **688**
+At commit `b358a62` (R2 applied): **FAIL**, exit 1, **688**
 offending lines (686 token + 2 include). Expected intermediate results:
-**183** after R1 (181 token + 2 include) and **29** after R3. `PASS`
-needs R5 or an explicit `creative_zxr_` exemption. Do not treat those
-intermediate results as regressions.
+**183** after R1 (181 token + 2 include, observed at `71e446d`) and **29**
+after R3. `PASS` needs R5 or an explicit `creative_zxr_` exemption. Do not
+treat those intermediate results as regressions.
 
-The separate R1 patch in `01o-r1-remaining.md` measures **183** on a clean
-`b358a62` worktree, which matches the forecast. It is a proposal, not a
-committed state at this basis.
+R1 landed after this basis as `71e446d` and the audit there reports
+**183**, matching the forecast. R3 is the next rename commit; its data-move
+proposal alone leaves 572.

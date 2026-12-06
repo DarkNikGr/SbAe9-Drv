@@ -2,12 +2,11 @@
 
 Status: evidence dashboard, 2026-12-06. Read-only on driver source; no QEMU.
 Basis: source tree `b358a62` (`z: rename family zxr_* functions/types to
-z_* (R2)`). C7b/C7c are committed in `5b840f3`; R2 is the latest source
-commit (`7f782ec` is docs-only over it). The name audit is **FAIL, 688**
-offending lines at this basis. The R1/R3 and C6c+C8b work is proposal-only:
-`01n`/`04k` predate R2 and do not apply; the rebased `01o` (R1), `03i`
-(R3 data move) and `02n` (C6c+C8b over R2) are not committed. No driver
-source was edited for this report.
+z_* (R2)`). C7b/C7c are committed in `5b840f3`. The audit at this basis is
+**FAIL, 688** offending lines. After this report's basis, R1 landed as
+`71e446d` (audit **183**) and docs as `e5da74a`; the R3 data move (`03i`)
+and C6c+C8b (`02n`) remain proposals. No driver source was edited for this
+report.
 
 This page separates **implemented/verified** from **planned/pending**.
 Descriptors, plans, stubs and clean builds are not support.
@@ -38,7 +37,7 @@ Descriptors, plans, stubs and clean builds are not support.
 | C6c | not in `b358a62` | remaining `prepare_codec`/`route_init`/pin-config hooks and Z SE `seq_hw` data |
 | C8b | not in `b358a62` | real Z SE bring-up/PCM0/Master controls |
 | C8c | not in `b358a62` | probe hardening, refusal paths, S1/S2 |
-| R1/R3/R5 naming | not in `b358a62` | R2 landed first; 688 audit lines remain (see RENAMES.md) |
+| R1/R3/R5 naming | R1 `71e446d`; R3/R5 pending | R2 basis 688; R1 183; R2+R3 data move 572; PASS needs R3+R5 (see RENAMES.md) |
 
 C6b2 is applied: it moved the capture/mic/WUH and route group into
 `cards/z/z_seq.c`, added `struct z_seq_hw`/`struct z_seq_ops`, and filled
@@ -65,7 +64,7 @@ report. R2 does not change any card's readiness.
 
 | Card | PCI / codec | State | Evidence | Blocking item |
 | --- | --- | --- | --- | --- |
-| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | R2 commit records a clean build and 74 controls/293 acceptance PASS; source audit at `b358a62` is FAIL 688; last independently recorded full acceptance 288 PASS at `9b484f9`, not rerun after C3–C6b2/R2 | rerun full acceptance at `b358a62`; R1/R3/R5 audit debt |
+| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | R2 commit message records 74 controls/293 acceptance PASS; source audit at `b358a62` is FAIL 688; last independently recorded full acceptance 288 PASS at `9b484f9`, not rerun after C3–C6b2/R2 | rerun full acceptance at `b358a62`; R1/R3/R5 audit debt |
 | **Z SE** | `0012:0028` / `11020028` | **scaffolding; PCM0 base wired, no probe** | C8a selects it; C5 `zse_pcm_init` calls `z_pcm_init_base`; C6b2 family helpers exist but Z SE `seq_hw` is NULL; `zse_identify`/`zse_bringup`/`zse_controls_add`/`zse_shutdown` are stubs; bit 4 clear; no card | C6c, C8b, C8c; then S1 |
 | **Z** | `0012:0023/0024/0027` / `11020023/24/27` | **refused, pending** | descriptors only; `z_pci_match` accepts ZxR and (with `z_family`) Z SE only; no board ops; no `seq_hw` | after Z SE S1–S4: open 0023/24/27, board ops, family data, S1–S4 |
 | **Zx** | `0012:0025` / `11020025` | **refused, pending** | descriptors only; no `cards/z/zx/` ACM code; no `seq_hw`; bit 2 clear | after Z SE S1–S4: open 0025, ACM/FP quirks, S1–S4 |
@@ -91,32 +90,33 @@ descriptor, a build pass, or the `z_family` option as support.
 | Optical/DDL | implemented (DBpro) | pending | pending | pending |
 | Suspend/reload | implemented for ZxR | blocked | blocked | blocked |
 | Config/udev | ZxR active | dormant | dormant | dormant; z-enable refuses |
-| Probe test | smoke PASS | SKIP | SKIP | SKIP |
+| Probe test | smoke PASS (last recorded) | SKIP | SKIP | SKIP |
 
 ## 4. Next commits
 
-Two workstreams. Nothing below is committed in `b358a62`. `01n` (R1) and
-`04k` (C6c+C8b) predate R2 and fail `git apply --check` on a clean
-`b358a62` archive; the rebased `01o` (R1), `03i` (R3 data move) and `02n`
-(C6c+C8b) apply to `b358a62` in temporary worktrees. `02n` also records a
-clean build and static gates; none was runtime-tested. No driver source was
-changed by this report and no QEMU/VM was used.
+R1 is now committed as `71e446d` (post-basis, audit 183), so the remaining
+rename work is R3 and R5. The card patch `04k` predates R2 and fails
+`git apply --check` on a clean `b358a62` archive; the rebased `03i` (R3
+data move) and `02n` (C6c+C8b) apply in temporary worktrees. `02n` also
+records a clean build and static gates; none was runtime-tested. No driver
+source was changed by this report and no QEMU/VM was used.
 
 ### 4.1 Rename / audit
 
-1. **R1 — family `ZXR_*` → `Z_*`** (`01o-r1-remaining.md`). 152 distinct
-   family names / 523 audit lines in `z.h`, `z_core.c`, `z_fx.c`, `z_pcm.c`,
-   `z_seq.c` and `z/z_route.c`; card-only `ZXR_*` and the `zxr/` call sites
-   stay or follow the rename. Expected audit: **183** (181 token + 2
-   include), confirmed by the proposal in a temp tree. Gate: `make -j4`; no
+1. **R1 — family `ZXR_*` → `Z_*` (applied `71e446d`, post-basis)**.
+   152 distinct family names / 523 audit lines on `b358a62` in `z.h`,
+   `z_core.c`, `z_fx.c`, `z_pcm.c`, `z_seq.c` and `z/z_route.c`;
+   card-only `ZXR_*` and the `zxr/` call sites stay or follow the rename.
+   Audit after R1: **183** (181 token + 2 include). Gate: `make -j4`; no
    behavior change; ZxR regression gate.
 2. **R3 — move ZxR-only data/functions to `cards/z/zxr/`**
-   (`03i-r3-move.md`). The rebased data-move patch applies to `b358a62`
-   but leaves the two includes and audits at **572** without R1. The
-   forecast of **29** assumes R1 first, the 80 lowercase + 72 card-only
-   uppercase lines cleared, the card helpers reached through ops, and the
-   include-order move; `03i` records a `pcm.o` statics blocker for that
-   include move. Gate: build; ZxR 74 scontrols and PCM map unchanged.
+   (`03i-r3-move.md`). The version rebased over R2 applies to `b358a62`
+   but audits at **572** without R1; since R1 is now `71e446d`, `03i`
+   needs a second rebase. The forecast of **29** assumes R1 first, the 80
+   lowercase + 72 card-only uppercase lines cleared, the card helpers
+   reached through ops, and the include-order move; `03i` records a
+   `pcm.o` statics blocker for that include move. Gate: build; ZxR 74
+   scontrols and PCM map unchanged.
 3. **R4 — audit gate**. `tests/z-family-names.sh` is **not** PASS at 29;
    do not call the family files renamed until R5 (or an explicit
    exemption) lands.
@@ -131,7 +131,7 @@ changed by this report and no QEMU/VM was used.
 C7b/C7c are already committed as `5b840f3`; they are not next.
 
 1. **C6c — finish the family sequence API and add Z SE `seq_hw`**
-   (bundled with C8b in `04k`).
+   (bundled with C8b in `02n`).
    - Move `zxr_set_pin_configs`, `zxr_prepare_codec`, `zxr_route_init` and
      `zxr_restore_processed_route` to `z_seq.c`; replace card calls with
      `seq_ops` (`set_pin_configs`, `pmr1`, `mute_pins`, `setup_output`,
@@ -141,14 +141,16 @@ C7b/C7c are already committed as `5b840f3`; they are not next.
      DSP-ref and card tables in `zxr_seq.c`.
    - Add the Z SE `seq_hw` row (pins/streams/RCA/clock values from 04b/04c).
      Without it, family paths see `NULL` and return `-EOPNOTSUPP`/skip.
-   - Rebase over R1/R2/R3 and use the renamed `z_*` names; the 04k patch
-     re-introduces `zxr_*`/`ZXR_*` in `z_bringup.c`/`z_seq.c` and would
-     raise the audit count again.
+   - Rebase over R1/R2/R3 and use the renamed `z_*` names. The rebased
+     `02n` keeps the R2 names, but adds **21** audit lines (709 at
+     R2+C6c/C8b) in `z_bringup.c` (+9), `z_seq.c` (+8), `z_cards.c`
+     (+6, `zxr_seq_ops`) and `z_core.c` (−2); R3 must account for the new
+     `z_bringup.c`.
    - Gate: ZxR bring-up/routes/capture; full acceptance; dmesg order
      unchanged (`before-reset`, `after-reset`, `after-mic-d0`, PMR1, DSP
      ready). No Z SE card is expected here.
 
-2. **C8b — real Z SE bring-up/PCM0/Master** (same `04k` patch).
+2. **C8b — real Z SE bring-up/PCM0/Master** (same `02n` patch).
    - Add/consume the family helpers `z_identify_codec`, `z_hda_start`,
      `z_bringup_minimal`, `z_master_controls_add` and `z_shutdown`;
      replace `zse_identify`, `zse_bringup`, `zse_controls_add` and
@@ -164,7 +166,7 @@ C7b/C7c are already committed as `5b840f3`; they are not next.
    - Gate: S1 (05m) on a Z SE card: codec `11020028`, `SB-ZSE`, PCM0
      **playback** at 48 kHz, Master volume/mute readback, no AE/ZxR
      controls, `z_probe_ready` bit 4 set, no WARN/BUG. `pcm0c` is SKIP,
-     not PASS: the Z default profile has `pcm0_capture = false` (04k
+     not PASS: the Z default profile has `pcm0_capture = false` (02n
      §6.5), so the old 05m pcm0p+pcm0c requirement must be corrected.
 
 3. **C8c — probe hardening and S1/S2**.
@@ -229,9 +231,12 @@ from descriptors.
 | Check | Command | Result |
 | --- | --- | --- |
 | Name audit | `tests/z-family-names.sh` | **FAIL**: 688 offending lines (686 token + 2 include), 9 files/2 clean at `b358a62` |
-| Name audit forecast | same | 183 after R1; 29 after R3 (`creative_zxr_*` only); PASS needs R5/exemption |
-| Patch apply-check | `git apply --check` on a `b358a62` archive | R1 (`01n`), R3 (`03i`) and C6c+C8b (`04k`) all **fail**; regenerate |
-| Build | `make -j4` | not rerun for this report; R2 commit message records a clean build |
+| Name audit after R1 | `tests/z-family-names.sh` at `71e446d` | **FAIL**: 183 offending lines (181 token + 2 include), 9 files/3 clean |
+| Name audit after R3 | forecast | 29 token lines (`creative_zxr_*` only); PASS needs R5/exemption |
+| Patch apply-check | `git apply --check` on a `b358a62` archive | `01n` and `04k` **fail** (pre-R2); rebased `01o`, `03i` and `02n` apply (temp trees) |
+| C6c+C8b build | `make -j4` in a `02n` temp tree | rc 0, no error/warning; static gates only, module not loaded |
+| C6c+C8b audit | `tests/z-family-names.sh` on `02n` tree | FAIL 709 (688 + 21); expected R1/R3 backlog |
+| Build | `make -j4` | not rerun for this report; no build result is claimed for `b358a62` |
 | z_probe_ready | `/sys/module/snd_hda_codec_creative/parameters/z_probe_ready` | last observed `8` (ZxR); `z=no zx=no zse=no`; not re-read |
 | Smoke | `tests/z-family-smoke.sh` | last recorded PASS on ZxR: 74 controls, 48 kHz playback, 4 capture devices |
 | Probe test | `tests/z-family-probe.sh` | SKIP 77: no Z/Zx/Z SE card; ZxR ignored |
@@ -246,7 +251,10 @@ from descriptors.
 
 All audit/apply-check rows are source-only: no build, module load, hardware
 or QEMU. Rows marked "last observed/recorded" are carried forward, not
-re-measured at `b358a62`.
+re-measured at `b358a62`. R1 landed after this basis as `71e446d`; a run
+there reports **183**. The 688 row is the requested `b358a62` (R2) basis.
+Numbers are per named commit; uncommitted R3 work in the shared checkout is
+not included.
 
 Gates:
 
@@ -285,15 +293,17 @@ is not a PASS for promotion.
 
 ## 8. Sources
 
-- Commits: `b358a62` (R2), `5b840f3` (C7b/C7c), `2d64fe7` (C6b2),
-  `3cde4f2` (audit test), `0c554f0`, `2810bf4`, `1399292`, `4622b3a`,
-  `fe412d2`, `9303988`, `eeeb096`, `81057cf`.
+- Commits: `71e446d` (R1, post-basis), `e5da74a` (docs), `b358a62` (R2),
+  `5b840f3` (C7b/C7c), `2d64fe7` (C6b2), `3cde4f2` (audit test),
+  `0c554f0`, `2810bf4`, `1399292`, `4622b3a`, `fe412d2`, `9303988`,
+  `eeeb096`, `81057cf`.
 - Root/code: `creative_core.c` (`z_family`, `z_probe_ready`),
   `cards/z/z_pcm.c`, `z_core.c`, `z_seq.c`, `z_cards.c`, `z_fx.c`,
   `z_dsp.c`, `zse/zse.c`, `zxr/*`; `cards/common/creative_board.h`.
 - Tests: `tests/z-family-names.sh`, `tests/z-family-{probe,smoke,controls,config}.sh`,
   `tests/z-enable-guard.sh`, `tests/z-enable-test.sh`,
   `tests/zxr-acceptance.sh`.
-- Plans/notes: `01n-r1-rebased.md`, `02m-r2-rename.md`, `03i-r3-move.md`,
-  `04k-c6c-c8b-combined.md`, `04g-c8-bringup.md`, `05m-zse-matrix.md`,
-  `05q-z-enable-guard.md`, `05s-c8c.md`.
+- Plans/notes: `01n-r1-rebased.md`, `01o-r1-remaining.md`,
+  `02m-r2-rename.md`, `02n-c6c-c8b-over-r2.md`, `03i-r3-move.md`,
+  `04k-c6c-c8b-combined.md`, `04l-s1-pcm0p.md`, `04g-c8-bringup.md`,
+  `05m-zse-matrix.md`, `05q-z-enable-guard.md`, `05s-c8c.md`.

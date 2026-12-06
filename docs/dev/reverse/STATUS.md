@@ -5,11 +5,11 @@ Each writes only its own file; the driver stays untouched while they run.
 
 | # | Session | Output | State |
 |---|---------|--------|-------|
-| 1 | `ses_db2dd299effd292raawxKcNOUC` (new) | 01..01o, [01p-r1-audit.md](01p-r1-audit.md) | R1 applied; R3 audit running |
-| 2 | `ses_db2dd299effe52DxSl17tRvUGL` (new) | 02..02n, [02o-c6c-c8b-over-r1r2.md](02o-c6c-c8b-over-r1r2.md) | C6c/C8b over R1+R2 running |
-| 3 | `ses_db3773844ffe6xZYZXe5Qq1ojZ` | 03..03h, [03i-r3-move.md](03i-r3-move.md) | 3i running (R3) |
-| 4 | `ses_db2dd299cffeyrlqbhX7X79NMK` (new) | 04..04l, [04m-s1-runbook.md](04m-s1-runbook.md) | S1 runbook running |
-| 5 | `ses_db2e55a94ffe6kAC1BUAtbqU0I` (new) | 05..05v, [04l-s1-pcm0p.md](04l-s1-pcm0p.md) | R2 audit/readiness running |
+| 1 | `ses_db2d4e803ffeRFqF0Ih1PwlzWM` (new) | 01..01p, probe test | R1 applied; S1 probe fake-root tests running |
+| 2 | `ses_db2d4ffafffezdpnQ3VRn0bH4N` (new) | 02..02o, [02p-c6c-c8b-over-r3.md](02p-c6c-c8b-over-r3.md) | C6c/C8b over R3 running |
+| 3 | `ses_db2d4ffaeffe2AJF1vve2jsk9M` (new) | 03..03i, [03j-r3-remainder.md](03j-r3-remainder.md) | R3 data done; R3 remainder running |
+| 4 | `ses_db2d4ffacffe0kpaQcvhuNI1Mo` (new) | 04..04m, [04n-r5-creative-zxr.md](04n-r5-creative-zxr.md) | R5 rename plan running |
+| 5 | `ses_db2d4ffabffef2xjRW3mUFpgmi` (new) | 05..05w, readiness | R3 readiness running |
 
 When a stream finishes, its row is updated and the next task is assigned to
 the same session, so the five stay open until the Z-family cards are done.

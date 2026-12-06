@@ -40,7 +40,7 @@ The rest of `02b` uses that meaning.
 
 | Item | Current state | Evidence |
 | --- | --- | --- |
-| Z descriptors | present for Z (3 IDs), Zx, Z SE, ZxR | `cards/z/z_cards.c:38-110` |
+| Z descriptors | present for Z (3 IDs), Zx, Z SE, ZxR | `cards/z/z_cards.c:45-103` |
 | Z binding | **not bound**; `z_family.c` includes the ZxR unit and `z/z.c` only | `cards/z/z_family.c`; `z/z.c:1-8` |
 | ZxR controls | added by `zxr_add_controls()` / `zxr_add_playback_controls()` | `creative_core.c:4091`, `:4152` |
 | non-ZxR path | currently `ae_controls_add()`, `creative_fx_controls_add()`, `ae_cv_controls_add()` | `creative_core.c:4093-4110` |
@@ -54,6 +54,9 @@ and `DAC Filter` on a Z card. The table below is the required target.
 ---
 
 ## 2. ALSA mixer controls
+
+The `#` column is a row reference, not a `numid` order or a per-card count;
+the ordered list is §5. Rows marked `Z3` do not exist on ZxR and vice versa.
 
 Legend for “Presence”:
 
@@ -85,13 +88,13 @@ host-only/app data (no driver control).
 | 12 | `ACM 600 Ohm Gain` | BOOLEAN | 0/1 | 0 | O | ZxR | `zxr/zxr.c` |
 | 13 | `Mic Monitor Playback Switch` | BOOLEAN | 0/1 | 0 | M | all | `z_core.c` |
 | 14 | `Mic Monitor Playback Volume` | INTEGER, 1 ch | 0..100 | 100 | M | all | `z_core.c` |
-| 15 | `Input Select` (planned name) | ENUMERATED | Z3: front mic / front aux / rear line-in (3); ZxR: 1 mux | [?] | M | Z3 | `z_core.c` + `z/z.c` |
+| 15 | `Input Select` (planned name) | ENUMERATED | Z3: front mic / front aux / rear line-in (3); not exposed on ZxR (1 hardware mux) | [?] | M | Z3 | `z_core.c` + `z/z.c` |
 
 Notes:
 
 - `Optical Out *` exist on ZxR only when the DBpro/optical path is available
   (`creative_spdif_add_controls()`, `cards/common/pcm.c:882-892`,
-  `cards/zxr/zxr_pcm.c:1039`). For Z/Zx/Z SE they are the planned
+  `cards/z/zxr/zxr_pcm.c:1039`). For Z/Zx/Z SE they are the planned
   main-codec S/PDIF equivalent. Defaults are the `spdif_out=true`,
   `optical_mirror=false` globals (`cards/common/pcm.c:708`, `:717`).
 - `Rear RCA In Mute Switch` is DBpro PCM 6 only; 1 means the pin is enabled
@@ -224,11 +227,14 @@ ZxR.
 | --- | --- | --- | --- | --- | --- | --- |
 | `IEC958 Playback Default` | IEC958, iface PCM, device 4 | AES0–3 | AES0 `CON_NOT_COPYRIGHT` | P | ZxR; Z3 planned optical | `z_pcm.c` / `cards/common/pcm.c` |
 | `IEC958 Playback Con Mask` | IEC958, iface PCM, device 4, RO | AES0 bits | — | P | ZxR; Z3 planned optical | `z_pcm.c` / `cards/common/pcm.c` |
-| `Card Model` | ENUMERATED, iface CARD, 1 item, RO | item = `Sound Blaster Z`, `Zx`, `Z SE`, `ZxR` | 0 | J/RO | all | `creative_core.c:3280-3290` |
+| `Card Model` | ENUMERATED, iface CARD, 1 item, RO | item = `Sound Blaster Z`, `Zx`, `Z SE`, `ZxR` | 0 | CARD/RO | all | `creative_core.c:3280-3290` |
 
 `Card Model` is added last in the probe and is also visible on ZxR
 (`creative_core.c:4147`). It is one item, not the control’s card-name enum.
 The ZxR string is `"Sound Blaster ZxR"`; Z is `"Sound Blaster Z"`; etc.
+Because it is `SNDRV_CTL_ELEM_IFACE_CARD`, it is not one of the 85 mixer
+elements; some `amixer` versions omit iface-CARD items from `scontrols` and
+all show it in `amixer contents` (listed separately in §5.1).
 
 ---
 
@@ -380,20 +386,35 @@ not a 10-band curve. The driver currently exposes only
 | `Speaker Distance` base | family control | ZxR 220 µs; Z3 198 µs |
 | 600 Ω, DBpro, I²S/ASI | — | ZxR (`zxr.c`, `zxr_pcm.c`) |
 
+### 4.7 Host-only / app-only
+
+| Item | Why not an ALSA mixer control | Where it belongs |
+| --- | --- | --- |
+| Encoder / DDL / DTS | Windows endpoint/`IEncoderLibrary`; driver only carries presence IDs and the non-audio stream | `sbc` encoder/DDL bridge; PCM 5 only |
+| Mixer faders | WASAPI/endpoint volume; no SoundCore/SCP level | host app |
+| Command profiles (25) | app JSON; commits effect values through the mixer | generic app data |
+| Command EQ presets (35) | app JSON; driver has only 10 curves + `Custom` | generic app data |
+| `VoiceEq` mic-EQ presets (11) | app JSON; no driver preset selector | Z/Z SE app data |
+| `SpeakerEqConfigs` model list (33) | app JSON/ini; driver has only the enable/bypass bit | Z SE app data |
+| LED/lighting | Command’s HID path is AE5/AE5Plus only; no Z control in 3.4.98 | hardware/out of scope |
+| `Headphone Gain` (AE enum) | AE host/DAC trim, not a Z control | AE only |
+
 ---
 
 ## 5. Golden `amixer scontrols` lists
 
-`amixer scontrols` prints the elements in `numid` order. The order below is
-the order the current probe adds them: optical controls first (PCM init),
-then the core/ZxR block, `Card Model`, the effect block, output/monitor,
-speaker tuning, then `Headphone Jack` and `Master Playback Switch` last.
+`amixer scontrols` prints the mixer elements in `numid` order. The order
+below is the order the current probe adds them: optical controls first (PCM
+init), then the core/ZxR block, the effect block, output/monitor, speaker
+tuning, then `Headphone Jack` and `Master Playback Switch` last. `Card Model`
+is added between the core and effect blocks but is iface CARD, so it is listed
+separately.
 
-### 5.1 ZxR (86 elements, current source)
+### 5.1 ZxR (85 `scontrols` + `Card Model`, current source)
 
-Conditional: the two `Optical Out *` and PCM 3/4/5/6 lines exist only when
-the DBpro/optical path is available; `Headphone Jack`/`Direct Output` exist
-with the ZxR ACM/Direct caps.
+Conditional: the two `Optical Out *` mixer elements and the PCM 3/4/5/6
+devices exist only when the DBpro/optical path is available;
+`Headphone Jack`/`Direct Output` exist with the ZxR ACM/Direct caps.
 
 ```text
 Simple mixer control 'Optical Out Playback Switch',0
@@ -423,7 +444,6 @@ Simple mixer control 'Mic EQ Band 5 Capture Volume',0
 Simple mixer control 'Mic EQ Band 6 Capture Volume',0
 Simple mixer control 'Mic EQ Band 7 Capture Volume',0
 Simple mixer control 'ACM 600 Ohm Gain',0
-Simple mixer control 'Card Model',0
 Simple mixer control 'FX Surround Switch',0
 Simple mixer control 'FX Surround Volume',0
 Simple mixer control 'FX Dialog Plus Switch',0
@@ -484,10 +504,12 @@ Simple mixer control 'Headphone Jack',0
 Simple mixer control 'Master Playback Switch',0
 ```
 
-`amixer contents` additionally shows `IEC958 Playback Default` and
-`IEC958 Playback Con Mask` on PCM device 4 (iface PCM, not `scontrols`).
+`amixer contents` additionally shows the iface-CARD `Card Model` (one item,
+`Sound Blaster ZxR`) and the iface-PCM `IEC958 Playback Default` /
+`IEC958 Playback Con Mask` on PCM device 4. These are separate from the 85
+mixer elements above.
 
-### 5.2 Z / Zx / Z SE (83 elements target)
+### 5.2 Z / Zx / Z SE (82 `scontrols` target + `Card Model`)
 
 Use the ZxR block with these changes:
 
@@ -502,10 +524,96 @@ Use the ZxR block with these changes:
 7. Keep both `Optical Out *` controls for the main-codec S/PDIF path.
 8. PCM 1 (`Direct Stereo`) and PCM 6 (DBpro RCA) are absent from §3.2.
 
-The resulting common ordered block is the ZxR block minus the four names
-above, plus `Input Select` after `Capture Switch` (or immediately after
-`Output Select`; the app only needs the name, not a fixed numid). For Zx, add
-`Headphone Jack` if the ACM jack is confirmed.
+The resulting common ordered block (82 `scontrols`) is:
+
+```text
+Optical Out Playback Switch
+Optical Out Mirror Switch
+Master Playback Volume
+Mic Gain Capture Volume
+Capture Volume
+Capture Switch
+Input Select
+Enable InFX Capture Switch
+Noise Reduction Capture Switch
+Noise Reduction Capture Volume
+Acoustic Echo Cancellation Capture Switch
+Mic Smart Volume Capture Switch
+Mic Smart Volume Capture Volume
+Voice Focus Capture Switch
+Voice Focus Capture Volume
+Voice Morphing Capture Switch
+Voice Morphing Preset Capture Enum
+Mic EQ Capture Switch
+Mic EQ Band 0 Capture Volume
+Mic EQ Band 1 Capture Volume
+Mic EQ Band 2 Capture Volume
+Mic EQ Band 3 Capture Volume
+Mic EQ Band 4 Capture Volume
+Mic EQ Band 5 Capture Volume
+Mic EQ Band 6 Capture Volume
+Mic EQ Band 7 Capture Volume
+FX Surround Switch
+FX Surround Volume
+FX Dialog Plus Switch
+FX Dialog Plus Volume
+FX Smart Volume Switch
+FX Smart Volume Volume
+FX Smart Volume Mode
+FX Crystalizer Switch
+FX Crystalizer Volume
+EQ Switch
+EQ Pre-gain Volume
+EQ 31Hz Volume
+EQ 62Hz Volume
+EQ 125Hz Volume
+EQ 250Hz Volume
+EQ 500Hz Volume
+EQ 1kHz Volume
+EQ 2kHz Volume
+EQ 4kHz Volume
+EQ 8kHz Volume
+EQ 16kHz Volume
+FX Bass Crossover (10 Hz)
+FX Bass Switch
+FX Bass Volume
+SBX Switch
+EQ Preset
+Speaker Config
+Scout Mode
+Output Select
+Mic Monitor Playback Switch
+Mic Monitor Playback Volume
+Speaker Level Front L Volume
+Speaker Level Front R Volume
+Speaker Level Center Volume
+Speaker Level Sub Volume
+Speaker Level Rear L Volume
+Speaker Level Rear R Volume
+Speaker Distance Front L
+Speaker Distance Front R
+Speaker Distance Center
+Speaker Distance Sub
+Speaker Distance Rear L
+Speaker Distance Rear R
+Bass Redirect Switch
+Bass Redirect Crossover
+Full-Range Front Speakers
+Full-Range Rear Speakers
+Bass Redirect Sub Boost Switch
+Speaker EQ Switch
+Speaker Polarity Invert Front L Switch
+Speaker Polarity Invert Front R Switch
+Speaker Polarity Invert Center Switch
+Speaker Polarity Invert Sub Switch
+Speaker Polarity Invert Rear L Switch
+Speaker Polarity Invert Rear R Switch
+Master Playback Switch
+```
+
+Z and Z SE use this block exactly. For Zx, add `Headphone Jack` before
+`Master Playback Switch` if the ACM jack is confirmed. `Card Model` is outside
+this block (iface CARD) on every card.
 
 ### 5.3 App names/aliases (SBC)
 
@@ -554,8 +662,9 @@ These are AE-only in the current tree (`cards/ae/*`) and must be absent from
 | PCM names `AE-9 Analog`, `AE-7 Analog`, `AE-9 What U Hear`, `AE-7 What U Hear` | AE PCM namespace |
 
 Also do not expose AE capability flags on Z: `CREATIVE_CAP_HEAD_UNIT`,
-`CREATIVE_CAP_CODEC2`, `CREATIVE_CAP_ES9038`, `AE9_DIAG`, `AE9_MIC`,
-`CREATIVE_CAP_DIRECT` (except ZxR), or AE DSD/384 kHz paths.
+`CREATIVE_CAP_CODEC2`, `CREATIVE_CAP_ES9038`, `CREATIVE_CAP_AE9_DIAG`,
+`CREATIVE_CAP_AE9_MIC`, `CREATIVE_CAP_MIC_MON`, `CREATIVE_CAP_DIRECT` (except
+ZxR), or AE DSD/384 kHz paths.
 
 `Master Playback Volume`, `Master Playback Switch`, `Capture Volume`,
 `Mic Gain Capture Volume`, `Mic Monitor Playback Switch`, `Output Select`,
@@ -594,7 +703,7 @@ Current source line index:
 | PCM names/order | `zxr_pcm.c:914-1074`; xcaps `:1190-1202` |
 | Card Model | `creative_core.c:3280-3290`, `:4147` |
 | Current ZxR/AE gating | `creative_core.c:4091-4110`, `:4152` |
-| Z descriptors/caps | `cards/z/z_cards.c:36-110`; `z.h:14-24` |
+| Z descriptors/caps | `cards/z/z_cards.c:36-43`, `:45-103`; `z.h:21-30` |
 
 ---
 
@@ -632,7 +741,8 @@ Current source line index:
 
 | Item | Z | Zx | Z SE | ZxR |
 | --- | --- | --- | --- | --- |
-| Controls (count) | 83 target | 83/84 target * | 83 target | 86 current |
+| `scontrols` mixer elements | 82 target | 82/83 target * | 82 target | 85 current |
+| + `Card Model` (iface CARD) | 1 | 1 | 1 | 1 |
 | Direct Stereo / PCM 1 | — / [?] | — / [?] | — / [?] | yes |
 | 600 Ω `ACM 600 Ohm Gain` | — | — | — | yes |
 | `Headphone Jack` | [?] | [?] | [?] | yes |
@@ -645,12 +755,15 @@ Current source line index:
 | SpeakerEq model list | — | — | 33 files | — |
 | Command LED page | no | no | no | no |
 
-\* Zx may gain `Headphone Jack` if its ACM jack detect is confirmed.
+\* Zx may gain `Headphone Jack` if its ACM jack detect is confirmed, giving
+83 `scontrols` + `Card Model`.
 
-## Appendix B — Why the ZxR count is 86, not 83
+## Appendix B — Why the ZxR count is 85 `scontrols`, not 83
 
-`02-command.md` said “83 mixer elements”. The 83 are the `zxr_add_controls()`
-+ `zxr_add_playback_controls()` elements. The current probe also adds two
-optical mixer controls in `creative_zxr_pcm_init()` and `Card Model` in
-generic probe, for 86 `amixer scontrols` entries. The 83-count remains valid
-for the ZxR effect/capture/playback block only.
+The earlier ZxR inventory (`trace/OURS.md` §1) said “83 mixer elements”.
+The 83 are the `zxr_add_controls()` + `zxr_add_playback_controls()` elements.
+The current probe also adds two
+optical mixer controls in `creative_zxr_pcm_init()`, giving 85 `scontrols`.
+`Card Model` is iface CARD, so it is an additional `amixer contents` element,
+not a `scontrols` element. The 83-count remains valid for the ZxR
+effect/capture/playback block only.

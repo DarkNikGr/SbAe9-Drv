@@ -568,7 +568,10 @@ struct creative_chip {
 	/* the board (creative_board.h): last, so no field above moves */
 	const struct creative_board	*board;
 	struct ae7_state	ae7;
-	struct zxr_state	zxr;
+	union {
+		struct z_state	z;
+		struct z_state	zxr;	/* temporary alias during the split */
+	};
 };
 
 extern const struct creative_board creative_board_zxr;

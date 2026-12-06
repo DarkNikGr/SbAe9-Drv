@@ -7,8 +7,15 @@
 #define __CREATIVE_Z_H
 
 #include <linux/bits.h>
+#include <linux/mutex.h>
+#include <linux/spinlock.h>
 #include <linux/types.h>
 #include <sound/memalloc.h>
+
+struct snd_kcontrol;
+struct snd_pcm;
+struct snd_pcm_runtime;
+struct zxr_outfx;
 
 enum z_card_id {
 	Z_CARD_Z,
@@ -107,6 +114,84 @@ struct zxr_infx_state {
 	s16 value[ZXR_INFX_COUNT];
 };
 
+
+/* Family Z state (chip->z; chip->zxr is the temporary alias). */
+struct z_state {
+	struct mutex		mutex;
+	spinlock_t		start_lock; /* PCM START versus route changes */
+	struct zxr_retained_dma	retained[ZXR_PCM_COUNT];
+	bool			in_reset; /* confirmed GCTL reset; under mutex */
+	bool			codec_valid;
+	bool			streams_touched;
+	bool			irq_registered;
+	bool			optical_ready;
+	bool			optical_touched;
+	bool			optical_retry_blocked;
+	bool			optical_nonaudio;
+	enum zxr_output		output; /* under mutex */
+	bool			output_valid; /* under start_lock */
+	bool			processed_route_ready; /* under mutex */
+	u8			src_clock; /* last verified clock, 0 if unknown */
+	u8			playback_nid; /* tag programmed or attempted */
+	bool			direct_cleanup; /* Direct pin and stream 0x14 */
+	bool			direct_hp; /* Direct follows Headphones (ACM) */
+	enum zxr_dsp_playback_ref dsp_playback_ref; /* under mutex */
+	u8			dsp_ref_floor; /* count without our reference */
+	u8			dsp_ref_bindings; /* active 0x05 and 0x0b */
+	u8			volume[2]; /* HDA amp steps, under mutex */
+	/* Master Playback Switch: DAC amp mute bit, independent of the stored
+	 * volume. Under mutex.
+	 */
+	bool			muted;
+	u8			speaker_cfg; /* enum zxr_speaker_cfg, under mutex */
+	bool			hp_high_gain; /* under mutex */
+	bool			hp_gain_valid; /* under mutex */
+	/* User's 600 ohm request; survives output switches and suspend. The
+	 * applied/valid pair above only says what the relay was last told. */
+	bool			hp_load_requested; /* under mutex */
+	struct snd_kcontrol	*hp_gain_ctl;
+	/* Runtime that was live in Direct when the output changed; its
+	 * >96 kHz re-prepare is refused once so the app reopens at 96 kHz. */
+	struct snd_pcm_runtime	*reneg_runtime; /* under mutex */
+	/* Read-only, debounced ACM headphone-jack presence (pin sense 0xf09),
+	 * exposed as "Headphone Jack" and debugfs "jack". This never changes
+	 * routing: Windows does not auto-mute speakers unless the control
+	 * panel enables its opt-in HeadphoneMuteSpeaker policy. */
+	bool			jack_present; /* under mutex */
+	bool			jack_valid; /* under mutex */
+	unsigned long		jack_sampled; /* jiffies, under mutex */
+	u8			capture_volume[2];
+	u8			mic_boost;
+	bool			capture_enabled;
+	bool			line_in_enabled; /* pin 0x11 mute, under mutex */
+	bool			line_in_prepared; /* under mutex */
+	bool			mic_needs_setup; /* under mutex */
+	/* In the applied state, MASTER is the effective VIP route. */
+	struct zxr_infx_state	infx_requested, infx_applied;
+	bool			infx_valid;
+	bool			capture_primed; /* under mutex */
+	bool			capture_diag_done; /* under mutex */
+	struct snd_pcm		*wuh_pcm;
+	u16			wuh_format;
+	bool			wuh_pin_touched; /* under mutex */
+	struct zxr_outfx	*outfx; /* under mutex */
+	/* Mic Monitor: the requested ALSA switch state, its 0..100 level, and
+	 * the two internal mic-to-output loopbacks' applied state (0x37 req 8
+	 * and 0x10). Under mutex.
+	 */
+	bool			monitor;
+	u8			monitor_level;
+	bool			monitor_active;
+	struct snd_kcontrol	*monitor_ctl;
+	/* DBpro presence/wake handling (core.c, pcm.c): a codec that is
+	 * asleep after a reload/resume is woken before capture; a codec that
+	 * connects later is adopted from STATESTS. Counters are for debugfs
+	 * state only. */
+	unsigned int		dbpro_wakes;
+	unsigned int		dbpro_gone;
+	unsigned int		dbpro_hotplug;
+	bool			capture_dirty, boost_dirty;
+};
 
 struct z_pincfg {
 	u8	nid;

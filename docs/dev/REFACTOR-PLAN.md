@@ -170,3 +170,16 @@ The remaining root references are the AE-9 hooks the generic core still calls
 by name (`ae9_post_fw`, head-unit controls/health/DAC filter) and the ZxR
 probe/bringup helpers. They are the next target: every one moves behind
 `creative_board_ops`, with `creative_board_ae9` carrying an explicit table.
+
+## 9. Root after the split (2026-12-06)
+
+The root keeps only the generic engine plus card selection/startup:
+`creative_probe`/`creative_remove`, PCI identity and board lookup, the ZxR
+probe/bringup entry points, and the unity-build `#include`s of the card
+files. AE-9 runtime code now lives entirely under `cards/ae/ae9/`;
+AE-9/AE-7 common code under `cards/ae/` (`ae_fx.c`, `ae_cv.c`, `ae_mic.c`,
+`ae_tail.c`, `ae_tail_data.c`, `ae_health.c`, `ae_volume.c`, `ae_post.c`,
+`ae_controls.c`); AE-7 under `cards/ae/ae7/`; ZxR under `cards/z/zxr/`.
+`chip->ae7` and `chip->zxr` are embedded card states declared in
+`ae7_state.h` and `zxr.h`; the AE-9 head-unit and DAC hooks are board ops
+(`ae9_ops`), so the generic engine no longer calls AE-9 functions by name.

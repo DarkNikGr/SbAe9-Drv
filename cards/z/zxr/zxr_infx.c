@@ -206,7 +206,7 @@ static int zxr_apply_infx(struct creative_chip *chip,
 	bool reroute;
 	int err, restore;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	if (!next.value[ZXR_INFX_MASTER]) {
 		next.value[ZXR_INFX_NR] = 0;
 		next.value[ZXR_INFX_AEC] = 0;
@@ -217,8 +217,8 @@ static int zxr_apply_infx(struct creative_chip *chip,
 		/* Windows can route Voice Morph with Voice Clarity off. */
 		next.value[ZXR_INFX_MASTER] = next.value[ZXR_INFX_MORPH];
 	}
-	if (chip->zxr_infx_valid) {
-		previous = chip->zxr_infx_applied;
+	if (chip->zxr.infx_valid) {
+		previous = chip->zxr.infx_applied;
 		old = previous.value;
 	}
 	reroute = zxr_infx_reroute(old, next.value);
@@ -232,11 +232,11 @@ static int zxr_apply_infx(struct creative_chip *chip,
 			dev_warn(chip->dev, "ZxR: InFX rollback failed (%d)\n",
 				 restore);
 		else
-			chip->zxr_infx_applied = previous;
+			chip->zxr.infx_applied = previous;
 		return err;
 	}
 
-	chip->zxr_infx_applied = next;
+	chip->zxr.infx_applied = next;
 	zxr_route_valid(chip, true);
 	if (zxr_voice_changed(old, next.value, ZXR_INFX_MASTER))
 		dev_info(chip->dev, "ZxR: InFX %s (ADC stream/channel %#x)\n",
@@ -314,9 +314,9 @@ static int zxr_infx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	enum zxr_infx_control id = kc->private_value;
 	s16 value;
 
-	mutex_lock(&chip->zxr_mutex);
-	value = chip->zxr_infx_requested.value[id];
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
+	value = chip->zxr.infx_requested.value[id];
+	mutex_unlock(&chip->zxr.mutex);
 	if (id == ZXR_INFX_MORPH_PRESET)
 		val->value.enumerated.item[0] = value;
 	else
@@ -343,22 +343,22 @@ static int zxr_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 	if (value < min || value > max)
 		return -EINVAL;
 
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
-	requested = chip->zxr_infx_requested;
+	requested = chip->zxr.infx_requested;
 	changed = requested.value[id] != value;
 	requested.value[id] = value;
 	/* With no prepared PCM, keep the request for the next prepare. */
-	if (READ_ONCE(chip->cap_format) && (changed || !chip->zxr_infx_valid)) {
+	if (READ_ONCE(chip->cap_format) && (changed || !chip->zxr.infx_valid)) {
 		err = zxr_log_codec_power(chip, "infx-control", true);
 		err = err ?: zxr_read(chip, ZXR_MAIN_CAD, ZXR_ADC,
 				       AC_VERB_GET_CONV, 0, &binding);
 		if (err)
 			goto out;
 		/* A failed reroute can leave this prepared ADC detached. */
-		if (!binding && !chip->zxr_infx_valid)
+		if (!binding && !chip->zxr.infx_valid)
 			binding = ZXR_CAPTURE_TAG << 4;
 		if (binding != (ZXR_CAPTURE_TAG << 4)) {
 			zxr_route_valid(chip, false);
@@ -371,12 +371,12 @@ static int zxr_infx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 		/* InFX reroutes the mic: keep the hardware monitor in step. */
 		zxr_monitor_sync(chip);
 	}
-	chip->zxr_infx_requested = requested;
+	chip->zxr.infx_requested = requested;
 	err = changed;
 out:
-	if (err < 0 && READ_ONCE(chip->cap_format) && !chip->zxr_infx_valid)
+	if (err < 0 && READ_ONCE(chip->cap_format) && !chip->zxr.infx_valid)
 		zxr_capture_xrun(chip);
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 	return err;
 }
 

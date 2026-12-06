@@ -117,7 +117,7 @@ static bool creative_bdl_may_free(struct creative_chip *chip, unsigned int base,
 			return true;
 		dev_warn_ratelimited(chip->dev, "dma: SD 0x%03x registers unreadable (%s): its BDL is kept, not freed (%d kept)\n",
 				     base, what, atomic_inc_return(&chip->bdl_leaks));
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 		return false;
 	} else if (hi != upper_32_bits(bdl) ||
 		   ((lo & ~0x7fU) != want && (lo & ~0x7fU) != want_al)) {
@@ -127,7 +127,7 @@ static bool creative_bdl_may_free(struct creative_chip *chip, unsigned int base,
 	}
 	dev_warn_ratelimited(chip->dev, "dma: SD 0x%03x didn't stop (%s): its BDL is kept, not freed (%d kept)\n",
 			     base, what, atomic_inc_return(&chip->bdl_leaks));
-	ae9_health_notify(chip);
+	CREATIVE_CALL(chip, health_notify, chip);
 	return false;
 }
 
@@ -747,7 +747,7 @@ static int creative_spdif_out_apply_locked(struct creative_chip *chip)
 	u16 fmt = opt ? chip->opt_format : chip->spdif_mirror ? chip->pb_format : 0;
 	unsigned int tag = opt ? CREATIVE_OPT_STREAM_TAG : CREATIVE_PCM_STREAM_TAG;
 	bool nonaudio = opt && ((chip->spdif_aes[0] & IEC958_AES0_NONAUDIO) ||
-			       (creative_is_zxr(chip) && chip->zxr_optical_nonaudio));
+			       (creative_is_zxr(chip) && chip->zxr.optical_nonaudio));
 	u8 dig1 = CREATIVE_SPDIF_DIG1_PCM | (nonaudio ? CREATIVE_SPDIF_DIG1_NONAUDIO : 0);
 	u32 want = 0;
 	int err = 0;
@@ -3026,40 +3026,14 @@ static const struct creative_xcap creative_xcaps[3] = {
  * converter's SET_STREAM_FORMAT. tests/zxr-v8-dbpro-rates.sh validates
  * the advertised set and each rate with a guarded arecord.
  */
-static const struct creative_xcap zxr_xcaps[2] = {
-	{ .name = "Sound Blaster ZxR DBpro Optical In", .base = 0xa0, .tag = 4,
-	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
-	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
-		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
-	  .rate_min = 44100, .rate_max = 96000,
-	  .signal_pin = 0x0e, .in_pin = 0x0e },
-	{ .name = "Sound Blaster ZxR DBpro Rear RCA In", .base = 0xe0, .tag = 5,
-	  .cad = ZXR_DBPRO_CAD, .nid = 0x08,
-	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
-		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
-	  .rate_min = 44100, .rate_max = 96000,
-	  .in_pin = 0x11, .in_pin_amp = true },
-};
-
 static const struct creative_xcap *creative_xcap_desc(const struct creative_chip *chip,
 					    unsigned int i)
 {
 	if (creative_is_zxr(chip) && i >= ZXR_XCAP_OPTICAL_IN &&
 	    i <= ZXR_XCAP_LINE_IN)
-		return &zxr_xcaps[i - ZXR_XCAP_OPTICAL_IN];
+		return creative_zxr_xcap_desc(i);
 	return &creative_xcaps[i];
 }
-
-/*
- * What U Hear at 96 kHz: only the stream and ADC 0x0a format change, as
- * the mic's 96 kHz recording. Tested 2026-11-06: a 440 Hz tone comes back
- * at 440 Hz and the same level (-23.1 dBFS, L == R) with the card playing
- * at 48 or 96 kHz. Also moving its DSP connection point (ca0132's
- * MEM_CONNID_WUH = 0x0a, 48 kHz from Windows' boot table) to 96 kHz was
- * wrong: ~810 Hz, 3 dB low. Leave it at 48 kHz. (wuh_96k, until 0.12.14,
- * could limit What U Hear to 48 kHz.)
- */
-
 
 
 /* AE-9 PCM devices 1..3 map to slots 0..2; the ZxR uses slots 3 and 4. */

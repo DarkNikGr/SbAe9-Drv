@@ -2,14 +2,9 @@
 // Sound Blaster AE-9 board entry. Card-local: no AE-7/ZxR code here.
 // Included by cards/ae/ae_core_family.c at the end of creative_core.c.
 
-/* the AE-9: no ops, every capability (the code as in a release build) */
-const struct creative_board creative_board_ae9 = {
-	.subsys = CREATIVE_SUBSYS_AE9,
-	.name = "Sound Blaster AE-9",
-	.caps = CREATIVE_CAP_ALL,
-	.bar2_id = CREATIVE_BOARD_ID_AE9,
-};
 
+
+static void ae9_hu_amp_hold(struct creative_chip *chip);
 
 /* --- ES9038Q2M DAC filter (AE-9 only) ------------------------------- */
 /*
@@ -246,7 +241,7 @@ void ae9_hu_hold(struct creative_chip *chip)
 }
 
 
-void ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
+void creative_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
 				u32 a, u32 b)
 {
 	unsigned int k;
@@ -291,9 +286,9 @@ void ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
 }
 
 
-void ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
+void ae_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
 {
-	const struct ae9_dac_i2c *s = &chip->dac_i2c;
+	const struct ae_dac_i2c *s = &chip->dac_i2c;
 
 	seq_printf(m, "DAC I2C: 0x48 %u/%u not acknowledged, 0x49 %u/%u, 0x30 %u/%u, other %u/%u; after the bring-up %u; retried %u (got through %u); unfinished %u; card off the bus %u; reads not acknowledged %u",
 		   s->nack[0], s->cmds[0], s->nack[1], s->cmds[1], s->nack[2], s->cmds[2],
@@ -633,16 +628,6 @@ static unsigned int *ae9_hu_att_slot(struct creative_chip *chip)
 }
 
 
-void ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
-{
-	if (hp == chip->hu_att_for)
-		return;
-	chip->hu_att_out[chip->hu_att_for] = chip->hu_att;
-	chip->hu_att = chip->hu_att_out[hp];
-	chip->hu_att_for = hp;
-}
-
-
 static void ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 {
 	unsigned long flags;
@@ -654,7 +639,7 @@ static void ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	/* the volume first (hu_update already did it for a pending switch;
 	 * the knob's switch comes here directly) */
 	spin_lock_irqsave(&chip->lock, flags);
-	ae9_hu_att_swap(chip, hp);
+	ae_att_swap(chip, hp);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	/* native DSD (pcm_dsd): stopped and off first; the app's restart
 	 * brings it up again on the new output, once the switch is done (its
@@ -789,7 +774,7 @@ static void ae9_hu_update(struct creative_chip *chip, int steps,
 	to = chip->hu_switch_to;
 	chip->hu_switch_to = -1;
 	if (to >= 0)
-		ae9_hu_att_swap(chip, to);
+		ae_att_swap(chip, to);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	if (to >= 0) {
 		chip->hu_reroute = false;	/* the switch routes it */
@@ -927,7 +912,7 @@ static void ae9_hb_windows(struct creative_chip *chip)
 	creative_ext_writew(chip, 0x320, 0x105);	/* GPIO pin 5 on: the head unit's power */
 	/* Windows' poll frames (creative_seq_run.c, shared with the start-up's polls) */
 	for (i = 0; i < CREATIVE_HU_POLL_FRAMES; i++) {
-		const struct ae9_hu_frame *f = ae9_hu_poll[i];
+		const struct creative_hu_frame *f = ae9_hu_poll[i];
 
 		n = creative_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
 		if (n < 0) {
@@ -1191,13 +1176,6 @@ int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-void ae9_health_notify(struct creative_chip *chip)
-{
-	if (chip->health_ctl && chip->card && !chip->unloading)
-		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &chip->health_ctl->id);
-}
-
-
 static int hu_disp_get_cur(struct creative_chip *chip)
 {
 	return chip->hu_display_to >= 0 ? chip->hu_display_to : chip->hu_display;
@@ -1307,11 +1285,47 @@ int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
+
+/* "Line Out Virtualization": AE-9 RCA-out path (Sound Blaster Command) */
+static int lo_virt_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+
+	uv->value.integer.value[0] = chip->lo_virt;
+	return 0;
+}
+
+static int lo_virt_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+{
+	struct creative_chip *chip = snd_kcontrol_chip(kc);
+	bool on = !!uv->value.integer.value[0];
+
+	if (creative_dead(chip))
+		return -ENODEV;
+
+	if (on == chip->lo_virt)
+		return 0;
+	chip->lo_virt = on;
+	dev_info(chip->dev, "Line Out Virtualization %s%s\n", on ? "on" : "off",
+		 !chip->hu_output ? " (takes effect on headphones)" :
+		 chip->fx.direct ? " (takes effect with Direct Mode off)" : "");
+	ae9_hu_reroute_request(chip);
+	return 1;
+}
+
+static const struct snd_kcontrol_new lo_virt_control = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Line Out Virtualization Switch",
+	.info = snd_ctl_boolean_mono_info,
+	.get = lo_virt_get,
+	.put = lo_virt_put,
+};
+
+
 void ae9_hu_controls_add(struct creative_chip *chip)
 {
 	int i;
 
-	CREATIVE_HOOK(chip, controls_add, chip);
 	chip->hu_att = HU_ATT_DEFAULT;
 	chip->hu_att_out[0] = chip->hu_att_out[1] = HU_ATT_DEFAULT;
 	chip->hu_output = 0;		/* the boot replay selects speakers */
@@ -1452,3 +1466,25 @@ bool ae9_lo_virt_on(struct creative_chip *chip)
 	return chip->lo_virt && !chip->fx.direct;
 }
 
+/* ------------------------------------------------------------------ */
+/* The AE-9 board							  */
+/* ------------------------------------------------------------------ */
+
+static const struct creative_board_ops ae9_ops = {
+	.health_notify		= ae_health_notify,
+	.hu_frame_note		= creative_hu_frame_note,
+	.hu_amp_hold		= ae9_hu_amp_hold,
+	.dac_i2c_show		= ae_dac_i2c_show,
+	.hu_miss_show		= ae9_hu_miss_show,
+	.dac_filter_init	= ae9_dac_filter_init,
+	.dac_filter_add		= ae9_dac_filter_add,
+	.dac_filter_reapply	= ae9_dac_filter_reapply,
+};
+
+const struct creative_board creative_board_ae9 = {
+	.subsys = CREATIVE_SUBSYS_AE9,
+	.name = "Sound Blaster AE-9",
+	.caps = CREATIVE_CAP_ALL,
+	.bar2_id = CREATIVE_BOARD_ID_AE9,
+	.ops = &ae9_ops,
+};

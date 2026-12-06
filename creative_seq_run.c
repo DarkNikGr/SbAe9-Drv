@@ -1058,12 +1058,12 @@ static void hu_dac(struct creative_chip *chip, u8 group, u8 reg, u8 val)
 }
 
 /*
- * A head-unit frame (struct ae9_hu_frame, creative_ae9.h): f0 <command>
+ * A head-unit frame (struct creative_hu_frame, creative_ae9.h): f0 <command>
  * <length> <length bytes> f7, its UART protocol (i2c.c; the commands are
  * decoded in docs/DECODED-SEQUENCES.md). One frame and its reply (not used
  * here); < 0: no reply.
  */
-static int hu_frame(struct creative_chip *chip, const struct ae9_hu_frame *f)
+static int hu_frame(struct creative_chip *chip, const struct creative_hu_frame *f)
 {
 	u8 resp[24];
 
@@ -1071,7 +1071,7 @@ static int hu_frame(struct creative_chip *chip, const struct ae9_hu_frame *f)
 }
 
 /* the knob LED's blink period = 0: steady (Windows sends it after every volume change) */
-static const struct ae9_hu_frame hu_blink_off = { 7, { 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 } };
+static const struct creative_hu_frame hu_blink_off = { 7, { 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 } };
 
 /*
  * The DSP's output mute (module 0x96, speaker tuning mute 0x3a): 1.0 while
@@ -1132,7 +1132,7 @@ static void sw_gpio_invert(struct creative_chip *chip, bool hp)
 /* the head unit's headphone jack on or off: set its register 2, value, mask 0x40 (bit 6) */
 static void sw_jack(struct creative_chip *chip, bool on)
 {
-	const struct ae9_hu_frame f = {
+	const struct creative_hu_frame f = {
 		7, { 0xf0, 0x03, 0x03, 0x02, on ? 0x40 : 0x00, 0x40, 0xf7 }
 	};
 
@@ -1279,7 +1279,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 /*
  * Windows' output switch: to the headphones (hp), with Line Out
  * Virtualization to the card's RCA out (lo_virt), or to the speakers. From
- * the heartbeat (core.c ae9_hu_route(), which decides lo_virt);
+ * the heartbeat (cards/ae/ae9/ae9_core.c ae9_hu_route(), which decides lo_virt);
  * process context, sleeps (replay_mutex per block, ca0113_mutex per DAC
  * command, the head unit's replies).
  *
@@ -1332,7 +1332,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 #define SABRE9006_MASTER_TRIM	0x18	/* 0x18-0x1b, low byte first */
 
 /* the head unit's stop frame (acknowledged f0 52 01 00 f7) */
-static const struct ae9_hu_frame hu_stop = { 6, { 0xf0, 0x52, 0x02, 0xcc, 0xdd, 0xf7 } };
+static const struct creative_hu_frame hu_stop = { 6, { 0xf0, 0x52, 0x02, 0xcc, 0xdd, 0xf7 } };
 
 /* both DACs muted: the front one (48/07 bit 0, with the filter bits) and the rear one */
 static void pd_dacs_mute(struct creative_chip *chip)

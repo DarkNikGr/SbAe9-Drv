@@ -80,7 +80,7 @@ MODULE_PARM_DESC(acm_heartbeat_ms, "Head-unit heartbeat poll interval (ms; 0 = o
 /*
  * The start-up tail: Windows' codec-1 boot stream from the first verb after
  * its MASTERCONTROL boot handshake (entries 1334-3164 of the captured
- * stream) is code, ae9_tail_run() (creative_seq.c), as the verbs
+ * stream) is code, ae9_tail_run() (cards/ae/ae9/ae9_tail.c), as the verbs
  * before the download are (creative_predownload()); our own download,
  * start and boot handshake replace Windows' (the stream's entries
  * 292-1333). See WINDOWS-CAPTURE-ANALYSIS.md, sections 1 and 4. (Until
@@ -1173,7 +1173,6 @@ void creative_rt_dsp_dac_off_all(struct creative_chip *chip, const char *why)
 
 static int creative_8051_xram_byte_locked(struct creative_chip *chip, u16 addr);
 static void creative_8051_wait_idle(struct creative_chip *chip, const char *why);
-static void ae9_hu_amp_hold(struct creative_chip *chip);
 
 /*
  * Walk stream 0x18's slot list (caller holds replay_mutex). Each slot is
@@ -2166,10 +2165,11 @@ static void creative_dsp_health(struct creative_chip *chip, u32 dbgcntl)
 /*
  * After our firmware is running: the MASTERCONTROL boot handshake, then
  * Windows' set-up after its own (the start-up tail, ae9_tail_run() in
- * creative_seq.c), the summary line, the failed DSP messages once more,
+ * cards/ae/ae9/ae9_tail.c), the summary line, the failed DSP messages once more,
  * the Direct Mode start and the head unit's set-up.
  */
 #include "cards/ae/ae9/ae9_bringup.c"
+#include "cards/ae/ae_post.c"
 /* ------------------------------------------------------------------ */
 /* BAR2 extended register initialization				  */
 /*								  */
@@ -2440,7 +2440,7 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 			data[i] = d[i] & 0xff;
 		/* a jack frame by hand: see huframe */
 		if ((reg & 0xff) == 0x03 && n > 2 && data[0] == 0x02)
-			ae9_hu_amp_hold(chip);
+			CREATIVE_CALL(chip, hu_amp_hold, chip);
 		creative_i2c_raw_tx(chip, reg & 0xff,
 				    (n > 2) ? data : NULL, n - 2);
 		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
@@ -2776,7 +2776,7 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 			   chip->hung_verb);
 	seq_printf(m, "DSP output unmute: resent %u, stayed muted %u\n",
 		   chip->unmute_resends, chip->unmute_stuck);
-	ae9_dac_i2c_show(m, chip);
+	CREATIVE_CALL(chip, dac_i2c_show, m, chip);
 	seq_printf(m, "RIRB entries that landed late: %u (longest wait %u us), never landed %u, other codec %u, unreadable write pointer %u\n",
 		   chip->rirb_late, chip->rirb_late_max_us, chip->rirb_never, chip->rirb_stray,
 		   chip->rirb_badwp);
@@ -2802,7 +2802,7 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 			   chip->hu_noreply_idx[i], chip->hu_noreply_head[i] >> 8,
 			   chip->hu_noreply_head[i] & 0xff);
 	seq_printf(m, "%s\n", chip->hu_noreply_n > ARRAY_SIZE(chip->hu_noreply_idx) ? ", ..." : "");
-	ae9_hu_miss_show(m, chip);
+	CREATIVE_CALL(chip, hu_miss_show, m, chip);
 
 	if (chip->suspended || chip->card_gone || chip->card_hung || !chip->corb_buf) {
 		seq_puts(m, "card: not readable now (suspended, gone or not up)\n");
@@ -3004,7 +3004,7 @@ MODULE_PARM_DESC(debug, "Log detail: 0 startup, actions and problems (default), 
  *
  * 0.12.16: a command the DACs didn't acknowledge (I2C NACK) was already
  * sent once more (dsp.c); still refused, the heartbeat sends the volume
- * again, up to HU_VOL_RESENDS times (ae9_hu_vol_resend()), then
+ * again, up to HU_VOL_RESENDS times (ae9_hu_vol_resend() (cards/ae/ae9)), then
  * warns and leaves it until a volume list gets through. (After a switch
  * to headphones that would leave the speakers' louder attenuation; turning
  * the head unit's headphone amp off over the UART then is possible but
@@ -3044,7 +3044,7 @@ MODULE_PARM_DESC(debug, "Log detail: 0 startup, actions and problems (default), 
 /*
  * Switch the output between the card's RCA jacks (speakers) and the head
  * unit's headphone jack, as Windows does (ae9_out_switch(),
- * creative_seq_run.c), then restore that output's own volume. Windows also
+ * cards/ae/ae9/ae9_out.c), then restore that output's own volume. Windows also
  * brackets the change with f0 22 02 01 01 / 00 on the head unit, which is
  * the SBX light (item 01): it flashes, then ends off. The heartbeat puts the
  * real state back.
@@ -3063,7 +3063,7 @@ MODULE_PARM_DESC(debug, "Log detail: 0 startup, actions and problems (default), 
 /* moved to cards: see the #include below */
 /*
  * Windows' HeadphoneOutput toggle while on Headphones: the jack select only
- * (ae9_out_jack(), creative_seq_run.c).
+ * (ae9_out_jack(), cards/ae/ae9/ae9_out.c).
  */
 /*
  * Volume per output (0.12.15). hu_att is the live volume, the one of output
@@ -3181,7 +3181,7 @@ static int creative_rt_true_free(struct creative_chip *chip, bool force)
 	if (n >= 0 && n <= CREATIVE_RT_ENTRIES - 0x0c &&
 	    chip->rt_free_true != CREATIVE_RT_ENTRIES - 0x0c - n) {
 		chip->rt_free_true = CREATIVE_RT_ENTRIES - 0x0c - n;
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 	}
 	return chip->rt_free_true;
 }
@@ -3284,41 +3284,7 @@ void creative_dead_notify(struct creative_chip *chip)
 
 /* "Head Unit Display": the display on/off, as the SBX button's 5 s hold */
 /* pending re-route for the heartbeat (head unit traffic runs only there) */
-static int lo_virt_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
-{
-	struct creative_chip *chip = snd_kcontrol_chip(kc);
-
-	uv->value.integer.value[0] = chip->lo_virt;
-	return 0;
-}
-
-static int lo_virt_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
-{
-	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	bool on = !!uv->value.integer.value[0];
-
-	if (creative_dead(chip))
-		return -ENODEV;
-
-	if (on == chip->lo_virt)
-		return 0;
-	chip->lo_virt = on;
-	dev_info(chip->dev, "Line Out Virtualization %s%s\n", on ? "on" : "off",
-		 !chip->hu_output ? " (takes effect on headphones)" :
-		 chip->fx.direct ? " (takes effect with Direct Mode off)" : "");
-	ae9_hu_reroute_request(chip);
-	return 1;
-}
-
 /* Sound Blaster Command: "Apply Headphones Virtualization to Line Out" */
-static const struct snd_kcontrol_new lo_virt_control = {
-	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-	.name = "Line Out Virtualization Switch",
-	.info = snd_ctl_boolean_mono_info,
-	.get = lo_virt_get,
-	.put = lo_virt_put,
-};
-
 /* "Head Unit 3.5mm Phones Plugged" (head unit's 3.5 mm headphone jack,
  * status bit 5), "Head Unit 3.5mm Mic Plugged" (head unit's 3.5 mm mic
  * jack, bit 4; not the XLR/TRS jack) and "Head Unit Phantom Power" (48 V
@@ -3806,7 +3772,7 @@ static int creative_hw_bringup(struct creative_chip *chip)
 	if (creative_gone(chip, "during the firmware download"))
 		return -ENODEV;
 	if (fret == 0) {
-		ae9_post_fw(chip);
+		ae_post_fw(chip);
 
 		/* Windows' post-boot replay (in post_fw) has set up the
 		 * head unit and DAC; our old setup (DSP SPI 0x30 re-init,
@@ -4030,11 +3996,11 @@ static int creative_probe(struct pci_dev *pdev,
 	mutex_init(&chip->ca0113_mutex);
 	mutex_init(&chip->spdif_mutex);
 	mutex_init(&chip->dsd_mutex);
-	mutex_init(&chip->zxr_mutex);
-	spin_lock_init(&chip->zxr_start_lock);
+	mutex_init(&chip->zxr.mutex);
+	spin_lock_init(&chip->zxr.start_lock);
 	init_waitqueue_head(&chip->dsd_wq);
 	chip->spdif_aes[0] = IEC958_AES0_CON_NOT_COPYRIGHT;	/* as 0x70d COPY */
-	ae9_dac_filter_init(chip);
+	CREATIVE_CALL(chip, dac_filter_init, chip);
 
 	pci_set_drvdata(pdev, chip);
 
@@ -4117,7 +4083,7 @@ static int creative_probe(struct pci_dev *pdev,
 		if (ret < 0)
 			goto err_card;
 	} else {
-		ae9_hu_controls_add(chip);
+		ae_controls_add(chip);
 	}
 	chip->mic_boost = 1;
 	if (creative_has(chip, CREATIVE_CAP_INPUTS))
@@ -4126,7 +4092,7 @@ static int creative_probe(struct pci_dev *pdev,
 	if (creative_has(chip, CREATIVE_CAP_INPUTS))
 		snd_ctl_add(chip->card, snd_ctl_new1(&mic_level_control, chip));
 	if (creative_has(chip, CREATIVE_CAP_ES9038))
-		ae9_dac_filter_add(chip);
+		CREATIVE_CALL(chip, dac_filter_add, chip);
 	creative_fx_init(chip);
 	if (creative_has(chip, CREATIVE_CAP_SBX))
 		creative_fx_controls_add(chip);
@@ -4149,7 +4115,7 @@ static int creative_probe(struct pci_dev *pdev,
 	spin_lock_irqsave(&chip->lock, flags);
 	chip->irq_on = true;
 	if (creative_is_zxr(chip)) {
-		chip->zxr_irq_registered = true;
+		chip->zxr.irq_registered = true;
 		creative_hda_writel(chip, AZX_REG_INTCTL, AZX_INT_GLOBAL_EN);
 	} else if (chip->corb_buf && !chip->card_gone) {
 		creative_hda_writel(chip, AZX_REG_INTCTL, 0xc0000000);	/* no stream yet */
@@ -4278,7 +4244,7 @@ static irqreturn_t creative_irq_handler(int irq, void *dev_id)
 		if (intsts & 0x8)
 			creative_xcap_irq(chip, 2);
 
-	} else if (READ_ONCE(chip->zxr_wuh_pcm) &&
+	} else if (READ_ONCE(chip->zxr.wuh_pcm) &&
 		   intsts & BIT(CREATIVE_WUH_STREAM_IDX)) {
 		creative_xcap_irq(chip, CREATIVE_XCAP_WUH);
 	}
@@ -4293,7 +4259,7 @@ static irqreturn_t creative_irq_handler(int irq, void *dev_id)
 		    intsts & BIT(3))
 			creative_xcap_irq(chip, ZXR_XCAP_LINE_IN);
 	}
-	if ((!creative_is_zxr(chip) || READ_ONCE(chip->zxr_optical_ready)) &&
+	if ((!creative_is_zxr(chip) || READ_ONCE(chip->zxr.optical_ready)) &&
 	    (intsts & BIT(CREATIVE_OPT_STREAM_IDX)))
 		creative_opt_irq(chip);
 
@@ -4546,9 +4512,9 @@ static void creative_remove(struct pci_dev *pdev)
 	if (!chip->suspended)
 		creative_win_shutdown(chip, "unload");
 	if (creative_is_zxr(chip) && pci_dev_is_disconnected(pdev)) {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		creative_zxr_release_dma(chip);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	}
 
 	/* and anything win_shutdown's own effect re-sends queued */
@@ -4640,7 +4606,7 @@ static void creative_resume_work(struct work_struct *work)
 	spin_lock_irqsave(&chip->lock, flags);
 	want_hp = chip->hu_switch_to >= 0 ? chip->hu_switch_to : chip->hu_att_for;
 	chip->hu_switch_to = -1;
-	ae9_hu_att_swap(chip, 0);
+	ae_att_swap(chip, 0);
 	chip->hu_output = 0;
 	spin_unlock_irqrestore(&chip->lock, flags);
 	chip->lo_virt_phys = false;
@@ -4704,7 +4670,7 @@ static void creative_resume_work(struct work_struct *work)
 	ae_mic_boost_apply(chip);
 	if (chip->mic_level != 99)
 		ae_mic_level_apply(chip);
-	ae9_dac_filter_reapply(chip);
+	CREATIVE_CALL(chip, dac_filter_reapply, chip);
 	/* Voice Clarity and the mic monitor: the bring-up reset the DSP to
 	 * its defaults, so only now (before it, dsp_done was 0 and nothing
 	 * was sent) */

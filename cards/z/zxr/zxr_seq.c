@@ -274,7 +274,7 @@ static int zxr_log_codec_power(struct creative_chip *chip, const char *stage,
 					     "ZxR mic diag %s power nid=%#04x: D0 not confirmed (raw=0x%08x)\n",
 					     stage, nids[i], state);
 			ret = ret ?: -EIO;
-		} else if (!require_d0 || !chip->zxr_capture_diag_done) {
+		} else if (!require_d0 || !chip->zxr.capture_diag_done) {
 			dev_info(chip->dev,
 				 "ZxR mic diag %s power nid=%#04x raw=0x%08x requested=D%u actual=D%u\n",
 				 stage, nids[i], state,
@@ -317,49 +317,49 @@ int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
 	u8 ctl;
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	err = zxr_log_codec_power(chip, "capture-prepare", true);
-	if (!err && chip->zxr_boost_dirty) {
-		err = zxr_set_mic_boost(chip, chip->zxr_mic_boost);
-		chip->zxr_boost_dirty = !!err;
+	if (!err && chip->zxr.boost_dirty) {
+		err = zxr_set_mic_boost(chip, chip->zxr.mic_boost);
+		chip->zxr.boost_dirty = !!err;
 	}
-	if (!err && chip->zxr_capture_primed && chip->zxr_capture_dirty) {
-		err = zxr_set_capture(chip, chip->zxr_capture_volume,
-				      chip->zxr_capture_enabled);
-		chip->zxr_capture_dirty = !!err;
+	if (!err && chip->zxr.capture_primed && chip->zxr.capture_dirty) {
+		err = zxr_set_capture(chip, chip->zxr.capture_volume,
+				      chip->zxr.capture_enabled);
+		chip->zxr.capture_dirty = !!err;
 	}
-	err = err ?: zxr_apply_infx(chip, &chip->zxr_infx_requested, binding);
+	err = err ?: zxr_apply_infx(chip, &chip->zxr.infx_requested, binding);
 	if (err)
 		return err;
 	/* InFX can rebuild the mic route: re-assert the monitor loopbacks. */
 	zxr_monitor_sync(chip);
 
 	/* Replay the ADC mute transition once, after the final route is bound. */
-	if (!chip->zxr_capture_primed) {
-		err = zxr_set_capture(chip, chip->zxr_capture_volume, false);
-		if (!err && chip->zxr_capture_enabled)
-			err = zxr_set_capture(chip, chip->zxr_capture_volume, true);
-		chip->zxr_capture_dirty = !!err;
+	if (!chip->zxr.capture_primed) {
+		err = zxr_set_capture(chip, chip->zxr.capture_volume, false);
+		if (!err && chip->zxr.capture_enabled)
+			err = zxr_set_capture(chip, chip->zxr.capture_volume, true);
+		chip->zxr.capture_dirty = !!err;
 		if (err) {
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: initial capture mute sequence failed (%d)\n",
 					     err);
 			return err;
 		}
-		chip->zxr_capture_primed = true;
+		chip->zxr.capture_primed = true;
 		dev_info(chip->dev, "ZxR: initial capture ADC %s\n",
-			 chip->zxr_capture_enabled ? "muted then unmuted" :
+			 chip->zxr.capture_enabled ? "muted then unmuted" :
 			 "kept muted");
 	}
-	if (chip->zxr_capture_diag_done)
+	if (chip->zxr.capture_diag_done)
 		return 0;
-	chip->zxr_capture_diag_done = true;
+	chip->zxr.capture_diag_done = true;
 
 	dev_info(chip->dev,
 		 "ZxR mic diag capture-prepare controls boost=%u capture=%#04x/%#04x enabled=%u infx=%u\n",
-		 chip->zxr_mic_boost, chip->zxr_capture_volume[0],
-		 chip->zxr_capture_volume[1], chip->zxr_capture_enabled,
-		 chip->zxr_infx_applied.value[ZXR_INFX_MASTER]);
+		 chip->zxr.mic_boost, chip->zxr.capture_volume[0],
+		 chip->zxr.capture_volume[1], chip->zxr.capture_enabled,
+		 chip->zxr.infx_applied.value[ZXR_INFX_MASTER]);
 	ctl = creative_hda_readb(chip,
 				CREATIVE_CAP_STREAM_BASE + AZX_REG_SD_CTL + 2);
 	format = creative_hda_readw(chip,
@@ -584,7 +584,7 @@ static int zxr_prepare_codec(struct creative_chip *chip)
 	if (mic_asleep) {
 		err = zxr_require_group_d0(chip);
 		if (!err) {
-			chip->zxr_mic_needs_setup = true;
+			chip->zxr.mic_needs_setup = true;
 			dev_warn(chip->dev,
 				 "ZxR: mic still asleep; will retry on capture prepare\n");
 		}
@@ -657,9 +657,9 @@ static int zxr_scp(struct creative_chip *chip, u8 module, u8 request, u32 value)
 
 static u32 zxr_monitor_value(const struct creative_chip *chip)
 {
-	if (chip->zxr_monitor_level >= 100)
+	if (chip->zxr.monitor_level >= 100)
 		return 0;
-	return fx_f32(100 - chip->zxr_monitor_level, 100);
+	return fx_f32(100 - chip->zxr.monitor_level, 100);
 }
 
 static int zxr_monitor_write(struct creative_chip *chip, bool active)
@@ -677,18 +677,18 @@ static int zxr_monitor_apply(struct creative_chip *chip, bool requested)
 	bool active;
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	if (!READ_ONCE(chip->dsp_done))
 		return -EBUSY;
-	active = requested && chip->zxr_output != ZXR_DIRECT;
+	active = requested && chip->zxr.output != ZXR_DIRECT;
 	err = zxr_monitor_write(chip, active);
 	if (err) {
 		/* Do not leave one of the pair on after a failed set. */
 		zxr_monitor_write(chip, false);
-		chip->zxr_monitor_active = false;
+		chip->zxr.monitor_active = false;
 		return err;
 	}
-	chip->zxr_monitor_active = active;
+	chip->zxr.monitor_active = active;
 	return 0;
 }
 
@@ -702,21 +702,21 @@ static void zxr_monitor_sync(struct creative_chip *chip)
 {
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	if (!READ_ONCE(chip->dsp_done) ||
-	    (!chip->zxr_monitor && !chip->zxr_monitor_active))
+	    (!chip->zxr.monitor && !chip->zxr.monitor_active))
 		return;
-	err = zxr_monitor_apply(chip, chip->zxr_monitor);
+	err = zxr_monitor_apply(chip, chip->zxr.monitor);
 	if (!err)
 		return;
 	dev_warn_ratelimited(chip->dev,
 			     "ZxR: mic monitor update failed (%d); switch off\n",
 			     err);
-	chip->zxr_monitor = false;
-	chip->zxr_monitor_active = false;
-	if (chip->zxr_monitor_ctl)
+	chip->zxr.monitor = false;
+	chip->zxr.monitor_active = false;
+	if (chip->zxr.monitor_ctl)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-			       &chip->zxr_monitor_ctl->id);
+			       &chip->zxr.monitor_ctl->id);
 }
 
 /* For the ZxR PCM close path, which does not hold zxr_mutex. */
@@ -724,9 +724,9 @@ void creative_zxr_monitor_sync(struct creative_chip *chip)
 {
 	if (!creative_is_zxr(chip))
 		return;
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	zxr_monitor_sync(chip);
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 }
 
 static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
@@ -745,7 +745,7 @@ static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
 	u32 mute = U32_MAX;
 	int attempt, err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	/* Verify the DSP applied the requested state before changing the layout. */
 	for (attempt = 0; attempt < 3; attempt++) {
 		if (attempt)
@@ -769,14 +769,14 @@ int creative_zxr_prepare_wuh(struct creative_chip *chip)
 {
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	/* Windows wakes the internal input pin before its converter. */
 	err = zxr_wake_node(chip, ZXR_WUH_PIN, NULL);
 	err = err ?: zxr_wake_node(chip, ZXR_WUH_ADC, NULL);
 	if (err)
 		return err;
 
-	chip->zxr_wuh_pin_touched = true;
+	chip->zxr.wuh_pin_touched = true;
 	err = zxr_write(chip, ZXR_WUH_PIN, AC_VERB_SET_PIN_WIDGET_CONTROL,
 			AC_PINCTL_IN_EN);
 	/* The ZxR Windows trace and ca0132 select source 2.0 at 48 kHz. */
@@ -788,8 +788,8 @@ static void zxr_release_wuh(struct creative_chip *chip)
 {
 	int detach, pin_off;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	if (!chip->zxr_wuh_pin_touched)
+	lockdep_assert_held(&chip->zxr.mutex);
+	if (!chip->zxr.wuh_pin_touched)
 		return;
 
 	detach = zxr_write(chip, ZXR_WUH_ADC, AC_VERB_SET_CHANNEL_STREAMID, 0);
@@ -1063,20 +1063,20 @@ static int zxr_line_in_write(struct creative_chip *chip, bool enabled)
 
 static int zxr_line_in_apply_locked(struct creative_chip *chip)
 {
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	if (!(chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)))
 		return 0;
-	return zxr_line_in_write(chip, chip->zxr_line_in_enabled);
+	return zxr_line_in_write(chip, chip->zxr.line_in_enabled);
 }
 
 int creative_zxr_line_in_prepare(struct creative_chip *chip)
 {
 	int err;
 
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	err = zxr_line_in_apply_locked(chip);
-	chip->zxr_line_in_prepared = !err;
-	mutex_unlock(&chip->zxr_mutex);
+	chip->zxr.line_in_prepared = !err;
+	mutex_unlock(&chip->zxr.mutex);
 	return err;
 }
 
@@ -1084,8 +1084,8 @@ static void zxr_line_in_restore_locked(struct creative_chip *chip)
 {
 	int err = 0;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	if (chip->zxr_line_in_prepared &&
+	lockdep_assert_held(&chip->zxr.mutex);
+	if (chip->zxr.line_in_prepared &&
 	    (chip->codec_ok_mask & BIT(ZXR_DBPRO_CAD)) &&
 	    !creative_dead(chip))
 		err = zxr_line_in_write(chip, false);
@@ -1093,14 +1093,14 @@ static void zxr_line_in_restore_locked(struct creative_chip *chip)
 		dev_warn_ratelimited(chip->dev,
 				     "ZxR: line-in mute restore failed (%d)\n",
 				     err);
-	chip->zxr_line_in_prepared = false;
+	chip->zxr.line_in_prepared = false;
 }
 
 void creative_zxr_line_in_restore(struct creative_chip *chip)
 {
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	zxr_line_in_restore_locked(chip);
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 }
 
 static int zxr_set_mic1_direct(struct creative_chip *chip)
@@ -1132,13 +1132,13 @@ static int zxr_setup_mic(struct creative_chip *chip)
 	if (err)
 		return err;
 	err = zxr_write(chip, ZXR_MIC_PIN, AC_VERB_SET_AMP_GAIN_MUTE, inputs);
-	err = err ?: zxr_set_mic_boost(chip, chip->zxr_mic_boost);
-	chip->zxr_boost_dirty = !!err;
+	err = err ?: zxr_set_mic_boost(chip, chip->zxr.mic_boost);
+	chip->zxr.boost_dirty = !!err;
 	if (err)
 		return err;
-	err = zxr_set_capture(chip, chip->zxr_capture_volume,
-			      chip->zxr_capture_enabled);
-	chip->zxr_capture_dirty = !!err;
+	err = zxr_set_capture(chip, chip->zxr.capture_volume,
+			      chip->zxr.capture_enabled);
+	chip->zxr.capture_dirty = !!err;
 	return err;
 }
 
@@ -1146,8 +1146,8 @@ int creative_zxr_recover_capture(struct creative_chip *chip)
 {
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	if (!chip->zxr_mic_needs_setup)
+	lockdep_assert_held(&chip->zxr.mutex);
+	if (!chip->zxr.mic_needs_setup)
 		return 0;
 
 	err = zxr_require_group_d0(chip);
@@ -1156,7 +1156,7 @@ int creative_zxr_recover_capture(struct creative_chip *chip)
 	if (err)
 		return err;
 
-	chip->zxr_mic_needs_setup = false;
+	chip->zxr.mic_needs_setup = false;
 	zxr_route_valid(chip, true);
 	dev_info(chip->dev, "ZxR: mic woke and direct capture route restored\n");
 	return 0;
@@ -1216,10 +1216,10 @@ static int zxr_enable_infx(struct creative_chip *chip, bool focus, bool restart)
 
 static int zxr_setup_headphones(struct creative_chip *chip)
 {
-	bool was_valid = chip->zxr_hp_gain_valid;
-	bool was_high = chip->zxr_hp_high_gain;
+	bool was_valid = chip->zxr.hp_gain_valid;
+	bool was_high = chip->zxr.hp_high_gain;
 	/* Direct left the ACM relay, DAC2PORT and 600 Ohm exactly as they are. */
-	bool same_relay = chip->zxr_output == ZXR_DIRECT && chip->zxr_direct_hp;
+	bool same_relay = chip->zxr.output == ZXR_DIRECT && chip->zxr.direct_hp;
 	int err = 0;
 
 	if (!same_relay) {
@@ -1241,7 +1241,7 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	}
 	err = err ?: zxr_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
-	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	err = err ?: zxr_set_volume(chip, chip->zxr.volume);
 	err = err ?: zxr_outfx_restore(chip, false);
 	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
 	if (err)
@@ -1292,8 +1292,8 @@ static int zxr_enable_rca_pins(struct creative_chip *chip)
  */
 static int zxr_select_acm_hp(struct creative_chip *chip)
 {
-	bool was_valid = chip->zxr_hp_gain_valid;
-	bool was_high = chip->zxr_hp_high_gain;
+	bool was_valid = chip->zxr.hp_gain_valid;
+	bool was_high = chip->zxr.hp_high_gain;
 	int err;
 
 	/*
@@ -1321,7 +1321,7 @@ static int zxr_enable_acm_hp_pins(struct creative_chip *chip)
  * 2.0 keeps the previous front-RCA-only pin state. */
 static int zxr_enable_speaker_pins(struct creative_chip *chip)
 {
-	u8 cfg = chip->zxr_speaker_cfg;
+	u8 cfg = chip->zxr.speaker_cfg;
 	int err;
 
 	err = zxr_enable_rca_pins(chip);
@@ -1339,13 +1339,13 @@ static int zxr_enable_speaker_pins(struct creative_chip *chip)
 static int zxr_setup_speakers(struct creative_chip *chip)
 {
 	/* Direct from the RCA side already has the speaker relay and DAC2PORT. */
-	bool same_relay = chip->zxr_output == ZXR_DIRECT && !chip->zxr_direct_hp;
+	bool same_relay = chip->zxr.output == ZXR_DIRECT && !chip->zxr.direct_hp;
 	int err = 0;
 
 	if (!same_relay)
 		err = zxr_select_rca(chip);
 	err = err ?: zxr_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
-	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
+	err = err ?: zxr_set_volume(chip, chip->zxr.volume);
 	/* The outfx restore sends the speaker block too (levels, delays, bass
 	 * redirect, full range), still inside the output mute. */
 	err = err ?: zxr_outfx_restore(chip, true);
@@ -1417,8 +1417,8 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	int refs, host, wuh, expected, actual, err, command_err;
 	u8 bindings;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	if (chip->zxr_dsp_playback_ref == target)
+	lockdep_assert_held(&chip->zxr.mutex);
+	if (chip->zxr.dsp_playback_ref == target)
 		return 0;
 	/* Binds of DAC 0x02 and What U Hear can each contribute one ref.
 	 * zxr_mutex excludes new binds once their firmware work is idle.
@@ -1432,16 +1432,16 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	    refs < !!host + !!wuh)
 		return -EIO;
 	bindings = (host ? BIT(0) : 0) | (wuh ? BIT(1) : 0);
-	if (chip->zxr_dsp_playback_ref == ZXR_DSP_REF_UNKNOWN) {
-		if (bindings != chip->zxr_dsp_ref_bindings)
+	if (chip->zxr.dsp_playback_ref == ZXR_DSP_REF_UNKNOWN) {
+		if (bindings != chip->zxr.dsp_ref_bindings)
 			return -EAGAIN;
-		if (refs == chip->zxr_dsp_ref_floor)
-			chip->zxr_dsp_playback_ref = ZXR_DSP_REF_ABSENT;
-		else if (refs == chip->zxr_dsp_ref_floor + 1)
-			chip->zxr_dsp_playback_ref = ZXR_DSP_REF_OWNED;
+		if (refs == chip->zxr.dsp_ref_floor)
+			chip->zxr.dsp_playback_ref = ZXR_DSP_REF_ABSENT;
+		else if (refs == chip->zxr.dsp_ref_floor + 1)
+			chip->zxr.dsp_playback_ref = ZXR_DSP_REF_OWNED;
 		else
 			return -EIO;
-		if (chip->zxr_dsp_playback_ref == target)
+		if (chip->zxr.dsp_playback_ref == target)
 			return 0;
 	}
 	if ((on && refs >= U8_MAX - 1) || (!on && refs <= !!host + !!wuh))
@@ -1454,8 +1454,8 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	}
 	/* What U Hear can hold a separate firmware reference to this stream. */
 	expected = refs + (on ? 1 : -1);
-	chip->zxr_dsp_ref_floor = on ? refs : expected;
-	chip->zxr_dsp_ref_bindings = bindings;
+	chip->zxr.dsp_ref_floor = on ? refs : expected;
+	chip->zxr.dsp_ref_bindings = bindings;
 	command_err = zxr_stream(chip, ZXR_DSP_PLAYBACK_STREAM, on);
 	err = read_poll_timeout(creative_8051_xram_byte, actual,
 				actual == expected || creative_dead(chip), 1000, 100000,
@@ -1463,10 +1463,10 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	if (!err && command_err && actual == expected)
 		actual = zxr_idle_stream_refs(chip, CREATIVE_XRAM_STREAM0C_REFS);
 	if (!err && actual == expected && !creative_dead(chip)) {
-		chip->zxr_dsp_playback_ref = target;
+		chip->zxr.dsp_playback_ref = target;
 		return 0;
 	}
-	chip->zxr_dsp_playback_ref = ZXR_DSP_REF_UNKNOWN;
+	chip->zxr.dsp_playback_ref = ZXR_DSP_REF_UNKNOWN;
 	dev_warn_ratelimited(chip->dev,
 			     "ZxR: cannot verify DSP playback references (%d -> %d, expected %d)\n",
 			     refs, actual, expected);
@@ -1516,14 +1516,14 @@ static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
 	err = creative_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
 	if (err || active == U32_MAX)
 		return err ?: -EIO;
-	chip->zxr_src_clock = 0;
+	chip->zxr.src_clock = 0;
 	err = zxr_rate(chip, ZXR_RCA_SRC_CP, high_rate ? ZXR_SR_192 : ZXR_SR_96);
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_ID, ZXR_DIRECT_REF_STREAM);
 	err = err ?: zxr_param(chip, CONTROL_PARAM_STREAM_DEST_CONN, ZXR_RCA_SRC_CP);
 	err = err ?: zxr_write_src_clock(chip, target);
 	err = err ?: zxr_gpio_command(chip, high_rate ? 0x104 : 0x004);
 	if (!err)
-		chip->zxr_src_clock = target;
+		chip->zxr.src_clock = target;
 	return err;
 }
 
@@ -1628,7 +1628,7 @@ static int zxr_processed_route(struct creative_chip *chip)
 	err = zxr_playback_route(chip, ZXR_RCA_SRC_CP, ZXR_SR_96);
 	err = err ?: zxr_remap(chip, ZXR_PLAYBACK_STREAM, dac, ARRAY_SIZE(dac));
 	err = err ?: zxr_remap(chip, ZXR_DSP_PLAYBACK_STREAM, dsp, ARRAY_SIZE(dsp));
-	chip->zxr_processed_route_ready = !err;
+	chip->zxr.processed_route_ready = !err;
 	return err;
 }
 
@@ -1665,15 +1665,15 @@ static int zxr_route_init(struct creative_chip *chip, int *clock_err)
 	if (*clock_err == -ENODEV || creative_dead(chip))
 		return -ENODEV;
 	if (!*clock_err) {
-		chip->zxr_src_clock = ZXR_SRC_CLOCK_96;
+		chip->zxr.src_clock = ZXR_SRC_CLOCK_96;
 		err = zxr_processed_route(chip);
 	}
 	err = err ?: zxr_scp(chip, 0x32, 0, 0x40000000);
 	err = err ?: zxr_scp(chip, 0x80, 4, 0);
 	/* Disable the two internal mic-to-output loopback paths. */
 	err = err ?: zxr_monitor_write(chip, false);
-	chip->zxr_monitor_active = false;
-	if (!err && !chip->zxr_mic_needs_setup) {
+	chip->zxr.monitor_active = false;
+	if (!err && !chip->zxr.mic_needs_setup) {
 		err = zxr_setup_mic(chip);
 		if (!err)
 			zxr_log_mic_state(chip, "after-mic");

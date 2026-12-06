@@ -554,7 +554,7 @@ static bool rirb_take(struct creative_chip *chip, struct creative_rirb_entry *ri
 		}
 		if (*fl == RIRB_MARK) {
 			chip->rirb_never++;
-			ae9_health_notify(chip);
+			CREATIVE_CALL(chip, health_notify, chip);
 			dev_info_ratelimited(chip->dev, "RIRB entry %u not landed after %u us: given up, watched\n",
 					     i, RIRB_LATE_US);
 			goto give_up;
@@ -641,7 +641,7 @@ static bool rirb_wp_bad(struct creative_chip *chip, u16 raw, const char *where)
 		return false;
 	if (!creative_gone(chip, where)) {
 		chip->rirb_badwp++;
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 		dev_warn_ratelimited(chip->dev, "RIRB: write pointer read all-ones (%s), card still there (%u so far)\n",
 				     where, chip->rirb_badwp);
 	}
@@ -919,7 +919,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 	if (hung_inject_take(chip)) {
 		dev_err(chip->dev, "CORB verb response timeout (verb=0x%08x, injected)\n", verb);
 		chip->corb_timeouts++;
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 		creative_corb_hung_check(chip, verb);
 		mutex_unlock(&chip->corb_mutex);
 		return -ETIMEDOUT;
@@ -944,7 +944,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 			/* counts like a timeout: a card whose registers stay
 			 * unreadable still ends up "stopped answering" */
 			chip->corb_timeouts++;
-			ae9_health_notify(chip);
+			CREATIVE_CALL(chip, health_notify, chip);
 			creative_corb_hung_check(chip, verb);
 		}
 		mutex_unlock(&chip->corb_mutex);
@@ -1015,7 +1015,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 				 * ours; the marks keep those out by timing */
 				if (!(fl & 0x10) && (fl & 0xf) != (verb >> 28)) {
 					chip->rirb_stray++;
-					ae9_health_notify(chip);
+					CREATIVE_CALL(chip, health_notify, chip);
 					dev_warn_ratelimited(chip->dev, "RIRB: answer 0x%08x from codec %u while waiting for codec %u (verb 0x%08x): skipped\n",
 							     res, fl & 0xf, verb >> 28, verb);
 					continue;
@@ -1044,7 +1044,7 @@ static int creative_corb_send_verb_sync_locked(struct creative_chip *chip, u32 v
 	dev_err(chip->dev,
 		"CORB verb response timeout (verb=0x%08x)\n", verb);
 	chip->corb_timeouts++;
-	ae9_health_notify(chip);
+	CREATIVE_CALL(chip, health_notify, chip);
 	if (chip->dsp_done && !chip->dma_dumped) {	/* the first timeout of this load */
 		chip->dma_dumped = true;
 		creative_dma_dump(chip, "first command timeout");

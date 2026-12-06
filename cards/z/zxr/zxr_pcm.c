@@ -111,7 +111,7 @@ static u16 *zxr_pcm_configured(struct creative_chip *chip,
 	if (path == ZXR_PCM_OPTICAL)
 		return &chip->opt_format;
 	if (path == ZXR_PCM_WUH)
-		return &chip->zxr_wuh_format;
+		return &chip->zxr.wuh_format;
 	return path == ZXR_PCM_MIC ? &chip->cap_format : &chip->pb_format;
 }
 
@@ -127,7 +127,7 @@ static int zxr_card_ready(struct creative_chip *chip)
 
 static int zxr_pcm_ready(struct creative_chip *chip, enum zxr_pcm_path path)
 {
-	if (path == ZXR_PCM_OPTICAL && !READ_ONCE(chip->zxr_optical_ready))
+	if (path == ZXR_PCM_OPTICAL && !READ_ONCE(chip->zxr.optical_ready))
 		return -ENODEV;
 	return zxr_card_ready(chip);
 }
@@ -137,9 +137,9 @@ static void zxr_pcm_format(struct creative_chip *chip, enum zxr_pcm_path path,
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(&chip->zxr_start_lock, flags);
+	spin_lock_irqsave(&chip->zxr.start_lock, flags);
 	WRITE_ONCE(*zxr_pcm_configured(chip, path), format);
-	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
+	spin_unlock_irqrestore(&chip->zxr.start_lock, flags);
 }
 
 /* 5.1 is limited to 96 kHz; stereo keeps the 192 kHz rate. */
@@ -275,7 +275,7 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 		return err;
 	err = 0;
 	if (path == ZXR_PCM_OPTICAL) {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		/* PCM 4 and PCM 5 share one DMA descriptor and converter. */
 		err = zxr_card_ready(chip);
 		if (!err && !zxr_optical_available(chip))
@@ -284,21 +284,21 @@ static int zxr_pcm_open(struct snd_pcm_substream *substream)
 			err = -EBUSY;
 		if (!err)
 			WRITE_ONCE(chip->opt_substream, substream);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	} else if (path == ZXR_PCM_WUH) {
 		WRITE_ONCE(chip->xcap[CREATIVE_XCAP_WUH].substream, substream);
 	} else if (path == ZXR_PCM_MIC) {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		WRITE_ONCE(chip->capture_substream, substream);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	} else {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		/* The two playback PCMs share one hardware stream and BDL. */
 		if (chip->playback_substream)
 			err = -EBUSY;
 		else
 			WRITE_ONCE(chip->playback_substream, substream);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	}
 	return err;
 }
@@ -309,33 +309,33 @@ static int zxr_pcm_close(struct snd_pcm_substream *substream)
 	enum zxr_pcm_path path = zxr_pcm_path(substream);
 
 	if (path == ZXR_PCM_OPTICAL) {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		if (chip->opt_substream == substream) {
 			WRITE_ONCE(chip->opt_substream, NULL);
-			if (chip->zxr_irq_registered)
+			if (chip->zxr.irq_registered)
 				synchronize_irq(chip->pci->irq);
 		}
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	} else if (path == ZXR_PCM_WUH) {
 		WRITE_ONCE(chip->xcap[CREATIVE_XCAP_WUH].substream, NULL);
 		/* Wait for an IRQ that still holds the previous substream. */
-		if (chip->zxr_irq_registered)
+		if (chip->zxr.irq_registered)
 			synchronize_irq(chip->pci->irq);
 	} else if (path == ZXR_PCM_MIC) {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		WRITE_ONCE(chip->capture_substream, NULL);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 		/* The hardware monitor outlives a recording: keep its loopbacks
 		 * applied if it is on. */
 		creative_zxr_monitor_sync(chip);
 	} else {
-		mutex_lock(&chip->zxr_mutex);
+		mutex_lock(&chip->zxr.mutex);
 		if (!zxr_pcm_ready(chip, path))
 			creative_zxr_unbind_playback(chip);
-		if (chip->zxr_reneg_runtime == substream->runtime)
-			chip->zxr_reneg_runtime = NULL;
+		if (chip->zxr.reneg_runtime == substream->runtime)
+			chip->zxr.reneg_runtime = NULL;
 		WRITE_ONCE(chip->playback_substream, NULL);
-		mutex_unlock(&chip->zxr_mutex);
+		mutex_unlock(&chip->zxr.mutex);
 	}
 	return 0;
 }
@@ -361,7 +361,7 @@ int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare)
 	struct snd_pcm_substream *substream = READ_ONCE(chip->playback_substream);
 	struct snd_pcm_runtime *runtime;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	/* The caller has blocked START. ALSA may already be in XRUN. */
 	if (reprepare && substream) {
 		snd_pcm_stream_lock_irq(substream);
@@ -402,15 +402,15 @@ static int zxr_pcm_fence(struct creative_chip *chip, unsigned int base)
 {
 	unsigned long flags;
 
-	if (chip->zxr_in_reset || pci_dev_is_disconnected(chip->pci))
+	if (chip->zxr.in_reset || pci_dev_is_disconnected(chip->pci))
 		return 0;
 	if (chip->pci->current_state == PCI_D3hot || chip->pci->current_state == PCI_D3cold)
 		return -ETIMEDOUT;
 	if (READ_ONCE(chip->card_gone) || zxr_stop_sd(chip, base))
 		return 0;
-	spin_lock_irqsave(&chip->zxr_start_lock, flags);
+	spin_lock_irqsave(&chip->zxr.start_lock, flags);
 	WRITE_ONCE(chip->card_hung, true);
-	spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
+	spin_unlock_irqrestore(&chip->zxr.start_lock, flags);
 	pci_clear_master(chip->pci);
 	dev_err(chip->dev, "ZxR: SD %#x did not stop; bus mastering disabled\n",
 		base);
@@ -424,7 +424,7 @@ static int zxr_pcm_fence(struct creative_chip *chip, unsigned int base)
 static void zxr_retain_dma(struct creative_chip *chip, struct snd_pcm_substream *s,
 			   enum zxr_pcm_path path)
 {
-	struct zxr_retained_dma *held = &chip->zxr_retained[path];
+	struct zxr_retained_dma *held = &chip->zxr.retained[path];
 	struct snd_dma_buffer *audio = s->runtime->dma_buffer_p;
 	struct creative_xcap_state *wuh = &chip->xcap[CREATIVE_XCAP_WUH];
 
@@ -475,9 +475,9 @@ void creative_zxr_release_dma(struct creative_chip *chip)
 {
 	unsigned int i;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	for (i = 0; i < ARRAY_SIZE(chip->zxr_retained); i++) {
-		struct zxr_retained_dma *held = &chip->zxr_retained[i];
+	lockdep_assert_held(&chip->zxr.mutex);
+	for (i = 0; i < ARRAY_SIZE(chip->zxr.retained); i++) {
+		struct zxr_retained_dma *held = &chip->zxr.retained[i];
 
 		if (held->audio.area)
 			snd_dma_free_pages(&held->audio);
@@ -591,7 +591,7 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	unsigned int bdl_max = zxr_bdl_max(substream);
 	int err;
 
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	zxr_pcm_format(chip, path, 0);
 	err = zxr_card_ready(chip);
 	if (!err && (!period || !periods || period < ZXR_PERIOD_BYTES_MIN))
@@ -604,7 +604,7 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 		err = -EINVAL;
 	if (!err && path == ZXR_PCM_OPTICAL && !zxr_optical_available(chip))
 		err = -ENODEV;
-	if (!err && chip->zxr_retained[path].bdl)
+	if (!err && chip->zxr.retained[path].bdl)
 		err = -EBUSY;
 	/* Direct Stereo bypasses the DSP and its 5.1 route, so only a stereo
 	 * stream can run on it. Reject a wider stream before any hardware or
@@ -612,7 +612,7 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	 * Select can change between hw_params and prepare.
 	 */
 	if (!err && path == ZXR_PCM_PLAYBACK &&
-	    chip->zxr_output == ZXR_DIRECT && params_channels(params) != 2)
+	    chip->zxr.output == ZXR_DIRECT && params_channels(params) != 2)
 		err = -EINVAL;
 
 	err = err ?: zxr_pcm_fence(chip, base);
@@ -646,7 +646,7 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 		err = -ENOMEM;
 	}
 out:
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 	return err;
 }
 
@@ -658,7 +658,7 @@ static int zxr_pcm_hw_free(struct snd_pcm_substream *substream)
 	dma_addr_t bdl_dma;
 	int err = 0;
 
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	zxr_pcm_format(chip, path, 0);
 	if (zxr_pcm_bdl(chip, path, &bdl_dma)) {
 		err = zxr_pcm_fence(chip, base);
@@ -668,12 +668,12 @@ static int zxr_pcm_hw_free(struct snd_pcm_substream *substream)
 			zxr_pcm_free_bdl(chip, path);
 		if (!err && substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
 		    !zxr_pcm_ready(chip, path) &&
-		    (path != ZXR_PCM_MIC || !chip->zxr_mic_needs_setup))
+		    (path != ZXR_PCM_MIC || !chip->zxr.mic_needs_setup))
 			err = zxr_adc_verb(chip, path, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	}
 	if (path == ZXR_PCM_OPTICAL) {
 		mutex_lock(&chip->spdif_mutex);
-		chip->zxr_optical_nonaudio = false;
+		chip->zxr.optical_nonaudio = false;
 		if (!err && !zxr_pcm_ready(chip, path)) {
 			err = creative_spdif_out_apply_locked(chip);
 			if (err)
@@ -684,7 +684,7 @@ static int zxr_pcm_hw_free(struct snd_pcm_substream *substream)
 	if (!err && path == ZXR_PCM_PLAYBACK && !zxr_pcm_ready(chip, path))
 		err = creative_zxr_unbind_playback(chip);
 	snd_pcm_lib_free_pages(substream);
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 	return err;
 }
 
@@ -710,7 +710,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int entries = 0;
 	int err;
 
-	mutex_lock(&chip->zxr_mutex);
+	mutex_lock(&chip->zxr.mutex);
 	zxr_pcm_format(chip, path, 0);
 	err = zxr_card_ready(chip);
 	if (err)
@@ -728,22 +728,22 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		 * processed output, leave START gated (as before).
 		 */
 		if (substream->pcm->device == ZXR_DIRECT_PCM &&
-		    chip->zxr_output != ZXR_DIRECT)
+		    chip->zxr.output != ZXR_DIRECT)
 			goto out;
-		if (!chip->zxr_output_valid) {
+		if (!chip->zxr.output_valid) {
 			err = -EIO;
 			goto out;
 		}
 		/* Direct Stereo has no DSP mixer, so it is stereo only. */
-		if (chip->zxr_output == ZXR_DIRECT && runtime->channels != 2) {
+		if (chip->zxr.output == ZXR_DIRECT && runtime->channels != 2) {
 			err = -EINVAL;
 			goto out;
 		}
 		/* Refuse only the stale runtime that was live in Direct; a
 		 * fresh 192 kHz stream on the processed path is unchanged. */
-		if (chip->zxr_reneg_runtime == runtime &&
-		    chip->zxr_output != ZXR_DIRECT && runtime->rate > 96000) {
-			chip->zxr_reneg_runtime = NULL;
+		if (chip->zxr.reneg_runtime == runtime &&
+		    chip->zxr.output != ZXR_DIRECT && runtime->rate > 96000) {
+			chip->zxr.reneg_runtime = NULL;
 			err = -EINVAL;
 			goto out;
 		}
@@ -792,7 +792,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(bdl_dma));
 	if (path == ZXR_PCM_OPTICAL) {
 		mutex_lock(&chip->spdif_mutex);
-		chip->zxr_optical_nonaudio = substream->pcm->device == ZXR_PASSTHROUGH_PCM;
+		chip->zxr.optical_nonaudio = substream->pcm->device == ZXR_PASSTHROUGH_PCM;
 		zxr_pcm_format(chip, path, format);
 		err = creative_spdif_out_apply_locked(chip);
 		if (err)
@@ -822,13 +822,13 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	 * as on the AE-9: PipeWire probes profiles at login, so a short-lived
 	 * 6-channel open must not flip the DSP.
 	 */
-	if (!err && path == ZXR_PCM_PLAYBACK && chip->zxr_output != ZXR_DIRECT) {
+	if (!err && path == ZXR_PCM_PLAYBACK && chip->zxr.output != ZXR_DIRECT) {
 		chip->spk_follow_ch = runtime->channels;
 		mod_delayed_work(chip->wq, &chip->spk_follow_work,
 				 msecs_to_jiffies(1500));
 	}
 out:
-	mutex_unlock(&chip->zxr_mutex);
+	mutex_unlock(&chip->zxr.mutex);
 	return err;
 }
 
@@ -843,17 +843,17 @@ static int zxr_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
-		spin_lock_irqsave(&chip->zxr_start_lock, flags);
+		spin_lock_irqsave(&chip->zxr.start_lock, flags);
 		err = zxr_pcm_ready(chip, path);
 		if (!err) {
 			if (READ_ONCE(*configured) &&
-			    (path != ZXR_PCM_PLAYBACK || chip->zxr_output_valid) &&
-			    (path != ZXR_PCM_MIC || chip->zxr_infx_valid))
+			    (path != ZXR_PCM_PLAYBACK || chip->zxr.output_valid) &&
+			    (path != ZXR_PCM_MIC || chip->zxr.infx_valid))
 				creative_stream_start(chip, base);
 			else
 				err = -EPIPE;
 		}
-		spin_unlock_irqrestore(&chip->zxr_start_lock, flags);
+		spin_unlock_irqrestore(&chip->zxr.start_lock, flags);
 		return err;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
@@ -896,7 +896,7 @@ static void zxr_wuh_pcm_free(struct snd_pcm *pcm)
 {
 	struct creative_chip *chip = pcm->private_data;
 
-	WRITE_ONCE(chip->zxr_wuh_pcm, NULL);
+	WRITE_ONCE(chip->zxr.wuh_pcm, NULL);
 	creative_xcap_pcm_free(pcm);
 }
 
@@ -929,7 +929,7 @@ static void zxr_wuh_pcm_init(struct creative_chip *chip)
 			 err);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
 					     buffer, buffer);
-	WRITE_ONCE(chip->zxr_wuh_pcm, pcm);
+	WRITE_ONCE(chip->zxr.wuh_pcm, pcm);
 	dev_info(chip->dev, "ZxR: PCM 2 is What U Hear (48 kHz stereo or 5.1)\n");
 }
 
@@ -1084,13 +1084,13 @@ static int zxr_optical_clear_locked(struct creative_chip *chip)
 {
 	int pin_err, detach_err, mode_err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
+	lockdep_assert_held(&chip->zxr.mutex);
 	lockdep_assert_held(&chip->spdif_mutex);
-	WRITE_ONCE(chip->zxr_optical_ready, false);
+	WRITE_ONCE(chip->zxr.optical_ready, false);
 	zxr_pcm_format(chip, ZXR_PCM_OPTICAL, 0);
-	chip->zxr_optical_nonaudio = false;
+	chip->zxr.optical_nonaudio = false;
 	chip->spdif_out_sent = 0;
-	if (!chip->zxr_optical_touched)
+	if (!chip->zxr.optical_touched)
 		return 0;
 	if (!chip->corb_buf || !(chip->codec_ok_mask & BIT(CREATIVE_SPDIF_CAD)) ||
 	    pci_dev_is_disconnected(chip->pci) || creative_dead(chip))
@@ -1101,7 +1101,7 @@ static int zxr_optical_clear_locked(struct creative_chip *chip)
 	detach_err = creative_spdif_verb(chip, CREATIVE_SPDIF_OUT_NID, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	mode_err = creative_spdif_out_verb(chip, AC_VERB_SET_DIGI_CONVERT_1, CREATIVE_SPDIF_DIG1_PCM);
 	if (!pin_err && !detach_err && !mode_err)
-		chip->zxr_optical_touched = false;
+		chip->zxr.optical_touched = false;
 	return pin_err ?: detach_err ?: mode_err;
 }
 
@@ -1110,7 +1110,7 @@ static void zxr_optical_error_locked(struct creative_chip *chip, int err)
 	int cleanup = zxr_optical_clear_locked(chip);
 
 	/* Do not turn repeated DBpro transport errors into a card-wide hang. */
-	chip->zxr_optical_retry_blocked = true;
+	chip->zxr.optical_retry_blocked = true;
 	dev_warn_ratelimited(chip->dev, "ZxR: DBpro transport error (%d), cleanup %d\n",
 			     err, cleanup);
 }
@@ -1121,10 +1121,10 @@ static int zxr_optical_setup(struct creative_chip *chip)
 	ktime_t deadline;
 	int err;
 
-	lockdep_assert_held(&chip->zxr_mutex);
-	if (READ_ONCE(chip->zxr_optical_ready))
+	lockdep_assert_held(&chip->zxr.mutex);
+	if (READ_ONCE(chip->zxr.optical_ready))
 		return 0;
-	if (chip->zxr_optical_retry_blocked)
+	if (chip->zxr.optical_retry_blocked)
 		return -EIO;
 	if (!zxr_optical_available(chip))
 		return -ENODEV;
@@ -1134,7 +1134,7 @@ static int zxr_optical_setup(struct creative_chip *chip)
 	/* Widgets cannot enter D0 while their audio function group sleeps. */
 	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
 	if (!err)
-		chip->zxr_optical_touched = true;
+		chip->zxr.optical_touched = true;
 	err = err ?: creative_spdif_out_verb(chip, AC_VERB_SET_DIGI_CONVERT_3, 0x80);
 	err = err ?: creative_zxr_wake_dbpro_node(chip, CREATIVE_SPDIF_OUT_NID,
 						deadline, &stayed_asleep);
@@ -1157,7 +1157,7 @@ static int zxr_optical_setup(struct creative_chip *chip)
 				   AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_OUT_EN);
 	if (!err) {
 		chip->spdif_out = true;
-		WRITE_ONCE(chip->zxr_optical_ready, true);
+		WRITE_ONCE(chip->zxr.optical_ready, true);
 		dev_info(chip->dev, "ZxR: DBpro optical path confirmed in D0\n");
 	} else if (!stayed_asleep) {
 		zxr_optical_error_locked(chip, err);
@@ -1165,7 +1165,7 @@ static int zxr_optical_setup(struct creative_chip *chip)
 		int cleanup = zxr_optical_clear_locked(chip);
 
 		if (cleanup) {
-			chip->zxr_optical_retry_blocked = true;
+			chip->zxr.optical_retry_blocked = true;
 			dev_warn(chip->dev, "ZxR: DBpro cleanup incomplete (%d)\n", cleanup);
 		}
 	}
@@ -1179,8 +1179,30 @@ void creative_zxr_optical_shutdown(struct creative_chip *chip)
 
 	mutex_lock(&chip->spdif_mutex);
 	err = zxr_optical_clear_locked(chip);
-	chip->zxr_optical_retry_blocked = false;
+	chip->zxr.optical_retry_blocked = false;
 	mutex_unlock(&chip->spdif_mutex);
 	if (err)
 		dev_warn(chip->dev, "ZxR: DBpro shutdown incomplete (%d)\n", err);
+}
+
+/* DBpro capture descriptors (ZxR only) */
+static const struct creative_xcap zxr_xcaps[2] = {
+	{ .name = "Sound Blaster ZxR DBpro Optical In", .base = 0xa0, .tag = 4,
+	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
+	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
+		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
+	  .rate_min = 44100, .rate_max = 96000,
+	  .signal_pin = 0x0e, .in_pin = 0x0e },
+	{ .name = "Sound Blaster ZxR DBpro Rear RCA In", .base = 0xe0, .tag = 5,
+	  .cad = ZXR_DBPRO_CAD, .nid = 0x08,
+	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
+		   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000,
+	  .rate_min = 44100, .rate_max = 96000,
+	  .in_pin = 0x11, .in_pin_amp = true },
+};
+
+
+const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i)
+{
+	return &zxr_xcaps[i];
 }

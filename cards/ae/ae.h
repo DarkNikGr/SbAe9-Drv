@@ -63,4 +63,23 @@ void ae_cv_apply(struct creative_chip *chip);
 void ae_cv_route(struct creative_chip *chip, bool on);
 void ae_cv_down(struct creative_chip *chip);
 int ae_cv_controls_add(struct creative_chip *chip);
+void ae_health_notify(struct creative_chip *chip);
+void ae_att_swap(struct creative_chip *chip, unsigned int hp);
+void ae_post_fw(struct creative_chip *chip);
+void ae_controls_add(struct creative_chip *chip);
+struct ae_dac_i2c {
+		u32		cmds[4], nack[4]; /* [0] 0x48, [1] 0x49, [2] 0x30 (AE-7), [3] other */
+		u32		late;		/* write commands NACKed after the bring-up (dsp_done): 0 when healthy */
+		u32		retried, recovered; /* NACKed writes sent again, and got through then */
+		u32		unfinished;	/* 0x860 bit 0 clear: no STOP yet at the status read */
+		u32		gone;		/* status read all-ones: card off the bus, not a NACK */
+		u32		read_bad;	/* register reads NACKed in either phase */
+		bool		expect;		/* AE-7 pre-clock window: count, no retry, no warning */
+		bool		abrt_src;	/* debugfs "dacabrt 1": also read 0x880 (TX_ABRT_SOURCE) */
+		bool		d07_bad;	/* last 48/07 write not acknowledged: dac48_07 unsure */
+		bool		last_rd;	/* the last NACK was a read (no value) */
+		u8		last_grp, last_reg, last_val;
+		u32		last_src;	/* its 0x880, with abrt_src */
+		unsigned long	last_at;	/* jiffies | 1 of the last NACK, 0 = none yet */
+	};
 #endif

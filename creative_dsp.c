@@ -1610,7 +1610,7 @@ out:
 	if (stuck) {
 		dev_warn(chip->dev, "overlay: the transfer stream didn't stop; its buffer and BDL are kept, not freed (%d kept)\n",
 			 atomic_inc_return(&chip->bdl_leaks));
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 	}
 	if (buf && !stuck)
 		dma_free_coherent(chip->dev, creative_dma_size(chip, OVL_BUF_BYTES), buf, buf_dma);
@@ -3092,7 +3092,7 @@ static int ca0113_cmd(struct creative_chip *chip, u8 group, u8 reg, u8 val,
 static int ca0113_list(struct creative_chip *chip, const u8 (*cmds)[3],
 		       size_t n, unsigned int settle_us)
 {
-	struct ae9_dac_i2c *s = &chip->dac_i2c;
+	struct ae_dac_i2c *s = &chip->dac_i2c;
 	const char *again;
 	int res, bad = 0;
 	bool late;
@@ -3141,7 +3141,7 @@ static int ca0113_list(struct creative_chip *chip, const u8 (*cmds)[3],
 	late = s->late != late0;
 	mutex_unlock(&chip->ca0113_mutex);
 	if (late)	/* Driver Health [8] (core.c) */
-		ae9_health_notify(chip);
+		CREATIVE_CALL(chip, health_notify, chip);
 	return bad;
 }
 
@@ -3188,7 +3188,7 @@ static int ca0113_status(struct creative_chip *chip, u32 *src)
 static void ca0113_count(struct creative_chip *chip, u8 grp, u8 reg, u8 val,
 			 bool rd, int res, u32 src)
 {
-	struct ae9_dac_i2c *s = &chip->dac_i2c;
+	struct ae_dac_i2c *s = &chip->dac_i2c;
 	unsigned int g = grp == 0x48 ? 0 : grp == 0x49 ? 1 : grp == 0x30 ? 2 : 3;
 
 	s->cmds[g]++;

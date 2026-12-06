@@ -25,7 +25,8 @@
 #include <sound/memalloc.h>
 #include <sound/hda_register.h>
 #include "creative_board.h"
-#include "cards/ae/ae.h"	/* the board layer: the AE-9, the AE-7 */
+#include "cards/ae/ae.h"
+#include "cards/ae/ae7/ae7_state.h"	/* the board layer: the AE-9, the AE-7 */
 #include "cards/z/zxr/zxr.h"
 #include "cards/ae/ae9/ae9.h"
 
@@ -67,6 +68,12 @@ static inline void creative_writel(u32 v, volatile void __iomem *a)
 #define CREATIVE_DRV_NAME		"snd-hda-codec-creative"
 #define CREATIVE_DRV_VERSION	"0.14.0-zxr"
 #define CREATIVE_DRV_DESC		"Creative Sound Blaster CA0132 HDA controller"
+
+/* a head-unit frame: f0 <command> <length> <length bytes> f7 */
+struct creative_hu_frame {
+	u8 len;
+	u8 d[13];
+};
 
 /* ------------------------------------------------------------------ */
 /* PCI BAR assignment (varies by device variant)			  */
@@ -156,7 +163,6 @@ struct creative_bar_layout {
 struct creative_chip {
 	bool posted_flush, trace_owner;
 	unsigned int scp_last_pr, scp_last_st, scp_last_cnt;
-	bool zxr_capture_dirty, zxr_boost_dirty;
 	char dbg_result[512];
 	struct pci_dev		*pci;
 	struct device		*dev;
@@ -486,7 +492,7 @@ struct creative_chip {
 	unsigned int		hu_dark_polls;	/* polls in a row with most frames unanswered (log once) */
 	unsigned int		hu_reattach_try; /* setup resends in a row */
 	unsigned int		hu_reattaches;	/* setup resends since load */
-	/* every head-unit frame since load (ae9_hu_frame_note());
+	/* every head-unit frame since load (creative_hu_frame_note());
 	 * debugfs state shows them */
 	u64			hu_frames;
 	unsigned int		hu_misses[4];	/* by why: CREATIVE_HU_MISS_* */
@@ -525,7 +531,7 @@ struct creative_chip {
 	 * the DACs' reset, was low). Counters only; nothing here touches the
 	 * card.
 	 */
-		struct ae9_dac_i2c dac_i2c;
+		struct ae_dac_i2c dac_i2c;
 	/* a DAC command of the last switch to DSD not acknowledged (pcm.c,
 	 * under dsd_mutex): the DAC stays muted, warned once per start */
 	bool			dsd_dac_bad, dsd_dac_warned;
@@ -541,79 +547,7 @@ struct creative_chip {
 	/* the board (creative_board.h): last, so no field above moves */
 	const struct creative_board	*board;
 	struct ae7_state	ae7;
-	struct mutex		zxr_mutex;
-	spinlock_t		zxr_start_lock; /* PCM START versus route changes */
-	struct zxr_retained_dma	zxr_retained[ZXR_PCM_COUNT];
-	bool			zxr_in_reset; /* confirmed GCTL reset; under zxr_mutex */
-	bool			zxr_codec_valid;
-	bool			zxr_streams_touched;
-	bool			zxr_irq_registered;
-	bool			zxr_optical_ready;
-	bool			zxr_optical_touched;
-	bool			zxr_optical_retry_blocked;
-	bool			zxr_optical_nonaudio;
-	enum zxr_output		zxr_output; /* under zxr_mutex */
-	bool			zxr_output_valid; /* under zxr_start_lock */
-	bool			zxr_processed_route_ready; /* under zxr_mutex */
-	u8			zxr_src_clock; /* last verified clock, 0 if unknown */
-	u8			zxr_playback_nid; /* tag programmed or attempted */
-	bool			zxr_direct_cleanup; /* Direct pin and stream 0x14 */
-	bool			zxr_direct_hp; /* Direct follows Headphones (ACM) */
-	enum zxr_dsp_playback_ref zxr_dsp_playback_ref; /* under zxr_mutex */
-	u8			zxr_dsp_ref_floor; /* count without our reference */
-	u8			zxr_dsp_ref_bindings; /* active 0x05 and 0x0b */
-	u8			zxr_volume[2]; /* HDA amp steps, under zxr_mutex */
-	/* Master Playback Switch: DAC amp mute bit, independent of the stored
-	 * volume. Under zxr_mutex.
-	 */
-	bool			zxr_muted;
-	u8			zxr_speaker_cfg; /* enum zxr_speaker_cfg, under zxr_mutex */
-	bool			zxr_hp_high_gain; /* under zxr_mutex */
-	bool			zxr_hp_gain_valid; /* under zxr_mutex */
-	/* User's 600 ohm request; survives output switches and suspend. The
-	 * applied/valid pair above only says what the relay was last told. */
-	bool			zxr_hp_load_requested; /* under zxr_mutex */
-	struct snd_kcontrol	*zxr_hp_gain_ctl;
-	/* Runtime that was live in Direct when the output changed; its
-	 * >96 kHz re-prepare is refused once so the app reopens at 96 kHz. */
-	struct snd_pcm_runtime	*zxr_reneg_runtime; /* under zxr_mutex */
-	/* Read-only, debounced ACM headphone-jack presence (pin sense 0xf09),
-	 * exposed as "Headphone Jack" and debugfs "jack". This never changes
-	 * routing: Windows does not auto-mute speakers unless the control
-	 * panel enables its opt-in HeadphoneMuteSpeaker policy. */
-	bool			zxr_jack_present; /* under zxr_mutex */
-	bool			zxr_jack_valid; /* under zxr_mutex */
-	unsigned long		zxr_jack_sampled; /* jiffies, under zxr_mutex */
-	u8			zxr_capture_volume[2];
-	u8			zxr_mic_boost;
-	bool			zxr_capture_enabled;
-	bool			zxr_line_in_enabled; /* pin 0x11 mute, under zxr_mutex */
-	bool			zxr_line_in_prepared; /* under zxr_mutex */
-	bool			zxr_mic_needs_setup; /* under zxr_mutex */
-	/* In the applied state, MASTER is the effective VIP route. */
-	struct zxr_infx_state	zxr_infx_requested, zxr_infx_applied;
-	bool			zxr_infx_valid;
-	bool			zxr_capture_primed; /* under zxr_mutex */
-	bool			zxr_capture_diag_done; /* under zxr_mutex */
-	struct snd_pcm		*zxr_wuh_pcm;
-	u16			zxr_wuh_format;
-	bool			zxr_wuh_pin_touched; /* under zxr_mutex */
-	struct zxr_outfx	*zxr_outfx; /* under zxr_mutex */
-	/* Mic Monitor: the requested ALSA switch state, its 0..100 level, and
-	 * the two internal mic-to-output loopbacks' applied state (0x37 req 8
-	 * and 0x10). Under zxr_mutex.
-	 */
-	bool			zxr_monitor;
-	u8			zxr_monitor_level;
-	bool			zxr_monitor_active;
-	struct snd_kcontrol	*zxr_monitor_ctl;
-	/* DBpro presence/wake handling (core.c, pcm.c): a codec that is
-	 * asleep after a reload/resume is woken before capture; a codec that
-	 * connects later is adopted from STATESTS. Counters are for debugfs
-	 * state only. */
-	unsigned int		zxr_dbpro_wakes;
-	unsigned int		zxr_dbpro_gone;
-	unsigned int		zxr_dbpro_hotplug;
+	struct zxr_state	zxr;
 };
 
 extern const struct creative_board creative_board_zxr;
@@ -660,7 +594,6 @@ unsigned int creative_sd_stop_running(struct creative_chip *chip, const char *wh
 void creative_spdif_out_refresh(struct creative_chip *chip);
 int creative_spdif_add_controls(struct creative_chip *chip);
 void creative_dead_work(struct work_struct *w);
-void ae9_health_notify(struct creative_chip *chip);
 void creative_r51_reset(struct creative_chip *chip);
 
 /* For control writes: the card dropped off the bus or stopped answering
@@ -724,8 +657,7 @@ void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok);
 #define CREATIVE_HU_MISS_NONE	1	/* no reply byte in 20 ms */
 #define CREATIVE_HU_MISS_NOF0	2	/* bytes, but none was f0 */
 #define CREATIVE_HU_MISS_SHORT	3	/* f0, but no f7 at its length */
-void ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
-				u32 a, u32 b);
+
 int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
 			const u8 *data, u8 len);
 
@@ -773,12 +705,8 @@ void creative_dsp_in_channels(struct creative_chip *chip, u16 format);
 void creative_dsp_bind(struct creative_chip *chip, u16 format);
 void creative_dsp_unbind(struct creative_chip *chip);
 void creative_dsp_rebind(struct creative_chip *chip, u16 format);
-void ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt);
-void ae9_out_jack(struct creative_chip *chip, bool lo);
 void creative_power_down(struct creative_chip *chip, bool cold);
-void ae9_post_dsp_setup(struct creative_chip *chip);
 void creative_bar2_init_windows(struct creative_chip *chip);
-void ae9_tail_run(struct creative_chip *chip, struct ae_tail *t);
 void ae_tail_resend(struct creative_chip *chip, struct ae_tail *t);
 void creative_gpio_set(struct creative_chip *chip, u8 pin, bool on);
 void creative_dsd_start_block(struct creative_chip *chip, u16 format, bool hp);
@@ -851,7 +779,6 @@ void creative_fx_dsp_reset(struct creative_chip *chip);
 void creative_fx_sbx_toggle(struct creative_chip *chip);
 void creative_fx_output_changed(struct creative_chip *chip);
 void creative_fx_unmute(struct creative_chip *chip);
-void ae9_hu_reroute_request(struct creative_chip *chip);
 void creative_fx_hp_work(struct work_struct *w);
 void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_fx_spk_follow_work(struct work_struct *w);
@@ -862,7 +789,6 @@ void creative_dsp_mode_start(struct creative_chip *chip, u16 format);
 void creative_rt_direct_walk(struct creative_chip *chip, unsigned int nslots, bool six);
 void creative_rt_dsp_dac_off_all(struct creative_chip *chip, const char *why);
 int creative_streams_drain(struct creative_chip *chip, const char *why);
-void ae9_hu_hold(struct creative_chip *chip);
 /* the audio router (ChipIO 0x190000..): 1 here applies the table after route changes */
 #define CREATIVE_RT_APPLY		0x19042c
 int creative_dsp_ca0113_list(struct creative_chip *chip, const u8 (*cmds)[3],

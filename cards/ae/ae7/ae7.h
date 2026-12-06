@@ -12,6 +12,7 @@
  */
 #ifndef __CREATIVE_AE7_H
 #define __CREATIVE_AE7_H
+struct ae_tail;
 
 /* BAR2: the card's ID (upper 24 bits 0x008100 on the AE-7; low byte = board revision) */
 #define AE7_BAR2_ID		0x004

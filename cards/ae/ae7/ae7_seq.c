@@ -1109,17 +1109,17 @@ static void ae7_spdif_bits(struct creative_cold *c)
  * CrystalVoice's settings (DSP module 0x95, kit 11), as Windows' AE-7
  * sends them at every start (its audio service, after the first select:
  * W3 part 2 seq 7462-7942; captures A, B, Bw, W2 and W3 part 1 the same,
- * word for word): the AE-9 tail's (ae9_tail_crystalvoice: Voice
+ * word for word): the AE-9 tail's (ae_tail_crystalvoice: Voice
  * Morphing's neutral formants, VoiceFX off, Noise Reduction strength 0,
  * Mic Smart Volume strength 0.74, the mic EQ's centres and widths) but for
  * the mic EQ's eight gains, Windows' saved preset: Preset 1 (-3, -4, 0,
  * 2, 3, -3, 4, 5 dB) in every AE-7 capture, Preset 7 in the AE-9's; then
- * the switches off (ae9_tail_crystalvoice_off: VoiceFX, Noise Reduction,
+ * the switches off (ae_tail_crystalvoice_off: VoiceFX, Noise Reduction,
  * 0x47/0x00, Echo Cancellation, Mic Smart Volume, the mic EQ). The user's
  * switches and presets go after it (ae_cv_apply(): a control's
  * change, alsactl's restore, a resume).
  */
-#define AE7_CV_GAINS	11	/* ae9_tail_crystalvoice[11..18]: the mic EQ gains, 0x95 req 0x14-0x1b */
+#define AE7_CV_GAINS	11	/* ae_tail_crystalvoice[11..18]: the mic EQ gains, 0x95 req 0x14-0x1b */
 
 static const struct creative_dsp_set ae7_cv_gains[] = {
 	{ CREATIVE_MID_FX_IN, 0x14, 0xc0400000 },	/* band 1: -3 dB */
@@ -1136,16 +1136,16 @@ static void ae7_crystalvoice(struct creative_tl *tl)
 {
 	const unsigned int rest = AE7_CV_GAINS + ARRAY_SIZE(ae7_cv_gains);
 
-	tl_set_list(tl, ae9_tail_crystalvoice, AE7_CV_GAINS);
+	tl_set_list(tl, ae_tail_crystalvoice, AE7_CV_GAINS);
 	tl_set_list(tl, ae7_cv_gains, ARRAY_SIZE(ae7_cv_gains));
-	tl_set_list(tl, ae9_tail_crystalvoice + rest, ARRAY_SIZE(ae9_tail_crystalvoice) - rest);
-	tl_set_list(tl, ae9_tail_crystalvoice_off, ARRAY_SIZE(ae9_tail_crystalvoice_off));
+	tl_set_list(tl, ae_tail_crystalvoice + rest, ARRAY_SIZE(ae_tail_crystalvoice) - rest);
+	tl_set_list(tl, ae_tail_crystalvoice_off, ARRAY_SIZE(ae_tail_crystalvoice_off));
 }
 
 /*
  * Windows' AE-7 set-up after the DSP's boot handshake (C2B1 post_dsp to
  * spdif_bits; the output select follows: creative_ae7_select(), from
- * core.c's creative_ae7_post_fw()), as ae9_tail_run() for the AE-9:
+ * core.c's creative_ae7_post_fw()), as ae_tail_run() for the AE-9:
  * the same sender, counts and resend list; kit 11: then CrystalVoice's
  * settings (ae7_crystalvoice(); Windows' audio service sends them after
  * its first select). The DAC isn't clocked from the DSP's start until the

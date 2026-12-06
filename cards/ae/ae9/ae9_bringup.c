@@ -7,7 +7,6 @@ static void ae9_post_fw(struct creative_chip *chip)
 	unsigned int dbg = 0;
 	int ret;
 
-	CREATIVE_HOOK(chip, post_fw, chip);
 	/*
 	 * No DBGCNTL writes here: the verb log shows dspload_image() already
 	 * starts the DSP exactly as Windows does (read 0xfff83cf0, write

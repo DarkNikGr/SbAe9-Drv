@@ -134,7 +134,7 @@ static unsigned int hu_drain(struct creative_chip *chip)
  * a reply is remembered (its number and command, the first 8: debugfs
  * "state"). Returns whether the step went.
  */
-static bool post_frame(struct creative_post *p, const struct ae9_hu_frame *f)
+static bool post_frame(struct creative_post *p, const struct creative_hu_frame *f)
 {
 	struct creative_chip *chip = p->chip;
 	int n;
@@ -175,32 +175,32 @@ static bool post_frame(struct creative_post *p, const struct ae9_hu_frame *f)
  * The head unit's frames of Windows' set-up and poll (meanings: its UART
  * protocol, decoded in docs/DECODED-SEQUENCES.md; Windows' names from CtxHda)
  */
-static const struct ae9_hu_frame hu_identify = { 4, { 0xf0, 0x81, 0x00, 0xf7 } };
+static const struct creative_hu_frame hu_identify = { 4, { 0xf0, 0x81, 0x00, 0xf7 } };
 
 /* memory unlock, two parts ("Acm1", "1mcA"), and the relock */
-static const struct ae9_hu_frame hu_unlock1 = {
+static const struct creative_hu_frame hu_unlock1 = {
 	8, { 0xf0, 0x54, 0x04, 'A', 'c', 'm', '1', 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_unlock2 = {
+static const struct creative_hu_frame hu_unlock2 = {
 	8, { 0xf0, 0x54, 0x04, '1', 'm', 'c', 'A', 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_relock = {
+static const struct creative_hu_frame hu_relock = {
 	8, { 0xf0, 0x54, 0x04, 0x11, 0x11, 0x11, 0x11, 0xf7 }
 };
 
 /* the attach marker at 0x2000: read 4 bytes; write 0xdeadc0de (attached) */
-static const struct ae9_hu_frame hu_marker_read = {
+static const struct creative_hu_frame hu_marker_read = {
 	7, { 0xf0, 0xd5, 0x03, 0x00, 0x20, 0x04, 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_marker_write = {
+static const struct creative_hu_frame hu_marker_write = {
 	11, { 0xf0, 0x55, 0x07, 0x00, 0x20, 0x04, 0xde, 0xc0, 0xad, 0xde, 0xf7 }
 };
 
 /* attach: register 5 bits 0-1 set (Windows sends it once, when it finds the head unit) */
-static const struct ae9_hu_frame hu_attach = {
+static const struct creative_hu_frame hu_attach = {
 	7, { 0xf0, 0x03, 0x03, 0x05, 0x03, 0x03, 0xf7 }
 };
 
@@ -209,44 +209,44 @@ static const struct ae9_hu_frame hu_attach = {
  * 100..500 (AcmEncoderFilterWinMin/Max), the SBX button's long press 5000 ms
  * (AcmSBXLongPressMs)
  */
-static const struct ae9_hu_frame hu_knob_long = {
+static const struct creative_hu_frame hu_knob_long = {
 	7, { 0xf0, 0x32, 0x03, 0x02, 0xb8, 0x0b, 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_knob_filter = {
+static const struct creative_hu_frame hu_knob_filter = {
 	8, { 0xf0, 0x43, 0x04, 0x64, 0x00, 0xf4, 0x01, 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_sbx_long = {
+static const struct creative_hu_frame hu_sbx_long = {
 	7, { 0xf0, 0x32, 0x03, 0x01, 0x88, 0x13, 0xf7 }
 };
 
 /* phantom power off; the SBX light off, the knob light on; the headphone jack off */
-static const struct ae9_hu_frame hu_phantom_off = {
+static const struct creative_hu_frame hu_phantom_off = {
 	7, { 0xf0, 0x05, 0x03, 0x02, 0x01, 0x00, 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_sbx_light_off = { 6, { 0xf0, 0x22, 0x02, 0x01, 0x00, 0xf7 } };
-static const struct ae9_hu_frame hu_knob_light_on = { 6, { 0xf0, 0x22, 0x02, 0x02, 0x01, 0xf7 } };
-static const struct ae9_hu_frame hu_jack_off = { 7, { 0xf0, 0x03, 0x03, 0x02, 0x00, 0x40, 0xf7 } };
+static const struct creative_hu_frame hu_sbx_light_off = { 6, { 0xf0, 0x22, 0x02, 0x01, 0x00, 0xf7 } };
+static const struct creative_hu_frame hu_knob_light_on = { 6, { 0xf0, 0x22, 0x02, 0x02, 0x01, 0xf7 } };
+static const struct creative_hu_frame hu_jack_off = { 7, { 0xf0, 0x03, 0x03, 0x02, 0x00, 0x40, 0xf7 } };
 
 /* the display text: "AE-9", or 8 spaces (blank) */
-static const struct ae9_hu_frame hu_label_ae9 = {
+static const struct creative_hu_frame hu_label_ae9 = {
 	13, { 0xf0, 0x11, 0x09, 'A', 'E', '-', '9', 0, 0, 0, 0, 0, 0xf7 }
 };
 
-static const struct ae9_hu_frame hu_label_blank = {
+static const struct creative_hu_frame hu_label_blank = {
 	13, { 0xf0, 0x11, 0x09, ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', 0x00, 0xf7 }
 };
 
 /* the poll's queries: knob, status 2 and 7, phantom power, press reports 1-3 */
-static const struct ae9_hu_frame hu_knob_query = { 4, { 0xf0, 0xc2, 0x00, 0xf7 } };
-static const struct ae9_hu_frame hu_status2 = { 5, { 0xf0, 0x83, 0x01, 0x02, 0xf7 } };
-static const struct ae9_hu_frame hu_status7 = { 5, { 0xf0, 0x83, 0x01, 0x07, 0xf7 } };
-static const struct ae9_hu_frame hu_status85 = { 5, { 0xf0, 0x85, 0x01, 0x02, 0xf7 } };
-static const struct ae9_hu_frame hu_press1 = { 5, { 0xf0, 0xb1, 0x01, 0x01, 0xf7 } };
-static const struct ae9_hu_frame hu_press2 = { 5, { 0xf0, 0xb1, 0x01, 0x02, 0xf7 } };
-static const struct ae9_hu_frame hu_press3 = { 5, { 0xf0, 0xb1, 0x01, 0x03, 0xf7 } };
+static const struct creative_hu_frame hu_knob_query = { 4, { 0xf0, 0xc2, 0x00, 0xf7 } };
+static const struct creative_hu_frame hu_status2 = { 5, { 0xf0, 0x83, 0x01, 0x02, 0xf7 } };
+static const struct creative_hu_frame hu_status7 = { 5, { 0xf0, 0x83, 0x01, 0x07, 0xf7 } };
+static const struct creative_hu_frame hu_status85 = { 5, { 0xf0, 0x85, 0x01, 0x02, 0xf7 } };
+static const struct creative_hu_frame hu_press1 = { 5, { 0xf0, 0xb1, 0x01, 0x01, 0xf7 } };
+static const struct creative_hu_frame hu_press2 = { 5, { 0xf0, 0xb1, 0x01, 0x02, 0xf7 } };
+static const struct creative_hu_frame hu_press3 = { 5, { 0xf0, 0xb1, 0x01, 0x03, 0xf7 } };
 
 /*
  * Windows' head-unit poll (the cold capture: one every ~500 ms): identify;
@@ -257,7 +257,7 @@ static const struct ae9_hu_frame hu_press3 = { 5, { 0xf0, 0xb1, 0x01, 0x03, 0xf7
  * the replies: knob, buttons, plugs, the marker). Windows always got the
  * same replies with the knob untouched, so a reply that changes is an event.
  */
-const struct ae9_hu_frame *const ae9_hu_poll[] = {
+const struct creative_hu_frame *const ae9_hu_poll[] = {
 	&hu_identify,
 	&hu_unlock1, &hu_unlock2, &hu_marker_read, &hu_relock,
 	&hu_knob_query, &hu_status2, &hu_status2, &hu_status7, &hu_status85,
@@ -472,10 +472,10 @@ static void post_poll(struct creative_post *p, bool marker)
 int ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
 				bool display)
 {
-	const struct ae9_hu_frame knob_light = {
+	const struct creative_hu_frame knob_light = {
 		6, { 0xf0, 0x22, 0x02, 0x02, light ? 1 : 0, 0xf7 }
 	};
-	const struct ae9_hu_frame jack = {
+	const struct creative_hu_frame jack = {
 		7, { 0xf0, 0x03, 0x03, 0x02, jack_on ? 0x40 : 0x00, 0x40, 0xf7 }
 	};
 	int lost = 0;

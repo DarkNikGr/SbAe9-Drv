@@ -1785,6 +1785,7 @@ static void creative_ae7_state_show(struct seq_file *m, struct creative_chip *ch
 /* ------------------------------------------------------------------ */
 
 static const struct creative_board_ops ae7_ops = {
+	.health_notify	= ae_health_notify,
 	.bringup_check	= creative_ae7_bringup_check,
 	.codecs_check	= creative_ae7_codecs_check,
 	.bar2_init	= creative_ae7_bar2_init,

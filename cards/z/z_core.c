@@ -192,12 +192,15 @@ static int z_master_switch_put(struct snd_kcontrol *kc,
 	changed = was_muted != !on;
 	chip->z.muted = !on;
 	err = z_set_volume(chip, chip->z.volume);
+	/* Direct has no DAC amp in its path: mute its analog pin as well. */
+	err = err ?: z_direct_mute_sync(chip);
 	if (err) {
 		/* A partial write can leave one DAC muted: put the old state
 		 * back before reporting the failure.
 		 */
 		chip->z.muted = was_muted;
 		z_set_volume(chip, chip->z.volume);
+		z_direct_mute_sync(chip);
 	} else {
 		err = changed;
 	}
@@ -431,7 +434,8 @@ static bool z_direct_available(const struct creative_chip *chip)
 	return z_has_cap(chip, Z_CAP_DIRECT) && p->direct_pcm != 0xff;
 }
 
-static int z_apply_output(struct creative_chip *chip, enum z_output output)
+static int z_apply_output(struct creative_chip *chip, enum z_output output,
+			  bool previous_valid)
 {
 	int err;
 
@@ -446,13 +450,17 @@ static int z_apply_output(struct creative_chip *chip, enum z_output output)
 		}
 		err = err ?: z_set_dsp_playback_ref(chip, false);
 		/*
-		 * Entering Direct from the same output leaves the relay, DAC2PORT
-		 * and headphone gain exactly as the processed path set them. Do
-		 * not re-drive that GPIO (or reset 600 Ohm); only a Direct entry
-		 * from the other output needs the relay switch.
+		 * Entering Direct from the same, working output leaves the relay,
+		 * DAC2PORT and headphone gain exactly as the processed path set
+		 * them. Do not re-drive that GPIO (or reset 600 Ohm); only a
+		 * Direct entry from the other output, or from an output that did
+		 * not come up, needs the relay switch.
 		 */
-		if ((chip->zxr.direct_hp && chip->z.output == Z_OUTPUT_HEADPHONES) ||
-		    (!chip->zxr.direct_hp && chip->z.output == Z_OUTPUT_SPEAKERS))
+		if (previous_valid &&
+		    ((chip->zxr.direct_hp &&
+		      chip->z.output == Z_OUTPUT_HEADPHONES) ||
+		     (!chip->zxr.direct_hp &&
+		      chip->z.output == Z_OUTPUT_SPEAKERS)))
 			return err;
 		/* Unmute during prepare, once the new converter is ready. */
 		return err ?: z_select_direct_output(chip, chip->zxr.direct_hp);
@@ -500,6 +508,7 @@ static int z_output_put(struct snd_kcontrol *kc,
 	struct snd_pcm_runtime *runtime;
 	enum z_output previous;
 	bool previous_direct_hp;
+	bool previous_valid;
 	bool change_dac;
 	bool renegotiate;
 	int err, recovery, retries = 0;
@@ -511,6 +520,7 @@ retry:
 	mutex_lock(&chip->z.mutex);
 	previous = chip->z.output;
 	previous_direct_hp = chip->zxr.direct_hp;
+	previous_valid = chip->z.output_valid;
 	change_dac = (previous == Z_OUTPUT_DIRECT) != (output == Z_OUTPUT_DIRECT);
 	err = z_mixer_ready(chip);
 	if (err || (chip->z.output_valid && output == previous))
@@ -569,14 +579,14 @@ retry:
 	/* Direct follows the Headphones/Speakers choice made before it. Keep
 	 * the old pin selection until z_unbind_playback() above has
 	 * muted the pin that actually carried the previous Direct stream.
+	 * A Direct entry therefore still sees the previous direct_hp, which
+	 * tells z_apply_output() whether the relay is already correct.
 	 */
-	if (output != Z_OUTPUT_DIRECT)
-		chip->zxr.direct_hp = output == Z_OUTPUT_HEADPHONES;
-	else if (previous != Z_OUTPUT_DIRECT)
+	if (output == Z_OUTPUT_DIRECT && previous != Z_OUTPUT_DIRECT)
 		chip->zxr.direct_hp = previous == Z_OUTPUT_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
 	z_outfx_xbass_swap(chip, previous, output);
-	err = z_apply_output(chip, output);
+	err = z_apply_output(chip, output, previous_valid);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,
 				     "ZxR: output switch to %s failed (%d); trying %s\n",
@@ -586,7 +596,7 @@ retry:
 				     previous == Z_OUTPUT_HEADPHONES ? "Headphones" :
 				     previous == Z_OUTPUT_SPEAKERS ? "Speakers" : "Direct");
 		chip->zxr.direct_hp = previous_direct_hp;
-		recovery = z_apply_output(chip, previous);
+		recovery = z_apply_output(chip, previous, previous_valid);
 		if (recovery) {
 			int stop_err, mute_err;
 
@@ -603,6 +613,8 @@ retry:
 		goto out;
 	}
 	chip->z.output = output;
+	if (output != Z_OUTPUT_DIRECT)
+		chip->zxr.direct_hp = output == Z_OUTPUT_HEADPHONES;
 	/* A Direct Stereo selection mutes the monitor loopbacks; returning to
 	 * a DSP output enables them again if the switch is still on. */
 	z_monitor_sync(chip);

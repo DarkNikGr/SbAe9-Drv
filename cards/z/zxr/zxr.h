@@ -5,6 +5,7 @@
 #ifndef __CREATIVE_ZXR_H
 #define __CREATIVE_ZXR_H
 #include <linux/types.h>
+#include <linux/workqueue.h>
 #include "../z.h"
 struct snd_kcontrol;
 struct z_outfx;
@@ -123,6 +124,9 @@ struct zxr_state {
 	bool		hp_gain_valid;
 	bool		hp_load_requested;
 	struct snd_kcontrol *hp_gain_ctl;
+	struct snd_kcontrol *jack_ctl;
+	struct delayed_work jack_work;
+	bool		jack_work_init;
 	bool		line_in_enabled;
 	bool		line_in_prepared;
 	unsigned int	dbpro_wakes;

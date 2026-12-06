@@ -40,7 +40,9 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `0x96/0x3a = 0` without the AE-9 GET readback, logged once. The new
   `zxr_winfw_abi` parameter defaults to 1 and can be set to 0 to keep the
   image and handshake but drop the ABI steps. `tests/zxr-v7-fwabi.sh`
-  checks the live log read-only and prints the A/B/recovery steps.
+  checks the live log read-only and prints the A/B/recovery steps. Both
+  options are historical now: the refactor removed the opt-in experiment and
+  this tree keeps only the default `ctefx.bin` path.
 
 - **Wave 6 adds the Mic EQ recovered from the Windows DSP command map.**
   `Mic EQ Capture Switch` writes `0x95/0x13` and `Mic EQ Band 0..7
@@ -116,15 +118,18 @@ is on `main`; it is not a tagged release yet. The fork reports version
   sets 5.1, a two-channel stream sets 2.1; 4.0/4.1 stay as chosen.
 - **What U Hear records six channels for a 5.1 encoder.** PCM 2 now takes
   2 or 6 channels at 48 kHz / `S32_LE`. Six channels are FL FR FC LFE RL
-  RR in the Windows order and use the 12 KiB period; the existing stereo
-  source keeps the 4 KiB period. The 5.1 duplex profile exposes "What U
-  Hear 5.1", while the stereo profiles keep the two-channel source.
-  `tests/zxr-v3-wuh.sh` checks the contract without writing anything.
+  RR in the Windows order and use the same 4 KiB period as the existing
+  stereo source (the BDL splits a period at the 4 KiB boundary, so a wider
+  frame does not force a larger period). The 5.1 duplex profile exposes
+  "What U Hear 5.1", while the stereo profiles keep the two-channel
+  source. `tests/zxr-v3-wuh.sh` checks the contract without writing
+  anything.
 - **Direct Output switches Headphones/Speakers inside Direct.** A new
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps
   running. SBC's output radios use it while Direct is on, so changing
-  output no longer means leaving Direct.
+  output no longer means leaving Direct. It is registered after the
+  controls that predate it, so their mixer IDs do not move.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving
@@ -161,9 +166,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0
   is a live card line, so the driver could toggle an undocumented output
-  with unknown side effects. It now writes only the converter rate and
-  clock source. Direct 96↔192 kHz measured working without the pulse:
-  2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
+  with unknown side effects. It now writes the converter rate, the clock
+  source and the INF's 192KSR range-select pin 4 (`0x104` at 192 kHz,
+  `0x004` at 96 kHz). The reset pulse is gone, but the pin-4 write is
+  still taken from the INF and has not been A/B'd on the card. Direct
+  96↔192 kHz was measured working without the pulse: 2038 ms for the run
+  and a 1 kHz loopback magnitude of about 70M.
 - **Line In is mute-only, not a volume control.** ADC `0x08`'s input amp
   accepts 0..23 in 0.75 dB steps and reads back, but the captured level is
   bit-identical at every step: on this board the amp is not in the DBpro

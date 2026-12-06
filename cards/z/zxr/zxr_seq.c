@@ -83,18 +83,19 @@ static int zxr_set_pin_configs(struct creative_chip *chip)
 static int z_prepare_codec(struct creative_chip *chip)
 {
 	/*
-	 * Port D's 10 kOhm load stays off: ctHda.inf sets only the global
-	 * PortA10KOhmLoad=1 and never PortD10KOhmLoad, so the Windows ZxR
-	 * runs with port A enabled and port D disabled (ctHda!0x9e88).
-	 * PMR1 0x18b030 is programmed after the codec reset by zxr_pmr1(),
-	 * from the decoded Windows read-modify-write (bit 4 PDSNS=1, bit 3
-	 * SNSP untouched).
+	 * Port D's 10 kOhm load is sent off explicitly: ctHda.inf sets only
+	 * the global PortA10KOhmLoad=1 and never PortD10KOhmLoad, so the
+	 * Windows ZxR runs with port A enabled and port D disabled
+	 * (ctHda!0x9e88). PMR1 0x18b030 is programmed after the codec reset
+	 * by zxr_pmr1(), from the decoded Windows read-modify-write (bit 4
+	 * PDSNS=1, bit 3 SNSP untouched); a failure there is logged but does
+	 * not abort the codec bring-up.
 	 */
 	static const u8 flags[] = {
 		0x80 | CONTROL_FLAG_DSP_96KHZ, 0x80 | CONTROL_FLAG_DAC_96KHZ,
 		0x80 | CONTROL_FLAG_ADC_B_96KHZ, 0x80 | CONTROL_FLAG_ADC_C_96KHZ,
 		0x80 | CONTROL_FLAG_SRC_RATE_96KHZ, CONTROL_FLAG_IDLE_ENABLE,
-		CONTROL_FLAG_SPDIF2OUT,
+		CONTROL_FLAG_SPDIF2OUT, CONTROL_FLAG_PORT_D_10KOHM_LOAD,
 		0x80 | CONTROL_FLAG_PORT_A_10KOHM_LOAD,
 	};
 	const struct z_seq_hw *hw = z_seq_hw(chip);
@@ -123,7 +124,15 @@ static int z_prepare_codec(struct creative_chip *chip)
 	if (!err)
 		z_log_codec_power(chip, "after-reset", false);
 	err = err ?: ops->mute_pins(chip);
-	err = err ?: ops->pmr1(chip);
+	if (!err && ops->pmr1) {
+		int pmr_err = ops->pmr1(chip);
+
+		/* One failed read must not take the whole codec down. */
+		if (pmr_err)
+			dev_warn(chip->dev,
+				 "ZxR: PMR1 PDSNS not applied (%d); continuing\n",
+				 pmr_err);
+	}
 	err = err ?: zxr_set_pin_configs(chip);
 	/*
 	 * Mic nodes that were already in D3 can remain asleep after the
@@ -476,7 +485,6 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 		zxr_headphone_gain_notify(chip, was_valid, was_high);
 	}
 	err = err ?: z_scp(chip, 0x8f, 0x01, 0); /* EQ bypass attenuation */
-	err = err ?: z_scp(chip, 0x96, 0x1f, 0); /* bypass speaker EQ */
 	err = err ?: z_set_volume(chip, chip->z.volume);
 	err = err ?: z_outfx_restore(chip, false);
 	err = err ?: z_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);

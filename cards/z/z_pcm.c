@@ -677,6 +677,9 @@ static int z_pcm_hw_params(struct snd_pcm_substream *substream,
 	int err;
 
 	mutex_lock(&chip->z.mutex);
+	/* Any new hw_params is a renegotiation of the stale runtime. */
+	if (chip->z.reneg_runtime == runtime)
+		chip->z.reneg_runtime = NULL;
 	z_pcm_format(chip, path, 0);
 	err = z_card_ready(chip);
 	if (!err && (!period || !periods || period < Z_PCM_PERIOD_BYTES_MIN))
@@ -745,6 +748,9 @@ static int z_pcm_hw_free(struct snd_pcm_substream *substream)
 	int err = 0;
 
 	mutex_lock(&chip->z.mutex);
+	/* Releasing the buffer ends the one-shot Direct-exit refusal. */
+	if (chip->z.reneg_runtime == substream->runtime)
+		chip->z.reneg_runtime = NULL;
 	z_pcm_format(chip, path, 0);
 	if (z_pcm_bdl(chip, path, &bdl_dma)) {
 		err = z_pcm_fence(chip, base);
@@ -921,6 +927,9 @@ static int z_pcm_prepare(struct snd_pcm_substream *substream)
 		mod_delayed_work(chip->wq, &chip->spk_follow_work,
 				 msecs_to_jiffies(1500));
 	}
+	/* A successful prepare is a fresh, accepted runtime. */
+	if (!err && chip->z.reneg_runtime == runtime)
+		chip->z.reneg_runtime = NULL;
 out:
 	mutex_unlock(&chip->z.mutex);
 	return err;

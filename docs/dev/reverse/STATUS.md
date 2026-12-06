@@ -5,9 +5,9 @@ Each writes only its own file; the driver stays untouched while they run.
 
 | # | Session | Output | State |
 |---|---------|--------|-------|
-| 1 | `ses_db2c62ccbffemLcSuHwTUKi3xb` (new) | 01..01s, [01t-r5-callsites.md](01t-r5-callsites.md) | audit 136; R5 call-site verify running |
+| 1 | `ses_db2c3b599ffeLqBGcbL08AvVmH` (new) | 01..01t, [01u-zxr-regression.md](01u-zxr-regression.md) | R5 callsites verified; independent ZxR regression running |
 | 2 | `ses_db2c8f7e8ffevo7qmWyMwmTV65` (new) | 02..02p, [02q-c6c-c8b-over-r3r5.md](02q-c6c-c8b-over-r3r5.md) | C6c/C8b over R3+R5 running |
-| 3 | `ses_db2d4ffaeffe2AJF1vve2jsk9M` (new) | 03..03i, [03j-r3-remainder.md](03j-r3-remainder.md) | R3 data done; R3 remainder running |
+| 3 | `ses_db2c39e95ffeQCp8uIxwiRGy1L` (new) | 03..03j, [03k-r3-over-r5.md](03k-r3-over-r5.md) | R3 remainder PASS; rebase over R5 running |
 | 4 | `ses_db2c8f7e6ffeosP1HgBs3zq1vu` (new) | 04..04n, [04o-s1-gpio-risk.md](04o-s1-gpio-risk.md) | R5 applied; S1 GPIO risk running |
 | 5 | `ses_db2c6064effeO7jJ4eQEpy1oy7` (new) | 05..05y, per-card docs | docs audit done; stale OPTIONS/firmware docs running |
 

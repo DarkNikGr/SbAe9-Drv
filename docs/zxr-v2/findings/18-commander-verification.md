@@ -386,6 +386,37 @@ stream) and no legal redistributable encoder exists. This is recorded as
 do everything the card does, and the AC-3 path (`zxr-ddl-bridge`) remains
 the open alternative.
 
+## 6.14 2014 panel capture on the ZxR (2026-12-06)
+
+To check the 2014-only list directly, the ZxR Windows VM was booted with
+the **2021 driver 6.0.102.78** (2022-01-17) and the portable 2014
+`SBZ.exe` panel was run from the extracted CD (no 2014 driver installed).
+The ZxR panel's pages are PRO STUDIO, SBX PRO STUDIO, CRYSTALVOICE,
+SCOUT MODE, SPEAKERS/HEADPHONES, CINEMATIC, MIXER, EQUALIZER and ADVANCED
+FEATURES.
+
+Captured UI evidence (`vm/cap_2014panel.png`):
+
+* CRYSTALVOICE: FX / Smart Volume / Noise Reduction / AEC / Focus only -
+  **no Mic EQ dialog, no centre/width**.
+* SPEAKERS/HEADPHONES: 5.1 configuration, speaker diagram/test, bass
+  management - **no Speaker EQ preset, no CenterEQ radio**.
+* ADVANCED FEATURES: only **Play stereo mix to digital output** (already
+  implemented).
+* SCOUT MODE: a **Hot Key Configuration** dialog with separate "Turn on
+  Scout Mode" / "Turn off Scout Mode" tasks and "Enable All Hot Keys"
+  unchecked by default. The SBC's default-off single toggle binding
+  covers the same function; `ctl scout 0|1|toggle` supports separate keys.
+* No Reverb or PitchShift page exists for the ZxR even in 2014.
+
+Page navigation produced no SCP frames for module `0x30` (Reverb/
+PitchShift), `0x8f` (Speaker EQ), `0x96/20` (CenterEQ) or `0x95/1c..2b`
+(Mic EQ centre/width). Combined with the 2021 bindings and the ZxR
+package's missing `SpeakerEqConfigs`, these controls are not exposed for
+this card by either app; adding guessed units would be worse than leaving
+the firmware defaults in place. The 2014 panel's useful extras that *are*
+exposed (EQ preamp, Play stereo mix, Scout hotkeys) are already covered.
+
 ## 7. Remaining gaps (evidence-backed)
 
 1. **Playback DSP volume** — the Windows path (`0x32/02..04`) is available

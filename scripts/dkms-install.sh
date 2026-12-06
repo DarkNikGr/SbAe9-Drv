@@ -780,8 +780,8 @@ if [ "$DO_REMOVE" = 1 ]; then
 fi
 
 # --- install -------------------------------------------------------------
-VER=$(sed -n 's/^#define CREATIVE_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/creative.h")
-[ -n "$VER" ] || { echo "no CREATIVE_DRV_VERSION in creative.h" >&2; exit 1; }
+VER=$(sed -n 's/^#define CREATIVE_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/cards/common/creative.h")
+[ -n "$VER" ] || { echo "no CREATIVE_DRV_VERSION in cards/common/creative.h" >&2; exit 1; }
 
 if [ -n "$ZXR_BDF_OPT" ]; then
 	ZXR_BDF=$ZXR_BDF_OPT
@@ -827,7 +827,7 @@ done	# leftovers
 
 DEST=/usr/src/$NAME-$VER
 # Include the experimental board sources pulled in by the common objects.
-sources=("$SRC"/Makefile "$SRC"/creative*.c "$SRC"/creative*.h "$SRC"/ca0132_regs.h)
+sources=("$SRC"/Makefile "$SRC"/creative*.c)
 if is_dry; then
 	echo "  mkdir -p $DEST"
 	printf '  cp %s %s/\n' "${sources[*]}" "$DEST"

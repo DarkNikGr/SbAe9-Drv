@@ -11,7 +11,7 @@ repos.
 | `/tmp/opencode/fix-sb-zxr` | `fix/sb-zxr` | sb-refactor driver, findings 1–9 |
 | `/tmp/opencode/fix-sb-shared` | `fix/sb-shared` | DONE: sb-refactor shared/install, 10–17 (7a506ec, 9ae809c, 41aa89d, 326d7d3, 88c9170, 05a134a, dfc6b70) |
 | `/tmp/opencode/fix-zk-zxr` | `fix/zk-zxr` | zxr-final branch driver, findings 1–9 |
-| `/tmp/opencode/fix-zk-shared` | `fix/zk-shared` | zxr-final branch shared/install, findings 10–17 (running) |
+| `/tmp/opencode/fix-zk-shared` | `fix/zk-shared` | DONE: zxr-final shared/install, 10–17 (2468dc0, 8b53f5e, 9d3865d, df1c8eb, f97449d, abc3d66, 018a589, dc6aa5f) |
 | `/home/darknik/work/sbc` | `zxr-final` | SBC, findings 18–23 |
 | `/home/darknik/work/audiomon` | `zxr-final` | DONE: AudioMon 24–25 (94114ef, 158 tests) |
 

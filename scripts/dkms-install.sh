@@ -870,7 +870,12 @@ for k in "${kernels[@]}"; do
 	fi
 	rm -f "/lib/modules/$k/extra/$NAME.ko"	# the hand-copied one
 	# the module's old AE-9 name must not shadow the generic one
-	rm -f "/lib/modules/$k/updates/$NAME-ae9.ko" "/lib/modules/$k/extra/$NAME-ae9.ko"
+	rm -f "/lib/modules/$k/updates/$NAME-ae9.ko" \
+	      "/lib/modules/$k/updates/$NAME-ae9.ko.xz" \
+	      "/lib/modules/$k/updates/$NAME-ae9.ko.zst" \
+	      "/lib/modules/$k/extra/$NAME-ae9.ko" \
+	      "/lib/modules/$k/extra/$NAME-ae9.ko.xz" \
+	      "/lib/modules/$k/extra/$NAME-ae9.ko.zst"
 	# one failed kernel doesn't stop the others
 	if dkms build -m "$NAME" -v "$VER" -k "$k" && dkms install -m "$NAME" -v "$VER" -k "$k" --force; then
 		built=$((built + 1))

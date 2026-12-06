@@ -2169,7 +2169,7 @@ static void creative_dsp_health(struct creative_chip *chip, u32 dbgcntl)
  * the Direct Mode start and the head unit's set-up.
  */
 #include "cards/ae/ae9/ae9_bringup.c"
-#include "cards/ae/ae_post.c"
+#include "cards/ae/ae_dispatch.c"
 /* ------------------------------------------------------------------ */
 /* BAR2 extended register initialization				  */
 /*								  */

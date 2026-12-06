@@ -19,8 +19,8 @@
 #       existing mixer numid moves.
 #
 # Direct Stereo bypasses the hardware Master volume (converter 0x06 has no
-# hardware volume), so the switch follows the same scope and does not mute a
-# Direct stream. That is documented, not tested as a mute here.
+# hardware volume), so the switch also parks its analog pin (Direct Output's
+# ACM 0x10 or front RCA 0x0b) and reopens it on unmute.
 #
 # SAFETY: only mixer reads and writes. No PCM is opened, no module is
 # reloaded, no register is touched, and every value is saved and restored on
@@ -321,6 +321,9 @@ fi
 
 sec "Hardware listening checks (not run here)"
 
+record SKIP "hardware listening checks" \
+	"needs headphones/RCA, a tone and a listener"
+
 say "  # 1. Play a stereo tone on Headphones. Toggle Master Playback Switch"
 say "  #    off: both channels must go silent; on: the same level returns."
 say "  #    Setting Master Playback Volume while muted must stay silent and"
@@ -335,9 +338,12 @@ say "  # 3. Mute, switch Headphones<->Speakers, then unmute: the switch must"
 say "  #    survive the output change. Mute, suspend/resume, then unmute: the"
 say "  #    card must come back muted and unmute at the saved volume."
 say ""
-say "  # 4. Direct Stereo bypasses the hardware Master volume (converter"
-say "  #    0x06), so the switch does not stop a Direct stream. Confirm that"
-say "  #    this is the observed behaviour rather than an unexpected leak."
+say "  # 4. Select Direct Stereo and play a tone. Master Playback Switch off"
+say "  #    must silence the Direct stream on both Direct Output selections"
+say "  #    (ACM 0x10 and front RCA 0x0b); on must bring the same level back."
+say "  #    While muted, toggle ACM 600 Ohm Gain: it must stay silent. Mute,"
+say "  #    leave Direct to Speakers, then unmute: the front RCA must return;"
+say "  #    repeat for Headphones and the ACM pin."
 
 say ""
 say "---------------------------------------------"

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 3xHelix
 # Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
 # to snd-hda-codec-creative-ae9 instead of snd_hda_intel. The driver takes a
-# ZxR only when loaded with zxr=<its PCI address> (see
+# ZxR by its PCI/codec IDs (no per-slot option; see
 # /etc/modprobe.d/ae0-zxr-override.conf).
 # At boot the module (loaded early by modules-load.d/creative-ae9.conf) and
 # this rule race: a driver already registered isn't offered a device whose

@@ -230,10 +230,18 @@ static int zxr_identify(struct creative_chip *chip)
 	int err;
 
 	err = zxr_codec_id(chip, ZXR_MAIN_CAD, &ssid);
-	if (err || ssid != ZXR_CODEC_SUBSYS)
-		return dev_err_probe(chip->dev, err ?: -ENODEV,
-				     "ZxR: main codec rejected (SSID %#010x)\n",
-				     ssid);
+	if (err || ssid != ZXR_CODEC_SUBSYS) {
+		const char *name = creative_codec_name(ssid);
+
+		if (name)
+			dev_err(chip->dev,
+				"ZxR: detected %s (codec SSID %#010x): not supported by this driver yet\n",
+				name, ssid);
+		else
+			dev_err(chip->dev,
+				"ZxR: main codec rejected (SSID %#010x)\n", ssid);
+		return err ?: -ENODEV;
+	}
 	chip->codec_ok_mask = BIT(ZXR_MAIN_CAD);
 	chip->zxr_codec_valid = true;
 	dev_info(chip->dev, "ZxR: main codec confirmed (SSID %#010x)\n", ssid);

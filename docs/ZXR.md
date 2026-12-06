@@ -832,7 +832,7 @@ converter; the ACM playback and microphone endpoints remain on device 0.
 For desktop exposure, run `sudo scripts/dkms-install.sh` with the ZxR
 installed. It detects the card's PCI address (`lspci -D -d 1102:0012`,
 subsystem `1102:0033`) and installs the persistent boot wiring:
-`/etc/modprobe.d/ae0-zxr-override.conf` (the `zxr=<BDF>` option and the
+`/etc/modprobe.d/ae0-zxr-override.conf` (the `snd_hda_intel` hand-over and the
 `snd_hda_intel` fallback), `/etc/udev/rules.d/00-zxr-override.rules`,
 `/etc/udev/rules.d/89-zxr-pipewire.rules`, the profile set and path
 (`config/creative-zxr.conf`, `config/creative-zxr-output.conf`) and the

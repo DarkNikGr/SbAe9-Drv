@@ -3,8 +3,10 @@
 Since 0.13.0 the driver also runs the **Creative Sound Blaster AE-7** (PCI
 `1102:0010`, subsystem `1102:0081`). Back to the [README](../README.md).
 
-It's **experimental and opt-in**: the driver leaves an AE-7 alone until you
-turn it on. So far it has been tested on **three cards**: one by
+It's **experimental but enabled by default**: the driver recognises an AE-7
+automatically. If you want the in-tree driver instead, do not hand the card
+over (remove the udev/install rules). So far it has been tested on
+**three cards**: one by
 [s3boun3t](https://github.com/s3boun3t), through fifteen rounds of test kits
 and Windows captures (ASMedia bridge), one by
 [craciunoiuc](https://github.com/craciunoiuc) (ASMedia bridge) and one by Kyr
@@ -182,22 +184,18 @@ no saved volume for them. Turn up slowly from there.
    `ae9-get-firmware --check` must say `ok` for both files. (Don't use the
    `ctefx-desktop.bin` from linux-firmware: it's a different image, for the
    kernel's own driver.)
-3. **Turn the AE-7 on:**
-   ```sh
-   sudo ae9-ae7-enable
-   ```
-   It copies two files into place, `/etc/udev/rules.d/00-ae7-override.rules`
-   (hands the AE-7 to this driver) and `/etc/modprobe.d/ae7-override.conf`
-   (sets the driver's `ae7=1` option, and hands the card over if
-   `snd_hda_intel` loads first), removes the park files if the card was
-   parked, and reloads udev. Running it again changes nothing. It refuses
-   to run if there's no AE-7 in the PC (`--force` installs anyway).
+3. **Check the hand-over (no action needed normally):** the installer's
+   `snd_hda_intel` hook hands an AE-7 (`1102:0010`, subsystem `1102:0081`)
+   to this driver automatically. If the card was already bound to another
+   driver, `sudo ae9-ae7-enable` copies the udev/park rules and reloads
+   udev; running it again changes nothing. It refuses to run if there's no
+   AE-7 in the PC (`--force` installs anyway).
 4. **Reboot.** A full power-off (PSU off or unplugged for 15-30 s) is the
    safest first start, as for the AE-9.
 
-Without `ae7=1` the driver refuses an AE-7 that's handed to it, with one line
-in the kernel log (see
-[TROUBLESHOOTING.md](TROUBLESHOOTING.md#quick-fixes)).
+The AE-7 is detected automatically; no module option is needed. The
+in-tree `snd_hda_intel` + ca0132 driver can still be chosen by not handing
+the card over (remove the udev/install rules).
 
 ## Checking that it works
 
@@ -239,8 +237,8 @@ If you ran one of the AE-7 test kits:
 3. Turn the AE-7 on: `sudo ae9-ae7-enable` (step 3 above).
 4. Reboot.
 
-A kit's `ae7=2` to `ae7=5` left somewhere still works: 0.13.0 treats it as
-`ae7=1`, with one line in the kernel log.
+The AE-7 is now auto-selected: the old test-kit `ae7=` values are no
+longer module options (the `ae7_test` level is still available).
 
 ## Coming from another AE-7 fix
 
@@ -281,9 +279,9 @@ the hand-over fallback must read `works`.
     driver can't hang the PC. Two files keep it that way,
     `/etc/udev/rules.d/00-ae7-park.rules` and
     `/etc/modprobe.d/ae7-park.conf`: they hand the card to this driver,
-    which leaves it alone without `ae7=1` (the "experimental support is
-    off" line in the kernel log, if it shows up, is expected). With the
-    driver removed, nothing takes the card at all.
+    which now runs it. To keep an ASMedia AE-7 away from
+    `snd_hda_intel`, remove the driver's hand-over rules instead of
+    relying on a park option.
   - **Tsi381:** the AE-7 goes back to `snd_hda_intel` with the kernel's
     ca0132 driver, which has AE-7 support of its own.
   - **No AE-7 to be seen, but the support is on** (set up with `--force`,

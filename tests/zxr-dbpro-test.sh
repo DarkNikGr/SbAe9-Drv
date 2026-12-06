@@ -500,9 +500,6 @@ wait_for_resume_log() {
 # the manual half: exact commands for the user (never executed here)
 # ----------------------------------------------------------------------
 print_plan() {
-	local param=${MOD_ZXR:-$BDF}
-	[ -n "$param" ] && param="zxr=$param"
-
 	sec "Manual next step ($PLAN)"
 	case "$PLAN" in
 	suspend)
@@ -518,10 +515,10 @@ EOF
 		;;
 	reload)
 		cat <<EOF
-Reload the driver (the ZxR needs its PCI address in the zxr= parameter):
+Reload the driver (the ZxR is auto-detected; no zxr= option is needed):
   systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
   sudo modprobe -r snd-hda-codec-creative-ae9
-  sudo modprobe snd-hda-codec-creative-ae9 $param
+  sudo modprobe snd-hda-codec-creative-ae9
   systemctl --user start pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
   # if modprobe -r says the module is in use, stop the apps/services that hold
   # the card first; 'ae9-reload --check' lists them (no sudo).
@@ -597,7 +594,7 @@ preflight() {
 	[ -d "$DBG_ROOT" ] && grep -q " $DBG_ROOT " /proc/mounts && DBG_MOUNTED=1
 
 	note "card: $CARD_ID (card $CARD), PCI $BDF"
-	note "driver: $DRIVER, module $([ "$MOD_LOADED" = 1 ] && echo loaded || echo 'NOT loaded'), zxr=${MOD_ZXR:-<unset>}"
+	note "driver: $DRIVER, module $([ "$MOD_LOADED" = 1 ] && echo loaded || echo 'NOT loaded'), zxr=auto"
 	note "debugfs: $([ "$DBG_MOUNTED" = 1 ] && echo mounted || echo 'NOT mounted') at $DBG_ROOT"
 
 	if [ -n "$BDF" ] && [ -r "/sys/bus/pci/devices/$BDF/vendor" ]; then

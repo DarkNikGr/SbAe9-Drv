@@ -294,7 +294,7 @@ Expected masks:
 
 * Driver loaded and card registered: `cat /proc/asound/cards` shows `ZxR`;
   `lsmod | grep creative` shows `snd_hda_codec_creative_ae9`.
-* The `zxr=` module parameter must name the card's PCI address on reload.
+* The ZxR is auto-detected by its PCI/codec IDs; no `zxr=` option is needed on reload.
   Read the current slot with `lspci -D -d 1102:0012` (the address in
   `/etc/modprobe.d/ae0-zxr-override.conf` must match; after moving the card
   to another slot the old address makes the driver skip it). Confirm with
@@ -379,7 +379,7 @@ The ZxR is opt-in: `ae9_board_lookup()` rejects it unless the module parameter
 `zxr` equals the card's PCI name (`creative_ae9_core.c:323-345`, `:5634-5635`).
 A plain `modprobe snd-hda-codec-creative-ae9` after unload would leave the
 card unclaimed (and possibly let `snd_hda_intel` bind it). Always pass
-`zxr=$BDF`.
+the PCI/codec IDs (auto-detected).
 
 Stop the holders first (PipeWire keeps the card open), then:
 
@@ -387,7 +387,7 @@ Stop the holders first (PipeWire keeps the card open), then:
 BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # also cat .../parameters/zxr
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 sudo modprobe -r snd-hda-codec-creative-ae9
-sudo modprobe snd-hda-codec-creative-ae9 zxr="$BDF"
+sudo modprobe snd-hda-codec-creative-ae9
 systemctl --user start pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 ```
 
@@ -405,7 +405,7 @@ Expected:
 * Counters **restart at 0** (new `creative_chip`); a before/after diff that
   goes backwards is the reload, not a fault.
 * Do not use a plain `ae9-reload` unless your installed wrapper knows the
-  ZxR `zxr=` parameter; the AE-9-oriented script does not pass it and can
+  ZxR auto-detection; the AE-9-oriented script does not pass a slot and can
   leave the ZxR unbound.
 
 To test "absent at reload" without unplugging, this does **not** work: the
@@ -497,7 +497,7 @@ What it does:
 
 1. **Preflight**: finds the `ZxR` ALSA card under
    `snd-hda-codec-creative-ae9`, resolves its PCI BDF, checks the module and
-   `zxr=` parameter, verifies PCI IDs `1102:0012`, and reports PCM 3/6 with
+   auto-detection, verifies PCI IDs `1102:0012`, and reports PCM 3/6 with
    their names and `subdevices_avail`.
 2. **State snapshot**: reads the debugfs `state` when permitted (root or a
    readable `--state-file`); otherwise prints the exact
@@ -566,7 +566,7 @@ Validated with `bash -n` and `--dry-run` (see the report at the end).
 | Absent at boot | PCM 6 prepare; `state` | open succeeds, prepare `-ENODEV`; masks `0x2`; `gone` +1; PCM 0/2/4 work | card error, PCM 6 missing on a 4-descriptor controller, `-EBUSY` |
 | Late hotplug | prepare; `state`; log | `DBpro connected`, `DBpro confirmed`; `hotplug` +1; `wakes` +1; prepare succeeds | no `connected` and still `-ENODEV`; SSID mismatch; wake timeout |
 | Suspend/resume | before/after state + prepare | counters persist; `wakes` +1; `hotplug` 0; prepare succeeds; `state: up` | counters reset, `resume failure`, no DBpro line then `-ENODEV` |
-| Module reload | new probe log + prepare | counters reset; `STATESTS 0x0006`; both codecs confirmed; prepare succeeds | card unbound (missing `zxr=`), `STATESTS 0x2`, no DBpro confirmation |
+| Module reload | new probe log + prepare | counters reset; `STATESTS 0x0006`; both codecs confirmed; prepare succeeds | card unbound (not handed over), `STATESTS 0x2`, no DBpro confirmation |
 | Live unplug | prepare | wake timeout -> `-ENODEV`; `gone` +1; card stays healthy | card `STOPPED ANSWERING`; re-plug does not recover; other PCMs fail |
 | Replug after unplug | prepare | wake/identify recovers; capture succeeds; maybe no `connected` log | remains `-ENODEV`; `not identified`; needs reload/power cycle |
 

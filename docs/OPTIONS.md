@@ -188,9 +188,9 @@ a stray setting can't break a normal start) and is writable at runtime.
   once the reply ring has moved 128 entries past it.
 
 Two more, for the Sound Blaster AE-7 (since 0.13.0). They act on an AE-7
-that `ae7=1` runs, without `debug`:
+that the AE-7 now runs automatically, without `debug`:
 
-- `ae7_test` (0): the test kits' narrower levels. 0 = as `ae7=1`; 1 =
+- `ae7_test` (0): the test kits' narrower levels. 0 = normal; 1 =
   identify the card and stop (the controller reset and the codec's IDs
   only); 2 = stereo in DSP mode only; 3 = 6 channels in DSP mode only.
 - `ae7_lanes` (Windows' `e0,e1,e4,e5,e2,e3`; writable at runtime): which of

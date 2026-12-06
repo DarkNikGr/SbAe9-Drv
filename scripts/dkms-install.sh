@@ -19,7 +19,7 @@
 #
 # When a Sound Blaster ZxR (PCI 1102:0012, subsystem 1102:0033) is present,
 # the install also writes the boot wiring that used to be a manual step:
-#   /etc/modprobe.d/ae0-zxr-override.conf  (options ... zxr=<BDF> plus the
+#   /etc/modprobe.d/ae0-zxr-override.conf  (the snd_hda_intel hand-over plus the
 #                                           snd_hda_intel fallback)
 #   /etc/udev/rules.d/00-zxr-override.rules
 #   /etc/udev/rules.d/89-zxr-pipewire.rules
@@ -415,16 +415,6 @@ if [ "$DO_CHECK" = 1 ]; then
 	fi
 
 	if [ -f "$MODPROBE" ]; then
-		if awk -v n="$NAME" -v want="zxr=$bdf" '
-			$1 == "options" && $2 == n {
-				for (i = 3; i <= NF; i++) if ($i == want) found = 1
-			}
-			END { exit found ? 0 : 1 }' "$MODPROBE"; then
-			echo "  OK   $MODPROBE (zxr=$bdf)"
-		else
-			echo "  FAIL $MODPROBE: no 'options $NAME zxr=$bdf'"
-			rc=1
-		fi
 		if awk '$1 == "install" && $2 == "snd_hda_intel" { found = 1 } END { exit found ? 0 : 1 }' "$MODPROBE" &&
 			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE"; then
 			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR)"
@@ -589,16 +579,15 @@ write_zxr_modprobe() {
 # Copyright (c) 2026 3xHelix
 # Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
 # to snd-hda-codec-creative-ae9 instead of the in-tree snd_hda_intel + ca0132.
-# The PCI address below is this machine's ZxR slot, written by
-# scripts/dkms-install.sh from `lspci -D -d 1102:0012` (subsystem 0033).
-# Re-run it if the card moves. `dkms-install.sh --remove` deletes this file.
-options snd-hda-codec-creative-ae9 zxr=@ZXR_BDF@
+# The card is identified by its PCI subsystem and codec IDs, so no
+# per-slot module option is needed. `dkms-install.sh --remove` deletes
+# this file.
 
 # Fallback for 00-zxr-override.rules: snd_hda_intel must not grab the ZxR
 # before udev has handed it over. modprobe uses the first "install" line it
 # reads for a module, and this file is read before ae9-override.conf, so it
 # marks the AE-9 (subsystem 0x0071) too, exactly as that file does.
-install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && [ "$sub" = 0x0071 ]; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
+install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && { [ "$sub" = 0x0071 ] || [ "$sub" = 0x0081 ]; }; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
 EOF
 	} | sed "s/@ZXR_BDF@/$ZXR_BDF/" | install_content "$MODPROBE" 644
 }

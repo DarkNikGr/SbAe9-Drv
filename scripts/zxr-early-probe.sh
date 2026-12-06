@@ -69,7 +69,7 @@ log "starting ZxR probe at $bdf (zxr_d0_wait=$d0_wait)"
 if [ "$loaded" = 1 ]; then
 	printf '%s\n' "$bdf" > /sys/bus/pci/drivers_probe
 else
-	modprobe -C /zxr-acm/options.conf -d /zxr-acm "$module" "zxr=$bdf" "zxr_d0_wait=$d0_wait"
+	modprobe -C /zxr-acm/options.conf -d /zxr-acm "$module" "zxr_d0_wait=$d0_wait"
 fi
 bound=$(readlink "$device/driver" 2>/dev/null)
 if [ "${bound##*/}" = "$driver" ]; then

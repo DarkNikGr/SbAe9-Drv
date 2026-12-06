@@ -69,7 +69,7 @@ version). It also:
 - when a Sound Blaster ZxR (PCI `1102:0012`, subsystem `1102:0033`) is
   present, detects its PCI address with `lspci -D -d 1102:0012` and installs
   the ZxR boot wiring: `/etc/modprobe.d/ae0-zxr-override.conf` (the
-  `zxr=<BDF>` option and the `snd_hda_intel` fallback),
+  automatic detection and the `snd_hda_intel` fallback),
   `/etc/udev/rules.d/00-zxr-override.rules`,
   `/etc/udev/rules.d/89-zxr-pipewire.rules`, the
   `creative-zxr.conf`/`creative-zxr-output.conf` PipeWire set and path,
@@ -154,7 +154,7 @@ sudo dracut -f
 ```
 
 For the ZxR the script writes
-`/etc/modprobe.d/ae0-zxr-override.conf` with the detected `zxr=<BDF>` and
+`/etc/modprobe.d/ae0-zxr-override.conf` with the `snd_hda_intel` hand-over and
 the shared `snd_hda_intel` fallback, plus
 `/etc/udev/rules.d/00-zxr-override.rules`,
 `/etc/udev/rules.d/89-zxr-pipewire.rules`,
@@ -172,7 +172,7 @@ The udev rule matches by IDs, so moving the card only needs a re-run.
 
 The files above hand over the AE-9 only. An AE-7 needs two more, which the
 driver ships inactive: `00-ae7-override.rules` (hands the AE-7 to this
-driver) and `ae7-override.conf` (the `ae7=1` option, plus the same
+driver) and `ae7-override.conf` (the same hand-over hook, no per-card option
 fallback as `ae9-override.conf`). `ae9-ae7-enable` puts them in
 `/etc/udev/rules.d/` and `/etc/modprobe.d/`:
 

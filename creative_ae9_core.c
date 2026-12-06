@@ -41,12 +41,9 @@ MODULE_VERSION(CREATIVE_AE9_DRV_VERSION);
 
 #define CREATIVE_SUBSYS_ZXR_PCI	0x0033	/* ctHda.inf: SUBSYS_00331102 */
 
-/* The 0x0010 subsystem ID is shared with the Z series. Require an
- * explicit BDF and verify the codec for both PCI subsystem IDs.
+/* The Z family is identified by the PCI subsystem set and confirmed by the
+ * codec SSID; no per-slot configuration is needed.
  */
-static char *zxr;
-module_param(zxr, charp, 0444);
-MODULE_PARM_DESC(zxr, "Optional: only claim the ZxR at this PCI address (default: auto-detect by PCI subsystem ID)");
 
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
@@ -278,6 +275,12 @@ static const struct pci_device_id creative_ae9_pci_tbl[] = {
 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_CREATIVE, DEVICE_AE7_AE9,
 			 PCI_VENDOR_ID_CREATIVE, CREATIVE_SUBSYS_AE9),
 	  .driver_data = DEVICE_AE7_AE9 },
+	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_CREATIVE, DEVICE_AE7_AE9,
+			 PCI_VENDOR_ID_CREATIVE, CREATIVE_SUBSYS_AE7),
+	  .driver_data = DEVICE_AE7_AE9 },
+	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_CREATIVE, DEVICE_Z_AE5,
+			 PCI_VENDOR_ID_CREATIVE, CREATIVE_SUBSYS_ZXR_PCI),
+	  .driver_data = DEVICE_Z_AE5 },
 	{ }
 };
 MODULE_DEVICE_TABLE(pci, creative_ae9_pci_tbl);
@@ -298,74 +301,30 @@ MODULE_DEVICE_TABLE(pci, creative_ae9_pci_tbl);
  * table (Z, ZxR, Recon3D): subsystem vendor 0x1102, PCI device 0x0010 or
  * 0x0012.
  */
-#define AE9_IN_TREE	"not an AE-9; snd_hda_intel with the in-tree ca0132 driver handles it"
-
-static const struct {
-	u16 subsys;
-	const char *name, *why;
-} ae9_other_boards[] = {
-	{ 0x0073, "Sound Blaster AE-9PE", "not tested with this driver; please report it" },
-	{ 0x0051, "Sound BlasterX AE-5", AE9_IN_TREE },
-	{ 0x0191, "Sound BlasterX AE-5 Plus", AE9_IN_TREE },
-	{ 0x0061, "Sound BlasterX AE-3", "not an AE-9" },
-	{ 0x0010, "Sound Blaster Z", AE9_IN_TREE },
-	{ 0x0023, "Sound Blaster Z", AE9_IN_TREE },
-	{ 0x0027, "Sound Blaster Z", AE9_IN_TREE },
-	{ 0x0033, "Sound Blaster ZxR", AE9_IN_TREE },
-	{ 0x0013, "Sound Blaster Recon3D", AE9_IN_TREE },
-	{ 0x0018, "Sound Blaster Recon3D", AE9_IN_TREE },
-};
-
 #define AE9_REFUSED "%s (PCI %04x:%04x, subsystem %04x:%04x): %s. Leaving it alone; " \
 	"if a driver_override or new_id sent it here, remove that so its own driver can take it\n"
 
+/* The full PCI/codec identification table lives in its own file. */
+#include "creative_board_id.c"
+
 static bool zxr_pci_match(const struct pci_dev *pdev)
 {
-	/*
-	 * The PCI subsystem only says "Z family": Creative's 2014/2020
-	 * ctHda.inf and the in-tree ca0132 quirk table map 0x0010, 0x0023,
-	 * 0x0024, 0x0025, 0x0027, 0x0028 and 0x0033 to the same Sound Blaster
-	 * Z driver.  The board is decided by the codec subsystem ID
-	 * (0x11020033 = ZxR, 0x1102003f = DBpro; anything else is a plain Z),
-	 * exactly like sbz_detect_quirk() in the in-tree driver.
-	 */
-	if (pdev->vendor != PCI_VENDOR_ID_CREATIVE ||
-	    pdev->device != DEVICE_Z_AE5 ||
-	    pdev->subsystem_vendor != PCI_VENDOR_ID_CREATIVE)
-		return false;
-	switch (pdev->subsystem_device) {
-	case 0x0010: case 0x0023: case 0x0024: case 0x0025:
-	case 0x0027: case 0x0028: case 0x0033:
-		return true;
-	default:
-		return false;
-	}
+	return creative_board_identify(pdev).kind == CREATIVE_BOARD_ZXR;
 }
-
-/* the AE-9's BAR layout, or NULL (logged) for any other device */
 static const struct creative_ae9_bar_layout *
 ae9_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
 {
 	static const struct creative_ae9_bar_layout ae9_layout = {
 		.hda_bar = 0, .ext_bar = 2, .ext_min_size = 0x4000,
 	};
-	const char *name = "Unknown device", *why = "not a Creative CA0132 sound card";
-	bool known = false;
-	unsigned int i;
+	struct creative_board_ident id = creative_board_identify(pdev);
 
 	if (zxr_candidate) {
 		/*
 		 * The PCI subsystem says "Z family"; the codec SSID read in
-		 * zxr_identify() then confirms the ZxR (0x11020033). zxr=BDF
-		 * is only an override that restricts the takeover to one slot
-		 * (e.g. two Z-series cards in one machine).
+		 * zxr_identify() then confirms the ZxR (0x11020033) or
+		 * declines a plain Z with a clear message.
 		 */
-		if (zxr && strcmp(zxr, pci_name(pdev))) {
-			dev_info(&pdev->dev,
-				 "Creative ZxR: zxr=%s selects another slot, leaving this one alone\n",
-				 zxr);
-			return NULL;
-		}
 		if (pci_resource_len(pdev, 0) < 0x4000 ||
 		    pci_resource_len(pdev, 2) < ae9_layout.ext_min_size ||
 		    !(pci_resource_flags(pdev, 0) & IORESOURCE_MEM) ||
@@ -377,46 +336,50 @@ ae9_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
 		return &ae9_layout;
 	}
 
-	if (pdev->vendor == PCI_VENDOR_ID_CREATIVE &&
-	    (pdev->device == DEVICE_AE7_AE9 || pdev->device == DEVICE_Z_AE5) &&
-	    pdev->subsystem_vendor == PCI_VENDOR_ID_CREATIVE) {
-		if (pdev->subsystem_device == CREATIVE_SUBSYS_AE9) {
-			if (pdev->device == DEVICE_AE7_AE9)
-				return &ae9_layout;
-			/* in Creative's INF, but no such card seen: not claimed untested */
-			name = "Sound Blaster AE-9";
-			why = "never seen on PCI device 0x0012, so not claimed; please report it";
-		} else if (pdev->subsystem_device == CREATIVE_SUBSYS_AE7) {
-			if (pdev->device != DEVICE_AE7_AE9) {
-				name = "Sound Blaster AE-7";
-				why = "never seen on PCI device 0x0012, so not claimed; please report it";
-			} else if (ae9_ae7_opt > 0) {
-				/* experimental, opt-in: ae7=1 (creative_ae7_core.c) */
-				return &ae9_layout;
-			} else {
-				dev_notice(&pdev->dev, "Sound Blaster AE-7 found: experimental support is off; see docs/AE7.md (run ae9-ae7-enable)\n");
-				return NULL;
-			}
-		} else {
-			name = "Unknown Creative CA0132 board";
-			why = "not an AE-9";
+	switch (id.kind) {
+	case CREATIVE_BOARD_AE9:
+		if (pdev->device == DEVICE_AE7_AE9)
+			return &ae9_layout;
+		dev_info(&pdev->dev, AE9_REFUSED, id.name, pdev->vendor,
+			 pdev->device, pdev->subsystem_vendor,
+			 pdev->subsystem_device,
+			 "the AE-9 is 1102:0010 on every card seen; this 1102:0012 entry is untested, not claimed");
+		return NULL;
+
+	case CREATIVE_BOARD_AE7:
+		if (pdev->device != DEVICE_AE7_AE9) {
+			dev_info(&pdev->dev, AE9_REFUSED, id.name, pdev->vendor,
+				 pdev->device, pdev->subsystem_vendor,
+				 pdev->subsystem_device,
+				 "the AE-7 is 1102:0010 on every card seen; this 1102:0012 entry is untested, not claimed");
+			return NULL;
 		}
-		for (i = 0; i < ARRAY_SIZE(ae9_other_boards); i++) {
-			if (ae9_other_boards[i].subsys != pdev->subsystem_device)
-				continue;
-			name = ae9_other_boards[i].name;
-			why = ae9_other_boards[i].why;
-			known = true;
-			break;
-		}
+		dev_info(&pdev->dev,
+			 "Sound Blaster AE-7 detected: experimental support enabled\n");
+		return &ae9_layout;
+
+	case CREATIVE_BOARD_OTHER:
+		dev_info(&pdev->dev, AE9_REFUSED, id.name, pdev->vendor,
+			 pdev->device, pdev->subsystem_vendor,
+			 pdev->subsystem_device,
+			 "support not implemented yet; snd_hda_intel with the in-tree ca0132 driver handles it");
+		return NULL;
+
+	case CREATIVE_BOARD_UNKNOWN:
+		dev_warn(&pdev->dev, AE9_REFUSED, id.name, pdev->vendor,
+			 pdev->device, pdev->subsystem_vendor,
+			 pdev->subsystem_device,
+			 "support not implemented yet");
+		return NULL;
+
+	case CREATIVE_BOARD_NONE:
+	default:
+		dev_warn(&pdev->dev, AE9_REFUSED, "Unknown device", pdev->vendor,
+			 pdev->device, pdev->subsystem_vendor,
+			 pdev->subsystem_device,
+			 "not a Creative CA0132 sound card");
+		return NULL;
 	}
-	if (known)
-		dev_info(&pdev->dev, AE9_REFUSED, name, pdev->vendor, pdev->device,
-			 pdev->subsystem_vendor, pdev->subsystem_device, why);
-	else
-		dev_warn(&pdev->dev, AE9_REFUSED, name, pdev->vendor, pdev->device,
-			 pdev->subsystem_vendor, pdev->subsystem_device, why);
-	return NULL;
 }
 
 /* ------------------------------------------------------------------ */

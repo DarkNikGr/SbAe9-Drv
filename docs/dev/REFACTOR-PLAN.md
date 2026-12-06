@@ -150,3 +150,23 @@ ZxR, AE9, AE7, Z, ZSE, Zx, AE5 and AE5Plus gives one identical signature
 for every file. They belong in the generic app data
 (`sbcommand/commander_data.py`), not under `cards/`; only the driver's DSP
 curve format/implementation is per family.
+
+## 8. File ownership audit (2026-12-06)
+
+| Where | What belongs there |
+|-------|--------------------|
+| `creative.h`, `creative_board.h`, `creative_board_id.c` | chip/engine state, board interface and capabilities, PCI identity |
+| `creative_corb.c`, `creative_i2c.c` | CORB/RIRB verbs, I2C/SPI/GPIO transports (shared) |
+| `creative_pcm.c`, `creative_dsp.c`, `creative_seq.c`, `creative_seq_run.c`, `creative_seq.h` | generic PCM/DMA, DSP core, verb/sequence senders (shared) |
+| `cards/ae/ae.h`, `ae_fx.c`, `ae_cv.c`, `ae_mic.c`, `ae_tail.c` | AE-family shared: FX engine, Voice Clarity/Morphing, mic amps, tail resend (AE-9 + AE-7) |
+| `cards/ae/ae_family.c`, `ae_core_family.c` | AE unity-build include order only |
+| `cards/ae/ae9/*` | AE-9 only: board, head unit, health, ES9038 filter, post-boot replay, output switch, AE-9 start-up tail |
+| `cards/ae/ae7/*` | AE-7 only |
+| `cards/z/zxr/*` | ZxR only: PCM/capture, DSP, FX in/out |
+| `cards/z/z_family.c`, `cards/z/z/z.c` | Z-family include order and Z/Z SE quirks |
+| Commander `Profiles/*.json`, `Presets/EQ/*.json`, Voice Morphing values | generic app data (byte-identical across ZxR/AE9/AE7/Z/ZSE/Zx/AE5/AE5Plus) |
+
+The remaining root references are the AE-9 hooks the generic core still calls
+by name (`ae9_post_fw`, head-unit controls/health/DAC filter) and the ZxR
+probe/bringup helpers. They are the next target: every one moves behind
+`creative_board_ops`, with `creative_board_ae9` carrying an explicit table.

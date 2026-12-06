@@ -175,7 +175,7 @@ struct ae7_rate {
 /* creative_ae7_seq.c (creative_seq.c's senders) */
 extern const u8 ae7_lane_win[AE7_REMAP_SLOTS];
 void creative_ae7_predownload(struct creative_chip *chip);
-void creative_ae7_tail(struct creative_chip *chip, struct ae9_tail *t);
+void creative_ae7_tail(struct creative_chip *chip, struct ae_tail *t);
 int creative_ae7_remap(struct creative_chip *chip);
 unsigned int creative_ae7_direct_walk(struct creative_chip *chip, unsigned int nslots);
 unsigned int creative_ae7_ports_off(struct creative_chip *chip, u8 src_lo, u8 src_hi);

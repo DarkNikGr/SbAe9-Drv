@@ -223,7 +223,7 @@ static int creative_ae7_bringup_check(struct creative_chip *chip, bool *do_reset
 	ae9_ae7_mode = creative_ae7_level();
 	creative_ae7_defaults(chip);
 	*do_reset = bus_reset > 0;
-	chip->bar2_id[2] = id;		/* ae9_bar2_alive() reads it again (after the bus reset, if any) */
+	chip->bar2_id[2] = id;		/* creative_bar2_alive() reads it again (after the bus reset, if any) */
 	chip->ae7.bar2_rev = rev;
 	chip->ae7.thd_row = (rev >> 2) & 7;
 	if ((id & AE7_BAR2_ID_MASK) != AE7_BAR2_ID_WANT) {
@@ -301,7 +301,7 @@ static void ae7_plug_kick(struct creative_chip *chip)
  */
 static void creative_ae7_post_fw(struct creative_chip *chip)
 {
-	struct ae9_tail tail;
+	struct ae_tail tail;
 	unsigned int dbg = 0, out;
 	int ret, bad;
 
@@ -319,7 +319,7 @@ static void creative_ae7_post_fw(struct creative_chip *chip)
 		 "AE-7: start-up done: %u SCP msgs (%u failed, %u skipped), %u verbs (%u failed); DBGCNTL 0x%08x\n",
 		 tail.msgs, tail.msg_err, tail.msg_skipped, tail.verbs, tail.verb_err, dbg);
 	creative_dsp_health(chip, dbg);
-	ae9_tail_resend(chip, &tail);
+	ae_tail_resend(chip, &tail);
 
 	/* the start-up's path: DSP mode at 96 kHz, as Windows' (phase 2's
 	 * switches start from here; a resume's bring-up too) */

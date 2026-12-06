@@ -55,15 +55,15 @@ struct ae9_dac_i2c {
 		u32		last_src;	/* its 0x880, with abrt_src */
 		unsigned long	last_at;	/* jiffies | 1 of the last NACK, 0 = none yet */
 	};
-struct ae9_tail_msg {
+struct ae_tail_msg {
 	u32 hdr, val;
 };
 
-struct ae9_tail {
+struct ae_tail {
 	unsigned int msgs, msg_err, msg_skipped, msg_dropped, verbs, verb_err;
 	unsigned int consec_err;		/* DSP messages failed in a row */
 	unsigned int nretry;
-	struct ae9_tail_msg *retry;		/* CREATIVE_TAIL_RETRY_MAX, or NULL: none kept */
+	struct ae_tail_msg *retry;		/* CREATIVE_TAIL_RETRY_MAX, or NULL: none kept */
 };
 
 /* a head-unit frame: f0 <command> <length> <length bytes> f7 (i2c.c; creative_seq_run.c) */
@@ -81,4 +81,5 @@ extern const struct ae9_hu_frame *const ae9_hu_poll[];
 int ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
 				bool display);
 
+bool ae9_lo_virt_on(struct creative_chip *chip);
 #endif

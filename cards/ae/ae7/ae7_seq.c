@@ -1152,11 +1152,11 @@ static void ae7_crystalvoice(struct creative_tl *tl)
  * ASI pin group: no DAC command goes there, and dac_i2c.expect marks the
  * window (a NACK in it is counted, not retried).
  */
-void creative_ae7_tail(struct creative_chip *chip, struct ae9_tail *t)
+void creative_ae7_tail(struct creative_chip *chip, struct ae_tail *t)
 {
 	struct creative_tl tl = { .c.chip = chip, .t = t };
 
-	*t = (struct ae9_tail){
+	*t = (struct ae_tail){
 		.retry = kcalloc(CREATIVE_TAIL_RETRY_MAX, sizeof(*t->retry), GFP_KERNEL),
 	};
 	chip->dac_i2c.expect = true;

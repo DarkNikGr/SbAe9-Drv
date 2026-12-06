@@ -1297,17 +1297,7 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
  * No codec pin senses the head unit's jacks; only the head unit reports
  * the 3.5 mm one.
  */
-void ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
-{
-	if (hp && !lo_virt)
-		sw_to_hp(chip);
-	else if (!hp)
-		sw_to_sp(chip, false, "head unit: switch to speakers");
-	else
-		sw_to_sp(chip, true,
-			 "head unit: headphone mode on the card's RCA out (Line Out Virtualization)");
-}
-
+#include "cards/ae/ae9/ae9_out.c"
 /*
  * Windows' HeadphoneOutput toggle while on Headphones (capture 4 s11
  * 00:57:53.650, 00:58:37.991, 00:59:43.788, 01:00:11.723): the jack select
@@ -1318,22 +1308,6 @@ void ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt)
  * messages (config 8, unmute), the switch-table state of the output-switch
  * fault. lo: to the card's RCA out (Line Out Virtualization on).
  */
-void ae9_out_jack(struct creative_chip *chip, bool lo)
-{
-	const char *what = lo ? "head unit: headphone mode to the card's RCA out" :
-				"head unit: headphone mode to the headphone jack";
-	struct creative_blk b;
-
-	sw_gpio_invert(chip, !lo);
-	blk_begin(&b, chip);
-	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, CREATIVE_CTL_PARAM_DAC2PORT);
-	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, 0xa1);
-	blk_end(&b, what);
-	sw_jack(chip, !lo);
-	sw_thd(chip, !lo);
-	sw_trim_0db(chip);
-}
-
 /* ------------------------------------------------------------------ */
 /* The head unit and the DACs: Windows' shutdown			  */
 /* ------------------------------------------------------------------ */

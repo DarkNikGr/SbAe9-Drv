@@ -536,7 +536,7 @@ struct creative_chip {
 	 * (last, so no field above moves) */
 	struct creative_fifo		pb_fifo, opt_fifo;
 	/* the card's BAR2 ID registers at the last bring-up (core.c
-	 * ae9_bar2_alive(): 0x8fc, 0xcfc, 0x4; last, so no field above moves) */
+	 * creative_bar2_alive(): 0x8fc, 0xcfc, 0x4; last, so no field above moves) */
 	u32			bar2_id[3];
 	/* the board (creative_board.h): last, so no field above moves */
 	const struct creative_board	*board;
@@ -750,7 +750,7 @@ int creative_hw_reset(struct creative_chip *chip);
 /*
  * The start-up tail (creative_seq.c, ae9_tail_run()): what it sent,
  * for the summary line, and the DSP messages that failed or were skipped,
- * for ae9_tail_resend()
+ * for ae_tail_resend()
  */
 #define CREATIVE_TAIL_RETRY_MAX	64
 
@@ -778,8 +778,8 @@ void ae9_out_jack(struct creative_chip *chip, bool lo);
 void creative_power_down(struct creative_chip *chip, bool cold);
 void ae9_post_dsp_setup(struct creative_chip *chip);
 void creative_bar2_init_windows(struct creative_chip *chip);
-void ae9_tail_run(struct creative_chip *chip, struct ae9_tail *t);
-void ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t);
+void ae9_tail_run(struct creative_chip *chip, struct ae_tail *t);
+void ae_tail_resend(struct creative_chip *chip, struct ae_tail *t);
 void creative_gpio_set(struct creative_chip *chip, u8 pin, bool on);
 void creative_dsd_start_block(struct creative_chip *chip, u16 format, bool hp);
 void creative_dsd_rearm_block(struct creative_chip *chip);

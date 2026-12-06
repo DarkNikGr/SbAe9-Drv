@@ -1445,3 +1445,10 @@ void ae9_hb_work(struct work_struct *work)
 				      msecs_to_jiffies(acm_heartbeat_ms));
 }
 
+
+/* AE-9 line-out virtualization: the card's RCA out while Direct Mode is off */
+bool ae9_lo_virt_on(struct creative_chip *chip)
+{
+	return chip->lo_virt && !chip->fx.direct;
+}
+

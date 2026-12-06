@@ -2085,7 +2085,7 @@ static void creative_fifo_start(struct creative_chip *chip, struct creative_fifo
  * holds replay_mutex for ~100 ms. A stream prepared in between waits for
  * it here instead of starting under the upload (review B11, note 56a).
  */
-static void ae9_wait_hp_upload(struct creative_chip *chip)
+static void creative_wait_hp_upload(struct creative_chip *chip)
 {
 	mutex_lock(&chip->replay_mutex);
 	mutex_unlock(&chip->replay_mutex);
@@ -2114,7 +2114,7 @@ static int creative_pcm_prepare(struct snd_pcm_substream *substream)
 		return -EBUSY;
 	}
 
-	ae9_wait_hp_upload(chip);
+	creative_wait_hp_upload(chip);
 	creative_stream_reset(chip, base);
 
 	/* DSD64: the link carries 12-byte frames (6 x 16 bit) */
@@ -2439,7 +2439,7 @@ static int creative_opt_prepare(struct snd_pcm_substream *substream)
 	if (creative_dead(chip))	/* the card stopped answering */
 		return -ENODEV;
 
-	ae9_wait_hp_upload(chip);
+	creative_wait_hp_upload(chip);
 	creative_stream_reset(chip, base);
 	memset(chip->opt_bdl, 0, CREATIVE_PCM_BDL_SIZE);
 	addr = runtime->dma_addr;
@@ -2839,7 +2839,7 @@ static int creative_cap_prepare(struct snd_pcm_substream *substream)
 
 	if (periods > CREATIVE_CAP_BDL_MAX)
 		return -EINVAL;
-	ae9_wait_hp_upload(chip);
+	creative_wait_hp_upload(chip);
 	creative_stream_reset(chip, base);
 
 	memset(chip->cap_bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
@@ -3352,7 +3352,7 @@ static int creative_xcap_prepare(struct snd_pcm_substream *substream)
 				return err;
 		}
 	}
-	ae9_wait_hp_upload(chip);
+	creative_wait_hp_upload(chip);
 	/*
 	 * Optical: with no S/PDIF signal the codec sends nothing and the
 	 * stream never moves. That used to fail here (-EIO), which also made

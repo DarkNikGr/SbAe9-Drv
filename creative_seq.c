@@ -1787,15 +1787,15 @@ void creative_predownload(struct creative_chip *chip)
  * once 8 messages in a row have failed, the DSP is taken to have stopped
  * taking commands and every later message is skipped (each would wait out
  * its timeout); failed and skipped messages, up to CREATIVE_TAIL_RETRY_MAX, are
- * kept and sent once more by ae9_tail_resend() after the summary
+ * kept and sent once more by ae_tail_resend() after the summary
  * line (no list if it couldn't be allocated: nothing is sent again).
  */
 struct creative_tl {
 	struct creative_cold c;
-	struct ae9_tail *t;
+	struct ae_tail *t;
 };
 
-static void tl_keep(struct ae9_tail *t, u32 hdr, u32 val)
+static void tl_keep(struct ae_tail *t, u32 hdr, u32 val)
 {
 	if (!t->retry || t->nretry >= CREATIVE_TAIL_RETRY_MAX)
 		return;
@@ -1807,7 +1807,7 @@ static void tl_keep(struct ae9_tail *t, u32 hdr, u32 val)
 /* One DSP message: sent, or skipped after 8 failures in a row; kept if not taken */
 static void tl_scp(struct creative_tl *tl, u32 hdr, u32 val)
 {
-	struct ae9_tail *t = tl->t;
+	struct ae_tail *t = tl->t;
 
 	if (t->consec_err >= 8) {
 		t->msg_skipped++;
@@ -2554,50 +2554,11 @@ static void tail_user_to_sp(struct creative_tl *tl)
  * firmware (probe and its retries, resume), process context, sleeps (the
  * DSP messages wait on the DSP's queue). Fills *t: the counts for the
  * summary line (a good load: 340 DSP messages, 6 of them dropped, and 417
- * verbs) and the messages for ae9_tail_resend(), which frees the
+ * verbs) and the messages for ae_tail_resend(), which frees the
  * list. The ChipIO address cache is invalidated at the end.
  */
-void ae9_tail_run(struct creative_chip *chip, struct ae9_tail *t)
-{
-	struct creative_tl tl = { .c.chip = chip, .t = t };
-
-	*t = (struct ae9_tail){
-		.retry = kcalloc(CREATIVE_TAIL_RETRY_MAX, sizeof(*t->retry), GFP_KERNEL),
-	};
-	tail_dsp_settings(&tl);
-	tail_engine_start(&tl.c);
-	tail_engine_streams(&tl.c);
-	tail_engine_i2s(&tl.c);
-	tail_engine_routes(&tl.c);
-	tail_mic_channel(&tl, false);	/* entries 192-221 */
-	tail_mic_channel(&tl, true);	/* entries 222-251 */
-	tail_stream_start(&tl);
-	tail_stream_levels(&tl);
-	tail_stream_stop(&tl);
-	tail_effects(&tl);
-	tail_user_volume_sbx(&tl);
-	tail_user_to_hp(&tl);
-	tail_user_to_sp(&tl);
-	creative_dsp_chipio_addr_invalidate();
-	t->verbs = tl.c.verbs;
-	t->verb_err = tl.c.errs;
-}
-
+#include "cards/ae/ae9/ae9_tail.c"
+#include "cards/ae/ae_tail.c"
 /* The tail's failed and skipped DSP messages sent once more; the list freed */
-void ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t)
-{
-	unsigned int k, ok = 0;
-
-	if (t->nretry) {
-		for (k = 0; k < t->nretry; k++)
-			if (creative_dsp_scp_send(chip, t->retry[k].hdr, &t->retry[k].val, 1) == 0)
-				ok++;
-		dev_info(chip->dev, "fw_split: resent %u failed tail SCP msgs, %u went through\n",
-			 t->nretry, ok);
-	}
-	kfree(t->retry);
-	t->retry = NULL;
-}
-
 /* the AE-7 (experimental): its seq part, on this file's helpers */
 #include "cards/ae/ae7/ae7_seq.c"

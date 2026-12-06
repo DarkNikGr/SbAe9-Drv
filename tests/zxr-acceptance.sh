@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# ZxR v2/v3/v4 acceptance runner.
+# ZxR v2/v3/v4/v6 acceptance runner.
 #
-# One entry point for the wave-3/4 acceptance scripts.  It runs, in order:
+# One entry point for the wave-3/4/6 acceptance scripts.  It runs, in order:
 #
 #   1. bash -n / python ast syntax checks for every test script
 #   2. the offline 6ch What U Hear -> S/PDIF AC-3/DTS encoder test
@@ -12,8 +12,9 @@
 #   5. the v3 latency / period-range test
 #   6. the v4 read-only headphone-jack test
 #   7. the v4 Windows-panel controls test
-#   8. the v4 Direct-exit renegotiation test
-#   9. the main zxr-testsuite.sh suite
+#   8. the v6 Mic EQ test
+#   9. the v4 Direct-exit renegotiation test
+#   10. the main zxr-testsuite.sh suite
 #
 # Every step records PASS / FAIL / SKIP plus a one-line summary.  A SKIP is
 # not a failure: PCM busy, no headphones, no debugfs, no DBpro and a missing
@@ -560,6 +561,7 @@ main() {
     skip_step 'latency/periods' 'card ZxR is not present'
     skip_step 'jack presence' 'card ZxR is not present'
     skip_step 'panel controls' 'card ZxR is not present'
+    skip_step 'Mic EQ' 'card ZxR is not present'
     skip_step 'Direct exit' 'card ZxR is not present'
     run_step 'main suite' run_main_suite
     return 0
@@ -599,10 +601,17 @@ main() {
     run_step 'panel controls' bash "$SCRIPT_DIR/zxr-v4-controls.sh"
   fi
 
-  # 8. Direct exit
+  # 8. Mic EQ (mixer writes, restored by the script)
+  if [ "$READ_ONLY" -eq 1 ]; then
+    skip_step 'Mic EQ' 'read-only mode (the Mic EQ test writes mixer values)'
+  else
+    run_step 'Mic EQ' bash "$SCRIPT_DIR/zxr-v6-miceq.sh"
+  fi
+
+  # 9. Direct exit
   run_step 'Direct exit' run_direct_exit
 
-  # 9. main suite
+  # 10. main suite
   run_step 'main suite' run_main_suite
 
   return 0

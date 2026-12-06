@@ -21,6 +21,16 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **Wave 6 adds the Mic EQ recovered from the Windows DSP command map.**
+  `Mic EQ Capture Switch` writes `0x95/0x13` and `Mic EQ Band 0..7
+  Capture Volume` write `0x95/0x14..0x1b`, each a float dB value. The
+  gains are -12.0..+12.0 dB in 0.1 dB steps and both the switch and the
+  bands default off/flat; they apply with `Enable InFX` on, at the next
+  capture prepare when capture is idle. The centre-frequency and width
+  groups (`0x95/0x1c..0x2b`) are only deduced with no documented range,
+  so they stay at the firmware defaults. `tests/zxr-v6-miceq.sh` covers
+  the mixer contract and save/restore.
+
 - **Wave 4 adds three Windows-panel controls, all conservative by
   default.** `Mic Monitor Playback Volume` (0..100, default 100) scales
   the proven `0x37/0x08,0x10` full-mix value; 100 keeps the old hardware

@@ -131,11 +131,10 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `Direct Output` enum drives the ACM/front-RCA relay and pin while
   `Output Select` stays Direct Stereo; the Direct DMA stream keeps
   running. SBC's output radios use it while Direct is on, so changing
-  output no longer means leaving Direct. It is registered immediately
-  after `Output Select`, so it moved the mixer numids of the controls
-  that followed it at that time (Mic Monitor, speaker tuning); Headphone
-  Jack and Master Playback Switch were appended later. Match saved mixer
-  state by name, not by number.
+  output no longer means leaving Direct. It is registered after the
+  controls that existed before it (Mic Monitor, speaker tuning, Headphone
+  Jack), so it moves no existing mixer numid. Match saved mixer state by
+  name, not by number.
 - **Direct on the same output does not touch the relay.** Entering Direct
   from Headphones (or Speakers) leaves the headphone/speaker relay,
   DAC2PORT and 600 Ohm state as the processed path set them, and leaving

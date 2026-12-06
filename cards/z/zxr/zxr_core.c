@@ -81,8 +81,8 @@ static u8 zxr_direct_pin(struct creative_chip *chip)
 static int zxr_read(struct creative_chip *chip, u8 cad, u8 nid, u16 verb,
 		    u16 value, u32 *response)
 {
-	int err = creative_ae9_corb_send_verb_sync(chip,
-				creative_ae9_verb(cad, nid, verb, value), response);
+	int err = creative_corb_send_verb_sync(chip,
+				creative_verb(cad, nid, verb, value), response);
 
 	if (err)
 		return err;
@@ -146,7 +146,7 @@ static bool zxr_dbpro_present(struct creative_chip *chip)
 /*
  * Confirm that the DBpro is present, wake its audio function group, and
  * identify it if probe/resume could not do so while it was asleep. The
- * capture path (creative_ae9_xcap_prepare) calls this before every
+ * capture path (creative_xcap_prepare) calls this before every
  * optical/line-in prepare, which also picks up a late hotplug. Returns
  * -ENODEV when it is absent or does not answer, so capture fails cleanly
  * instead of hanging on a dead codec address.
@@ -756,7 +756,7 @@ static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
 		    nid > 0xff || vid > 0xfff ||
 		    (vid <= 0xf ? payload > 0xffff : payload > 0xff))
 			return -EINVAL;
-		v = creative_ae9_verb(cad, nid, vid, payload);
+		v = creative_verb(cad, nid, vid, payload);
 		if (!zxr_dbg_read_verb(v))
 			return -EINVAL;
 	} else if (!strncmp(buf, "params ", 7)) {
@@ -764,7 +764,7 @@ static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
 		if (n != 3 || cad < ZXR_MAIN_CAD || cad > ZXR_DBPRO_CAD ||
 		    nid > 0xff || payload > 0xff)
 			return -EINVAL;
-		v = creative_ae9_verb(cad, nid, AC_VERB_PARAMETERS, payload);
+		v = creative_verb(cad, nid, AC_VERB_PARAMETERS, payload);
 	} else if (!strncmp(buf, "r0 ", 3) || !strncmp(buf, "r2 ", 3)) {
 		bool bar2 = buf[1] == '2';
 		unsigned int off;
@@ -798,7 +798,7 @@ static ssize_t zxr_dbg_cmd_write(struct file *f, const char __user *ubuf,
 		mutex_unlock(&chip->zxr_mutex);
 		return -ENODEV;
 	}
-	ret = creative_ae9_corb_send_verb_sync(chip, v, &resp);
+	ret = creative_corb_send_verb_sync(chip, v, &resp);
 	scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
 		  "verb 0x%08x -> ret=%d response=0x%08x\n", v, ret, resp);
 	mutex_unlock(&chip->zxr_mutex);
@@ -1971,7 +1971,7 @@ static int zxr_hda_start(struct creative_chip *chip)
 	dev_info(chip->dev, "ZxR: GCAP %#06x, STATESTS %#06x, output SD base %#x\n",
 		 gcap, statests, chip->playback_stream_base);
 	pci_set_master(chip->pci);
-	err = creative_ae9_corb_init(chip);
+	err = creative_corb_init(chip);
 	if (err)
 		return err;
 	return zxr_identify(chip);
@@ -2206,7 +2206,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 		chip->zxr_line_in_prepared = false;
 	}
 	if (chip->corb_buf)
-		creative_ae9_corb_free(chip);
+		creative_corb_free(chip);
 	err = creative_zxr_hold_reset(chip);
 	pci_clear_master(chip->pci);
 	if (err)

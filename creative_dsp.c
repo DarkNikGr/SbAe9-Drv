@@ -9,7 +9,7 @@
 // Creative AE-9 CA0132 DSP firmware download (ChipIO / DSPIO / SCP / dspxfr).
 //
 // Ported/adapted from the mainline CA0132 driver's DSP machinery.
-// The verb transport uses our ICW immediate-command path (creative_ae9_icw_
+// The verb transport uses our ICW immediate-command path (creative_icw_
 // send_verb) on the main codec (CAD 1):
 //   - ChipIO  via WIDGET_CHIP_CTRL (node 0x15)
 //   - DSPIO   via WIDGET_DSP_CTRL  (node 0x16)
@@ -249,8 +249,8 @@ static int creative_request_fw(struct creative_chip *chip, const struct firmware
 static int verb_send(struct creative_chip *chip, u32 verb, u32 *resp)
 {
 	if (chip->corb_buf)
-		return creative_ae9_corb_send_verb_sync(chip, verb, resp);
-	return creative_ae9_icw_send_verb(chip, verb, resp);
+		return creative_corb_send_verb_sync(chip, verb, resp);
+	return creative_icw_send_verb(chip, verb, resp);
 }
 
 /* ------------------------------------------------------------------ */
@@ -261,7 +261,7 @@ static unsigned int dsp_read(struct creative_chip *chip, u8 nid,
 {
 	u32 resp = 0;
 
-	if (verb_send(chip, creative_ae9_verb(CAD, nid, verb, payload), &resp) < 0)
+	if (verb_send(chip, creative_verb(CAD, nid, verb, payload), &resp) < 0)
 		return ~0U;
 	return resp;
 }
@@ -270,7 +270,7 @@ static void dsp_write(struct creative_chip *chip, u8 nid, u16 verb, u16 payload)
 {
 	u32 resp = 0;
 
-	verb_send(chip, creative_ae9_verb(CAD, nid, verb, payload), &resp);
+	verb_send(chip, creative_verb(CAD, nid, verb, payload), &resp);
 }
 
 /* ------------------------------------------------------------------ */
@@ -395,7 +395,7 @@ static int dspio_send(struct creative_chip *chip, unsigned int reg,
 	}
 
 	/*
-	 * HDA verb encoding: creative_ae9_verb(cad, nid, verb, payload) puts
+	 * HDA verb encoding: creative_verb(cad, nid, verb, payload) puts
 	 * 'verb' in bits [19:8] (12 bits) and 'payload' in bits [7:0] (8 bits).
 	 * For SCP writes, 'data' is a 16-bit value. Encoding only in payload
 	 * would drop the upper 8 bits. The correct encoding — confirmed from
@@ -1105,7 +1105,7 @@ static int dspio_scp_unlocked(struct creative_chip *chip, int mod_id,
 					continue;
 				}
 				/* no verb to the DSP while it prepares the reply */
-				creative_ae9_corb_scan_unsol(chip);
+				creative_corb_scan_unsol(chip);
 				usleep_range(100, 200);
 			}
 		}
@@ -1288,7 +1288,7 @@ int creative_dsp_scp_probe(struct creative_chip *chip, unsigned int mid,
 		}
 		while ((int)(atomic_read(&chip->scp_unsol) - chip->scp_unsol_done) <= 0 &&
 		       ktime_us_delta(ktime_get(), t0) < 500000) {
-			creative_ae9_corb_scan_unsol(chip);	/* no verb, as Windows */
+			creative_corb_scan_unsol(chip);	/* no verb, as Windows */
 			usleep_range(100, 200);
 		}
 		t_ann = (int)(atomic_read(&chip->scp_unsol) - chip->scp_unsol_done) > 0 ?
@@ -1656,7 +1656,7 @@ static int dsp_dma_stop(struct creative_chip *chip, unsigned int dma_chan);
 
 /* Every stream descriptor with RUN set (bit n = SD n; GCAP 0x6400: 4 in,
  * 6 out). Our own transfer streams count too, but none runs between uploads. */
-u32 creative_ae9_streams_running(struct creative_chip *chip)
+u32 creative_streams_running(struct creative_chip *chip)
 {
 	u32 mask = 0;
 	unsigned int n;
@@ -1746,7 +1746,7 @@ int creative_dsp_hpeq_upload(struct creative_chip *chip, const char *name)
 	bool rb_bad = false, leak = false;
 	u32 lpib = 0, matched = 0;
 	unsigned int run_ms = 0, late0 = chip->rirb_late;
-	u32 live = creative_ae9_streams_running(chip);	/* for the result line */
+	u32 live = creative_streams_running(chip);	/* for the result line */
 	int ret;
 
 	if (!chip->dsp_done || chip->card_gone)
@@ -2075,7 +2075,7 @@ out:
 
 /*
  * Did the overlay land? Word 5 of its jump table at 0x3f3a0 reads
- * 0x04000086 once it has (see creative_ae9_dsp_health). ChipIO reads can
+ * 0x04000086 once it has (see creative_dsp_health). ChipIO reads can
  * come back wrong now and then, so two reads must agree; a few tries.
  */
 #define OVL_CHECK_ADDR	0x3f3b4
@@ -2876,7 +2876,7 @@ static int dspxfr_image_chan(struct creative_chip *chip,
 	dma.hda_format = hda_format;
 
 	/* set node 0x15 (chip ctrl) converter format */
-	status = verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
+	status = verb_send(chip, creative_verb(CAD, WIDGET_CHIP_CTRL,
 			   VENDOR_CHIPIO_STREAM_FORMAT, hda_format), &response);
 	if (creative_is_zxr(chip) && status)
 		return status;
@@ -2888,7 +2888,7 @@ static int dspxfr_image_chan(struct creative_chip *chip,
 
 	/* Windows binds node 0x15 to the load stream before allocating ports */
 	if (!creative_is_zxr(chip))
-		verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL, 0x706,
+		verb_send(chip, creative_verb(CAD, WIDGET_CHIP_CTRL, 0x706,
 			  dma.stream_tag << 4), &response);
 
 	status = dsp_allocate_ports_format(chip, hda_format, &port_map_mask);
@@ -2905,7 +2905,7 @@ static int dspxfr_image_chan(struct creative_chip *chip,
 			status = -ENOSPC;
 			goto unbind;
 		}
-		status = verb_send(chip, creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
+		status = verb_send(chip, creative_verb(CAD, WIDGET_CHIP_CTRL,
 				   0x706, dma.stream_tag << 4), &response);
 		if (status)
 			goto unbind;
@@ -2949,10 +2949,10 @@ static int dspxfr_image_chan(struct creative_chip *chip,
 	 * and upstream ca0132's dspxfr_image does */
 unbind:
 	verb_send(chip,
-		creative_ae9_verb(CAD, WIDGET_CHIP_CTRL,
+		creative_verb(CAD, WIDGET_CHIP_CTRL,
 				  VENDOR_CHIPIO_PORT_FREE_SET, 0x10), &response);
 	verb_send(chip,
-		creative_ae9_verb(CAD, WIDGET_CHIP_CTRL, 0x706, 0), &response);
+		creative_verb(CAD, WIDGET_CHIP_CTRL, 0x706, 0), &response);
 exit:
 	dma_cleanup(&dma);
 	return status;
@@ -3942,10 +3942,10 @@ void creative_ae9_cv_apply(struct creative_chip *chip)
 		if (in || out) {
 			u32 resp;
 
-			creative_ae9_corb_send_verb_sync(chip, 0x10770600, &resp);
+			creative_corb_send_verb_sync(chip, 0x10770600, &resp);
 			msleep(20);	/* Windows: ~20 ms after the unbind */
 			creative_ae9_cv_route(chip, in);	/* in: + Windows' 60 ms */
-			creative_ae9_corb_send_verb_sync(chip, 0x10770600 |
+			creative_corb_send_verb_sync(chip, 0x10770600 |
 							 (CREATIVE_CAP_STREAM_TAG << 4), &resp);
 			routed_in = in;
 		}

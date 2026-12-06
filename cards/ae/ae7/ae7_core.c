@@ -189,7 +189,7 @@ static int creative_ae7_identify_only(struct creative_chip *chip)
 	chip->last_irs_ack = 0x6;
 	creative_ae9_detect_codecs(chip);
 	if (chip->codec_ok_mask & BIT(1))
-		creative_ae9_icw_send_verb(chip, creative_ae9_verb(1, 1, AC_VERB_GET_SUBSYSTEM_ID, 0),
+		creative_icw_send_verb(chip, creative_verb(1, 1, AC_VERB_GET_SUBSYSTEM_ID, 0),
 					   &ssid);
 out:
 	creative_hda_writel(chip, AZX_REG_GCTL, 0);	/* the controller back in reset */
@@ -246,7 +246,7 @@ static int creative_ae7_codecs_check(struct creative_chip *chip)
 {
 	u32 ssid = 0;
 
-	creative_ae9_icw_send_verb(chip, creative_ae9_verb(1, 1, AC_VERB_GET_SUBSYSTEM_ID, 0), &ssid);
+	creative_icw_send_verb(chip, creative_verb(1, 1, AC_VERB_GET_SUBSYSTEM_ID, 0), &ssid);
 	if (chip->codec_mask == AE7_CODEC_MASK && ssid == AE7_CODEC_SSID)
 		return 0;
 	dev_err(chip->dev, "AE-7: codec mask 0x%x (want 0x%x), codec 1 subsystem 0x%08x (want 0x%08x): stopping\n",
@@ -318,7 +318,7 @@ static void creative_ae7_post_fw(struct creative_chip *chip)
 	dev_info(chip->dev,
 		 "AE-7: start-up done: %u SCP msgs (%u failed, %u skipped), %u verbs (%u failed); DBGCNTL 0x%08x\n",
 		 tail.msgs, tail.msg_err, tail.msg_skipped, tail.verbs, tail.verb_err, dbg);
-	creative_ae9_dsp_health(chip, dbg);
+	creative_dsp_health(chip, dbg);
 	creative_ae9_tail_resend(chip, &tail);
 
 	/* the start-up's path: DSP mode at 96 kHz, as Windows' (phase 2's
@@ -392,7 +392,7 @@ static int ae7_bind_checked(struct creative_chip *chip, u16 format)
 			 got, format & 0xff);
 		creative_ae7_unbind(chip);
 		creative_8051_wait_idle(chip, "AE-7: after the repair unbind");
-		creative_ae9_dsp_rebind(chip, format);
+		creative_dsp_rebind(chip, format);
 		creative_8051_wait_idle(chip, "AE-7: after the repair bind");
 		got = creative_8051_xram_byte(chip, CREATIVE_8051_LINK_HOST_FMT);
 	}
@@ -543,7 +543,7 @@ static int ae7_direct_start(struct creative_chip *chip, const struct ae7_rate *r
 	 * 12; ae7_spdif_hold_end() lets it go when the path changes) */
 	if (row->spdif && !chip->ae7.spdif_hold) {
 		WRITE_ONCE(chip->ae7.spdif_hold, true);
-		creative_ae9_spdif_out_refresh(chip);
+		creative_spdif_out_refresh(chip);
 	}
 	creative_ae7_stream_unmute(chip);
 	creative_ae7_hold_off(chip);
@@ -782,7 +782,7 @@ static int ae7_play_start(struct creative_chip *chip, const struct ae7_rate *row
 			return err;
 	}
 	if ((format & 0xf) == 1 || chip->in05_ch == 2)
-		creative_ae9_dsp_in_channels(chip, format);
+		creative_dsp_in_channels(chip, format);
 	creative_ae7_stream_start(chip, format);
 	chip->in05_ch = ch;
 	chip->ae7.dsp_ch = ch;
@@ -804,7 +804,7 @@ static void ae7_spdif_hold_end(struct creative_chip *chip)
 	    (!chip->ae7.path_rate || chip->ae7.path_rate == 44100 || chip->ae7.path_rate == 88200)))
 		return;
 	WRITE_ONCE(chip->ae7.spdif_hold, false);
-	creative_ae9_spdif_out_refresh(chip);
+	creative_spdif_out_refresh(chip);
 }
 
 int creative_ae7_play_start(struct creative_chip *chip, unsigned int rate, u16 format)
@@ -1447,8 +1447,8 @@ static void ae7_plugs_read(struct creative_chip *chip)
 		if (!(bits & BIT(i)))
 			continue;
 		mutex_lock(&chip->replay_mutex);
-		ret = creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(1, ae7_jacks[i].nid, AC_VERB_GET_PIN_SENSE, 0), &r);
+		ret = creative_corb_send_verb_sync(chip,
+			creative_verb(1, ae7_jacks[i].nid, AC_VERB_GET_PIN_SENSE, 0), &r);
 		mutex_unlock(&chip->replay_mutex);
 		if (ret < 0) {
 			atomic_or(BIT(i), &chip->ae7.plug_pending);
@@ -1479,7 +1479,7 @@ static void ae7_plug_scan(struct creative_chip *chip)
 	if (!READ_ONCE(chip->ae7.plug_armed) || READ_ONCE(chip->unloading) || !chip->dsp_done ||
 	    chip->suspended || !chip->corb_buf || creative_ae9_dead(chip))
 		return;
-	creative_ae9_corb_scan_unsol(chip);
+	creative_corb_scan_unsol(chip);
 	if (atomic_read(&chip->ae7.plug_pending))
 		ae7_plugs_read(chip);
 }
@@ -1564,7 +1564,7 @@ static void ae7_sd_off(struct creative_chip *chip, unsigned int base)
 }
 
 /*
- * Before a power-down or a sleep (creative_ae9_streams_down()'s op): the
+ * Before a power-down or a sleep (creative_streams_down()'s op): the
  * playback stream's DMA and its interrupt off (no period interrupt can
  * reach a handler that no longer acknowledges it), the start's stop
  * (converter 0x02 unbound; in Direct Mode stream 0x14 stopped); a
@@ -1714,8 +1714,8 @@ static void creative_ae7_pins_show(struct seq_file *m, struct creative_chip *chi
 
 		if (chip->corb_buf && !creative_ae9_dead(chip)) {
 			mutex_lock(&chip->replay_mutex);
-			ret = creative_ae9_corb_send_verb_sync(chip,
-				creative_ae9_verb(1, nid[i], AC_VERB_GET_PIN_WIDGET_CONTROL, 0), &r);
+			ret = creative_corb_send_verb_sync(chip,
+				creative_verb(1, nid[i], AC_VERB_GET_PIN_WIDGET_CONTROL, 0), &r);
 			mutex_unlock(&chip->replay_mutex);
 		}
 		if (ret < 0)

@@ -71,7 +71,7 @@ static void ae7_sfr_rmw(struct creative_cold *c, u8 sfr, u8 clear, u8 set, u8 ca
 {
 	u32 v = 0;
 
-	if (cold_verb(c, creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
+	if (cold_verb(c, creative_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 					   VENDOR_CHIPIO_8051_READ_DIRECT, sfr), &v) < 0)
 		v = captured;
 	cold_8051_sfr_write(c, sfr, ((v & 0xff) & ~clear) | set);
@@ -772,7 +772,7 @@ int creative_ae7_remap(struct creative_chip *chip)
 
 /*
  * Direct Mode's router walk (phase 2; Windows' AE-7 stage 3 FUN_0003cdb4,
- * the walk the AE-9's creative_ae9_rt_direct_walk() does for its board):
+ * the walk the AE-9's creative_rt_direct_walk() does for its board):
  * stream 0x05's slots, the first from XRAM 0x157d, the next from XRAM
  * 0x1478 + slot (0xff ends it), each slot's word written back with bits
  * 15:8 = the I2S port 0x40 + lane and bit 17 cleared, nslots of them
@@ -949,7 +949,7 @@ static void ae7_asi_rate_wait(struct creative_cold *c)
 	u32 r = 0;
 
 	for (i = 0; i < 11; i++) {
-		if (cold_verb(c, creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
+		if (cold_verb(c, creative_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 						   0xf00 | (CREATIVE_VERB_CHIPIO_ASI_RATE & 0xff), 0),
 			      &r) == 0 && (r & 0xff) == 0x81)
 			return;

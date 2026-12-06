@@ -174,7 +174,7 @@ static int creative_ae7_pcm_hw_params(struct snd_pcm_substream *substream,
 		return -EINVAL;
 	}
 	err = ae7_pcm_fence(chip, "AE-7 playback hw_params");
-	return err < 0 ? err : creative_ae9_pcm_hw_params(substream, hw_params);
+	return err < 0 ? err : creative_pcm_hw_params(substream, hw_params);
 }
 
 /*
@@ -217,7 +217,7 @@ static int creative_ae7_pcm_hw_free(struct snd_pcm_substream *substream)
  * The DMA FIFO readout (creative_fifo_*() above, debugfs only): the format
  * noted here, SDnFIFOS read at the trigger's START, as the AE-9's main
  * playback, so debugfs state's "DMA FIFO" line and "readahead" show the
- * AE-7's playback too. The pointer is the AE-9's (creative_ae9_pcm_pointer():
+ * AE-7's playback too. The pointer is the AE-9's (creative_pcm_pointer():
  * LPIB).
  */
 static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
@@ -227,7 +227,7 @@ static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int base = chip->playback_stream_base;
 	unsigned int buf_size = snd_pcm_lib_buffer_bytes(substream);
 	unsigned int period_size = snd_pcm_lib_period_bytes(substream);
-	u16 format = creative_ae9_stream_format(runtime->channels, 24, runtime->rate);
+	u16 format = creative_stream_format(runtime->channels, 24, runtime->rate);
 	dma_addr_t addr;
 	u32 ctl;
 	int i, err;
@@ -238,7 +238,7 @@ static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
 	err = ae7_pcm_fence(chip, "AE-7 playback prepare");
 	if (err < 0)
 		return err;
-	creative_ae9_stream_reset(chip, base);
+	creative_stream_reset(chip, base);
 
 	memset(chip->playback_bdl, 0, CREATIVE_PCM_BDL_SIZE);
 	addr = runtime->dma_addr;
@@ -292,14 +292,14 @@ static int creative_ae7_pcm_trigger(struct snd_pcm_substream *substream, int cmd
 	case SNDRV_PCM_TRIGGER_RESUME:
 		if (creative_ae9_dead(chip) || !READ_ONCE(chip->pb_format))
 			return -ENODEV;
-		creative_ae9_stream_start(chip, base);
+		creative_stream_start(chip, base);
 		if (cmd == SNDRV_PCM_TRIGGER_START)
 			creative_fifo_start(chip, &chip->pb_fifo, base);
 		break;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
-		creative_ae9_stream_stop(chip, base);
+		creative_stream_stop(chip, base);
 		break;
 	default:
 		return -EINVAL;
@@ -314,7 +314,7 @@ static const struct snd_pcm_ops creative_ae7_pcm_ops = {
 	.hw_free	= creative_ae7_pcm_hw_free,
 	.prepare	= creative_ae7_pcm_prepare,
 	.trigger	= creative_ae7_pcm_trigger,
-	.pointer	= creative_ae9_pcm_pointer,
+	.pointer	= creative_pcm_pointer,
 };
 
 /*
@@ -471,7 +471,7 @@ static int creative_ae7_wuh_open(struct snd_pcm_substream *substream)
 
 	if (err < 0)
 		return err;
-	err = creative_ae9_xcap_open(substream);
+	err = creative_xcap_open(substream);
 	if (err < 0)
 		return err;
 	runtime->hw.rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000;
@@ -498,7 +498,7 @@ static int creative_ae7_wuh_prepare(struct snd_pcm_substream *substream)
 	if (err < 0)
 		return err;
 	ae7_wuh_unmute(chip);
-	return creative_ae9_xcap_prepare(substream);
+	return creative_xcap_prepare(substream);
 }
 
 /* Windows' stop: the DSP's output unmuted, then the AE-9's release (ADC 0x0a unbound) */
@@ -508,20 +508,20 @@ static int creative_ae7_wuh_hw_free(struct snd_pcm_substream *substream)
 
 	if (!ae7_pcm_ready(chip))
 		ae7_wuh_unmute(chip);
-	return creative_ae9_xcap_hw_free(substream);
+	return creative_xcap_hw_free(substream);
 }
 
 static const struct snd_pcm_ops creative_ae7_wuh_ops = {
 	.open		= creative_ae7_wuh_open,
-	.close		= creative_ae9_xcap_close,
-	.hw_params	= creative_ae9_xcap_hw_params,
+	.close		= creative_xcap_close,
+	.hw_params	= creative_xcap_hw_params,
 	.hw_free	= creative_ae7_wuh_hw_free,
 	.prepare	= creative_ae7_wuh_prepare,
-	.trigger	= creative_ae9_xcap_trigger,
-	.pointer	= creative_ae9_xcap_pointer,
+	.trigger	= creative_xcap_trigger,
+	.pointer	= creative_xcap_pointer,
 };
 
-/* PCM device 2, What U Hear (creative_ae9_xcap_new()'s, with the AE-7's name and ops) */
+/* PCM device 2, What U Hear (creative_xcap_new()'s, with the AE-7's name and ops) */
 static void creative_ae7_wuh_new(struct creative_chip *chip)
 {
 	struct snd_pcm *pcm;
@@ -534,7 +534,7 @@ static void creative_ae7_wuh_new(struct creative_chip *chip)
 	}
 	pcm->private_data = chip;
 	creative_pcm_track(chip, pcm);
-	pcm->private_free = creative_ae9_xcap_pcm_free;
+	pcm->private_free = creative_xcap_pcm_free;
 	chip->xcap[CREATIVE_XCAP_WUH].chip = chip;
 	strscpy(pcm->name, "AE-7 What U Hear", sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &creative_ae7_wuh_ops);
@@ -545,7 +545,7 @@ static void creative_ae7_wuh_new(struct creative_chip *chip)
 }
 
 /*
- * The AE-7's PCM devices (creative_ae9_pcm_init()'s, the board's pcm_init
+ * The AE-7's PCM devices (creative_pcm_init()'s, the board's pcm_init
  * op): device 0, playback and (kit 10) recording, with the AE-9's
  * "Capture Bit Depth"; device 2, What U Hear (kit 10). Optical out, DSD
  * and 5.1 on the Rear and Center / Subwoofer jacks are later phases
@@ -570,7 +570,7 @@ int creative_ae7_pcm_init(struct creative_chip *chip)
 					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX),
 					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX));
 	chip->pcm = pcm;
-	pcm->private_free = creative_ae9_pcm_free;
+	pcm->private_free = creative_pcm_free;
 	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK, creative_chmaps, 6, 0, NULL);
 	if (ret < 0)
 		dev_warn(chip->dev, "channel map control not added (%d)\n", ret);

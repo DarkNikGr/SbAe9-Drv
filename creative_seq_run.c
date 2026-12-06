@@ -24,7 +24,7 @@
 
 /*
  * A block of Windows' commands sent as one, the way the driver replayed its
- * captured blocks (creative_ae9_verb_block_replay(), core.c until
+ * captured blocks (creative_verb_block_replay(), core.c until
  * 2026-11-16): under replay_mutex (a ChipIO access is several verbs another
  * block must not split), every verb waiting for its answer, DSP messages
  * through creative_dsp_scp_send() (which does the DSP's status waits itself;
@@ -48,7 +48,7 @@ static void blk_send_cad(struct creative_blk *b, u8 cad, u8 nid, u16 verb, u16 p
 {
 	u32 resp = 0;
 
-	if (creative_ae9_corb_send_verb_sync(b->chip, creative_ae9_verb(cad, nid, verb, parm),
+	if (creative_corb_send_verb_sync(b->chip, creative_verb(cad, nid, verb, parm),
 					     &resp) < 0)
 		b->errs++;
 	b->verbs++;
@@ -293,7 +293,7 @@ void creative_ae9_capture_seq(struct creative_chip *chip, bool start)
  * 48 kHz family (48/96/192/384): the connection point's rate code,
  * converter 0x02's format and the I2S clock descriptors (0x189000/04/08,
  * 0x189024) per rate, and the router slots the 8051 gave the stream:
- * 2 x the rate multiple of them (creative_ae9_rt_direct_walk()). 384 kHz
+ * 2 x the rate multiple of them (creative_rt_direct_walk()). 384 kHz
  * runs the link at 192 kHz with 4 channels (two stereo samples per frame)
  * and sets DAC 48/0a = 0x12.
  *
@@ -569,7 +569,7 @@ static void pb_levels(struct creative_blk *b, unsigned int mic_boost)
  * - the 48 kHz family (direct route): the stream set-up and the I2S clocks
  *   as one block; then the router: Windows walks the slot list the 8051
  *   gave the stream (its 0x157d read, slot reads and writes, seq
- *   5836-5870) and so do we, in core.c (creative_ae9_rt_direct_walk(),
+ *   5836-5870) and so do we, in core.c (creative_rt_direct_walk(),
  *   which takes replay_mutex itself: never inside a block); then a second
  *   block: the router table applied (0x19042c = 1), stream 0x14 on, the
  *   levels;
@@ -598,7 +598,7 @@ static void creative_pb_start_block(struct creative_chip *chip, const struct cre
 	} else {
 		pb_i2s_clocks(&b, row->i2s_clk, row->i2s_rate);
 		blk_end(&b, what);
-		creative_ae9_rt_direct_walk(chip, six ? 3 * row->ports : row->ports, six);
+		creative_rt_direct_walk(chip, six ? 3 * row->ports : row->ports, six);
 		blk_begin(&b, chip);
 		what = "pcm_windows: playback start block, after the router";
 		blk_chipio_write(&b, CREATIVE_RT_APPLY, 1);
@@ -708,7 +708,7 @@ static void creative_pb_stop_block(struct creative_chip *chip)
  *   captured, with a warning);
  * - Direct Mode off, a full start block already run (and no switch to DSP
  *   mode pending): Windows' start is only converter 0x02's format and bind
- *   (creative_ae9_dsp_mode_start(), core.c), and the DSP's output unmute;
+ *   (creative_dsp_mode_start(), core.c), and the DSP's output unmute;
  * - the DAC commands, unless rate and output are what they were last sent
  *   for (dac_start_skip);
  * - Direct Mode, the first start since the load or the last DSP mode: no
@@ -721,7 +721,7 @@ static void creative_pb_stop_block(struct creative_chip *chip)
  *   and 5.1 at 192 kHz got the stereo set-up);
  * - with Direct Mode off, the first start (or one made while the switch
  *   is pending) runs as a direct stream and then switches live once it
- *   runs (creative_ae9_dsp_switch_work(), core.c): switching before any
+ *   runs (creative_dsp_switch_work(), core.c): switching before any
  *   stream had run left the 8051's DSP input path broken (2026-11-04:
  *   inactive or half-built router entries, silence or crunched audio); the
  *   live switch from a running direct stream works every time.
@@ -741,7 +741,7 @@ static void creative_pb_start(struct creative_chip *chip, unsigned int rate, u16
 	if (rate && row->rate != rate)
 		dev_warn(chip->dev, "pcm_rates: no setup for %u Hz, using 48 kHz\n", rate);
 	if (!chip->fx.direct && chip->dsp_primed && !chip->dsp_switch_pending) {
-		creative_ae9_dsp_mode_start(chip, format);
+		creative_dsp_mode_start(chip, format);
 		creative_fx_unmute(chip);	/* Windows: at every stream start */
 		return;
 	}
@@ -756,7 +756,7 @@ static void creative_pb_start(struct creative_chip *chip, unsigned int rate, u16
 	}
 	six = (format & 0xf) == 5 && row->ports <= 8 && chip->fx.direct;
 	if (chip->fx.direct && !chip->rt_direct_swept) {
-		creative_ae9_rt_dsp_dac_off_all(chip, "first Direct Mode start");
+		creative_rt_dsp_dac_off_all(chip, "first Direct Mode start");
 		chip->rt_direct_swept = true;
 	}
 	if (row->rate != 48000)
@@ -795,12 +795,12 @@ void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
 /*
  * Windows' Direct Mode switch (capture 6, vm_capture_coldboot_20261103_233115;
  * capture 5, 22:56:39, with music playing; WINDOWS-CAPTURE-ANALYSIS §38) and
- * the blocks the driver adds around it. core.c's creative_ae9_dsp_mode() and
+ * the blocks the driver adds around it. core.c's creative_dsp_mode() and
  * creative_dsp_mode_start() decide when (Direct Mode off or on, a stream's start in
  * DSP mode, stream 0x18's count, the drains, the format check) and keep the
  * state; these are the blocks they send, each one replay_mutex section where
  * the driver's lists were (until 2026-11-16, replayed by
- * creative_ae9_verb_block_replay()). Windows' ChipIO status reads are sent:
+ * creative_verb_block_replay()). Windows' ChipIO status reads are sent:
  * the 8051 takes a parameter's two-verb form only after one (sent without
  * them, as an early version did, the routing parameters were dropped and the
  * audio kept the direct path, 2026-11-04).
@@ -914,7 +914,7 @@ static void dm_i2s_pins(struct creative_chip *chip)
 }
 
 /*
- * Direct Mode off (core.c creative_ae9_dsp_mode(chip, true)): host audio
+ * Direct Mode off (core.c creative_dsp_mode(chip, true)): host audio
  * into the DSP, the DSP's output to the DACs at 96 kHz.
  * - The route block (dm_route_dsp());
  * - release18: stream 0x18's count read above 0 before it (the start-up
@@ -929,7 +929,7 @@ static void dm_i2s_pins(struct creative_chip *chip)
  * - Windows' 17 ms between the descriptors and the pins (seq 10076): 20 ms;
  * - the I2S pins and ASI 0xf (dm_i2s_pins()).
  */
-void creative_ae9_dsp_route_on(struct creative_chip *chip, bool release18)
+void creative_dsp_route_on(struct creative_chip *chip, bool release18)
 {
 	static const u8 relock[][3] = {
 		{ CREATIVE_DAC_FRONT, ES9038_INPUT_SELECT, 0xc0 },
@@ -946,13 +946,13 @@ void creative_ae9_dsp_route_on(struct creative_chip *chip, bool release18)
 
 /*
  * Windows' Direct Mode on (capture 6, tap seq 11794-11812; core.c
- * creative_ae9_dsp_mode(chip, false)): converter 0x02 unbound; stream 0x18
+ * creative_dsp_mode(chip, false)): converter 0x02 unbound; stream 0x18
  * disabled (its Active byte read, the stream selected, stopped, the 50 ms);
  * then a ChipIO status read, the capture's last verb of the range (sent,
  * its answer not used). The next start block routes direct again (Windows
  * was silent until stop/play too).
  */
-void creative_ae9_dsp_route_off(struct creative_chip *chip)
+void creative_dsp_route_off(struct creative_chip *chip)
 {
 	struct creative_blk b;
 
@@ -966,7 +966,7 @@ void creative_ae9_dsp_route_off(struct creative_chip *chip)
 }
 
 /* One reference of DSP stream sid given back (core.c's stream drain) */
-void creative_ae9_stream_release(struct creative_chip *chip, u8 sid)
+void creative_stream_release(struct creative_chip *chip, u8 sid)
 {
 	dm_stream_release(chip, sid, "stream release");
 }
@@ -978,7 +978,7 @@ void creative_ae9_stream_release(struct creative_chip *chip, u8 sid)
  * else 2), a ChipIO status read (sent, its answer not used). A parameter
  * only: no routing happens at this write.
  */
-void creative_ae9_dsp_in_channels(struct creative_chip *chip, u16 format)
+void creative_dsp_in_channels(struct creative_chip *chip, u16 format)
 {
 	struct creative_blk b;
 
@@ -997,7 +997,7 @@ void creative_ae9_dsp_in_channels(struct creative_chip *chip, u16 format)
  * stream, channel 0). Replaying the start block here would undo the
  * routing.
  */
-void creative_ae9_dsp_bind(struct creative_chip *chip, u16 format)
+void creative_dsp_bind(struct creative_chip *chip, u16 format)
 {
 	struct creative_blk b;
 
@@ -1014,7 +1014,7 @@ void creative_ae9_dsp_bind(struct creative_chip *chip, u16 format)
  * the router chip kept the previous stream's format): converter 0x02
  * unbound; once the 8051's queue is idle, its format and the bind again
  */
-void creative_ae9_dsp_unbind(struct creative_chip *chip)
+void creative_dsp_unbind(struct creative_chip *chip)
 {
 	struct creative_blk b;
 
@@ -1023,7 +1023,7 @@ void creative_ae9_dsp_unbind(struct creative_chip *chip)
 	blk_end(&b, "SBX: unbind (format repair)");
 }
 
-void creative_ae9_dsp_rebind(struct creative_chip *chip, u16 format)
+void creative_dsp_rebind(struct creative_chip *chip, u16 format)
 {
 	struct creative_blk b;
 
@@ -1494,7 +1494,7 @@ static void pd_codecs_d3(struct creative_chip *chip, bool cold)
  * place of its stream stops:
  * - the head unit's stop frame and ASI 0;
  * - every stream reference we or our binds can hold released
- *   (creative_ae9_streams_drain(), core.c; Windows reads and drains 0x18 and
+ *   (creative_streams_drain(), core.c; Windows reads and drains 0x18 and
  *   0x0c at every device stop, FUN_000343d8); when the 8051 doesn't answer
  *   the counts, Windows' blind stream 0x0c stop (the old way);
  * - the power-down (GPIO, PMU, the DACs muted and at -127.5 dB, the head
@@ -1509,7 +1509,7 @@ void creative_ae9_power_down(struct creative_chip *chip, bool cold)
 {
 	CREATIVE_HOOK(chip, power_down, chip, cold);
 	pd_stop(chip);
-	if (creative_ae9_streams_drain(chip, "shutdown") < 0)
+	if (creative_streams_drain(chip, "shutdown") < 0)
 		pd_stream_0c_off(chip);
 	pd_power_down(chip);
 	msleep(1100);	/* Windows: >= 1.08 s between the two halves */
@@ -2187,7 +2187,7 @@ static const struct creative_pcm_rate *creative_dsd_row(void)
  * converter's enable didn't take without it) and pb_src_setup(). hp: the
  * output is the headphones (the port map).
  */
-void creative_ae9_dsd_start_block(struct creative_chip *chip, u16 format, bool hp)
+void creative_dsd_start_block(struct creative_chip *chip, u16 format, bool hp)
 {
 	const struct creative_pcm_rate *row = creative_dsd_row();
 	struct creative_blk b;
@@ -2203,7 +2203,7 @@ void creative_ae9_dsd_start_block(struct creative_chip *chip, u16 format, bool h
  * Stage 3's converter re-enable (FUN_000336d8, 44.1 kHz family): 0x18a020
  * read and written back. A read that fails writes what pb_src_setup() left.
  */
-void creative_ae9_dsd_rearm_block(struct creative_chip *chip)
+void creative_dsd_rearm_block(struct creative_chip *chip)
 {
 	unsigned int v = creative_dsd_row()->src[4];
 	struct creative_blk b;
@@ -2220,7 +2220,7 @@ void creative_ae9_dsd_rearm_block(struct creative_chip *chip)
  * Stage 3's end (FUN_000336d8): in DSD Windows skips stream 0x14's enable
  * (FUN_000341e4) and only sets ASI 0x0f
  */
-void creative_ae9_dsd_asi_block(struct creative_chip *chip)
+void creative_dsd_asi_block(struct creative_chip *chip)
 {
 	struct creative_blk b;
 
@@ -2235,7 +2235,7 @@ void creative_ae9_dsd_asi_block(struct creative_chip *chip)
  * Then 50 ms, as our playback stop block gives the 8051 to tear the
  * stream's routes down (Windows: 2 ms after an unbind).
  */
-void creative_ae9_dsd_stop_block(struct creative_chip *chip)
+void creative_dsd_stop_block(struct creative_chip *chip)
 {
 	struct creative_blk b;
 

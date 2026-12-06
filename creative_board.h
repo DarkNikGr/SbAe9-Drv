@@ -76,11 +76,11 @@ struct creative_board_ops {
 	void (*predownload)(struct creative_chip *chip);	/* creative_ae9_predownload() */
 	void (*post_fw)(struct creative_chip *chip);		/* creative_ae9_post_fw() */
 	void (*power_down)(struct creative_chip *chip, bool cold); /* creative_ae9_power_down() */
-	void (*streams_down)(struct creative_chip *chip);	/* creative_ae9_streams_down() */
+	void (*streams_down)(struct creative_chip *chip);	/* creative_streams_down() */
 	void (*quiesce)(struct creative_chip *chip);		/* suspend: before the rings go */
 	void (*tick)(struct creative_chip *chip);		/* creative_ae9_hb_work() */
 	void (*controls_add)(struct creative_chip *chip);	/* creative_ae9_hu_controls_add() */
-	int (*pcm_init)(struct creative_chip *chip);		/* creative_ae9_pcm_init() */
+	int (*pcm_init)(struct creative_chip *chip);		/* creative_pcm_init() */
 	void (*resumed)(struct creative_chip *chip);		/* resume_work(), after the bring-up */
 	void (*state_show)(struct seq_file *m, struct creative_chip *chip); /* debugfs state */
 	/*
@@ -91,7 +91,7 @@ struct creative_board_ops {
 	 * (fx_unmute_verify()); fx_lock: fx_apply_all() and fx_apply_spk()
 	 * around their replay_mutex, kit 11 also creative_ae9_cv_apply()
 	 * (true: take, false: release; a board lock ordered before
-	 * replay_mutex); probe_done: creative_ae9_probe() before
+	 * replay_mutex); probe_done: creative_probe() before
 	 * snd_card_register(), after fx_init() and the controls.
 	 */
 	void (*fx_out_block)(struct creative_chip *chip);

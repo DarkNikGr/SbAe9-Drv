@@ -29,7 +29,7 @@
 // Two stages, as in Windows. "Direct Mode" (default on) is Windows' Direct
 // Mode: on, audio goes straight to the DAC at the stream's rate (up to
 // 384 kHz) and the DSP's effects are bypassed; off, the DSP routing
-// (creative_ae9_dsp_mode: host audio into the DSP, its output to the DAC at
+// (creative_dsp_mode: host audio into the DSP, its output to the DAC at
 // 96 kHz) puts the effects in the path. "SBX" is the SBX button: with Direct
 // Mode off it switches the effects on (Windows' profile sequence: output
 // mute, speaker config, speaker block, on/offs, values of what is on, EQ,
@@ -1046,7 +1046,7 @@ void creative_fx_restore(struct creative_chip *chip)
 	creative_fx_hp_reset(chip);
 	if (chip->fx.direct)
 		return;
-	creative_ae9_dsp_mode(chip, true);
+	creative_dsp_mode(chip, true);
 	fx_apply_all(chip);
 }
 
@@ -1303,10 +1303,10 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 		/* native DSD (pcm_dsd) is Direct Mode only: stopped and off; the
 		 * app's restart is refused (pcm.c prepare) */
 		if (!fx->direct)
-			creative_ae9_dsd_abort(chip, "Direct Mode off");
+			creative_dsd_abort(chip, "Direct Mode off");
 		if (!fx->direct && !(chip->pcm_start_sent && chip->dsp_primed)) {
 			/* nothing playing: switch at the next stream (see
-			 * creative_ae9_dsp_switch_work) */
+			 * creative_dsp_switch_work) */
 			chip->dsp_switch_pending = true;
 		} else if (!fx->direct && chip->pcm_start_rate != 48000 &&
 			   chip->pcm_start_rate != 96000) {
@@ -1319,7 +1319,7 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 		} else if (!fx->direct) {
 			/* Windows' Direct Mode off, live: DSP routing, profile */
 			chip->dsp_switch_pending = false;
-			creative_ae9_dsp_mode(chip, true);
+			creative_dsp_mode(chip, true);
 			fx_apply_all(chip);
 		} else if (!chip->dsp_active) {
 			/*
@@ -1340,7 +1340,7 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 			chip->dsp_switch_pending = false;
 			/* effects off (speaker config 8), then route direct */
 			fx_apply_all(chip);
-			creative_ae9_dsp_mode(chip, false);
+			creative_dsp_mode(chip, false);
 			/*
 			 * The running stream is now unbound and silent. Windows
 			 * stops it too and leaves the restart to the app

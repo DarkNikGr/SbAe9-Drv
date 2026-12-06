@@ -892,8 +892,8 @@ static int ae7_blk_xram(struct creative_blk *b, u16 addr)
 
 	blk_8051_addr(b, addr);
 	b->verbs++;
-	if (creative_ae9_corb_send_verb_sync(b->chip,
-					     creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
+	if (creative_corb_send_verb_sync(b->chip,
+					     creative_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 							       VENDOR_CHIPIO_8051_DATA_READ, 0),
 					     &r) < 0) {
 		b->errs++;
@@ -1023,7 +1023,7 @@ void creative_ae7_power_down(struct creative_chip *chip, bool cold)
  *   rate descriptor 0x189024, the DAC on its I2S input (48/01 = 0x80),
  *   register 10 = 0x05, the ASI rate class 0x81; 384 kHz with 48/0a = 0x15
  *   (the K2M's sync mode) and class 0x80, the link at 192 kHz with 4
- *   channels (creative_ae9_stream_format()), stream 0x05's connection
+ *   channels (creative_stream_format()), stream 0x05's connection
  *   point at 192 kHz;
  * - the 44.1 kHz family through the CA0132's S/PDIF transmitter (its
  *   0x18a020-28 words, the AE-9's), the DAC's data pin to it (PLL/PMU 0x43
@@ -1115,7 +1115,7 @@ static u32 ae7_blk_read(struct creative_blk *b, u8 nid, u16 verb, u16 parm, u32 
 	u32 r = 0;
 
 	b->verbs++;
-	if (creative_ae9_corb_send_verb_sync(b->chip, creative_ae9_verb(CREATIVE_CAD, nid, verb, parm),
+	if (creative_corb_send_verb_sync(b->chip, creative_verb(CREATIVE_CAD, nid, verb, parm),
 					     &r) < 0) {
 		b->errs++;
 		return fallback;

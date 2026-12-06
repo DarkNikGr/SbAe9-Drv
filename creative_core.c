@@ -92,7 +92,7 @@ MODULE_PARM_DESC(acm_heartbeat_ms, "Head-unit heartbeat poll interval (ms; 0 = o
  * before the download are (creative_ae9_predownload()); our own download,
  * start and boot handshake replace Windows' (the stream's entries
  * 292-1333). See WINDOWS-CAPTURE-ANALYSIS.md, sections 1 and 4. (Until
- * 2026-11-16 the stream was a table, creative_ae9_init_verbs.h; git
+ * 2026-11-16 the stream was a table, creative_init_verbs.h; git
  * history at 4bd24a5 has it whole.)
  */
 
@@ -147,7 +147,7 @@ struct vlog_ent { u32 val; u32 ex; u64 ns; };	/* ns: ktime, for timing diffs */
 static struct vlog_ent *vlog_buf;
 static atomic_t vlog_n = ATOMIC_INIT(0);
 
-void creative_ae9_vlog(struct creative_chip *chip, u32 val, u32 ex, bool is_resp)
+void creative_vlog(struct creative_chip *chip, u32 val, u32 ex, bool is_resp)
 {
 	int i;
 
@@ -432,7 +432,7 @@ int creative_ae9_hw_reset(struct creative_chip *chip)
 /*   6. Read response from IR (0x64)				  */
 /* creative_mmio_capture.txt:141-179					  */
 /* ------------------------------------------------------------------ */
-int creative_ae9_icw_send_verb(struct creative_chip *chip,
+int creative_icw_send_verb(struct creative_chip *chip,
 			       u32 verb, u32 *resp)
 {
 	u16 irs;
@@ -446,7 +446,7 @@ int creative_ae9_icw_send_verb(struct creative_chip *chip,
 	wmb();
 
 	/* Step 2: Write verb to ICW */
-	creative_ae9_vlog(chip, verb, 0, false);
+	creative_vlog(chip, verb, 0, false);
 	creative_hda_writel(chip, AZX_REG_IC, verb);
 
 	/* Step 3: Poll IRS == 0x4 (command accepted, ready to fire) */
@@ -488,7 +488,7 @@ int creative_ae9_icw_send_verb(struct creative_chip *chip,
 	{
 		u32 r = creative_hda_readl(chip, AZX_REG_IR);
 
-		creative_ae9_vlog(chip, r, verb >> 28, true);
+		creative_vlog(chip, r, verb >> 28, true);
 		if (resp)
 			*resp = r;
 	}
@@ -506,7 +506,7 @@ int creative_ae9_icw_send_verb(struct creative_chip *chip,
 /*   verb_id : verb code (e.g. 0xF00 = GET_PARAM)			  */
 /*   payload : verb payload (e.g. 0x00 = VENDOR_ID param)		  */
 /* ------------------------------------------------------------------ */
-u32 creative_ae9_verb(unsigned int cad, unsigned int nid,
+u32 creative_verb(unsigned int cad, unsigned int nid,
 		      unsigned int verb_id, unsigned int payload)
 {
 	return (cad << 28) | (nid << 20) | (verb_id << 8) | payload;
@@ -544,8 +544,8 @@ static int creative_ae9_detect_codecs(struct creative_chip *chip)
 			continue;
 
 		/* Get Vendor ID (root node, verb 0xF00, param 0x00) */
-		ret = creative_ae9_icw_send_verb(chip,
-			creative_ae9_verb(cad, 0, 0xF00, 0x00), &resp);
+		ret = creative_icw_send_verb(chip,
+			creative_verb(cad, 0, 0xF00, 0x00), &resp);
 		if (ret < 0) {
 			dev_err(chip->dev,
 				"Codec %d: vendor ID probe failed (%d)\n",
@@ -557,8 +557,8 @@ static int creative_ae9_detect_codecs(struct creative_chip *chip)
 		chip->codec_ok_mask |= BIT(cad);
 
 		/* Get Subsystem ID (node 1, verb 0xF20, param 0x00) */
-		ret = creative_ae9_icw_send_verb(chip,
-			creative_ae9_verb(cad, 1, 0xF20, 0x00), &resp);
+		ret = creative_icw_send_verb(chip,
+			creative_verb(cad, 1, 0xF20, 0x00), &resp);
 		if (ret < 0) {
 			dev_dbg(chip->dev,
 				"Codec %d: subsys ID probe failed (%d)\n",
@@ -579,8 +579,8 @@ static int creative_ae9_detect_codecs(struct creative_chip *chip)
 	for (cad = 0; cad < HDA_MAX_CODECS; cad++) {
 		if (!(chip->codec_mask & BIT(cad)))
 			continue;
-		if (creative_ae9_icw_send_verb(chip,
-				creative_ae9_verb(cad, 1, 0xF20, 0x00), &resp) == 0)
+		if (creative_icw_send_verb(chip,
+				creative_verb(cad, 1, 0xF20, 0x00), &resp) == 0)
 			dev_info(chip->dev,
 				 "Codec %d: subsystem ID 200 ms later = 0x%08x\n",
 				 cad, resp);
@@ -612,7 +612,7 @@ static int creative_ae9_detect_codecs(struct creative_chip *chip)
  * 0xe0-0xff DAC/ADC; 0x40/0x41 are the front (ES9038) outputs. Windows'
  * Direct Mode start sets HDA 0x00/0x01 -> 0x40/0x41 in the slots the 8051
  * gave the stream (0x190060/64 when its list starts at slot 0x18; see
- * creative_ae9_rt_direct_walk). In DSP mode we still use 0x190060/64 for the
+ * creative_rt_direct_walk). In DSP mode we still use 0x190060/64 for the
  * front pair (CREATIVE_RT_FRONT_L/R). With Direct Mode off the 8051 has already
  * built the DSP path (HDA -> SRC -> DSP DMA in, DSP DMA out -> 0xe0/0xe1 at
  * 0x190048/4c, the processed front pair), so 0x40/0x41 have to take the
@@ -705,7 +705,7 @@ static int creative_dsp_alive_sample(struct creative_chip *chip, u32 *first, u32
  * DBGCNTL stuck, one of them at the very first switch with a plain stereo
  * stream; every working boot had it moving. Checked twice, 0.5 s apart.
  */
-static void creative_ae9_dsp_alive_log(struct creative_chip *chip, const char *when)
+static void creative_dsp_alive_log(struct creative_chip *chip, const char *when)
 {
 	bool dsp_on = strcmp(when, "boot") != 0;
 	u32 first = 0, last = 0;
@@ -1126,7 +1126,7 @@ static void creative_rt_dsp_dac_off(struct creative_chip *chip, bool all, const 
 }
 
 /* every one (all = true), for the playback start (creative_ae9_seq_run.c) */
-void creative_ae9_rt_dsp_dac_off_all(struct creative_chip *chip, const char *why)
+void creative_rt_dsp_dac_off_all(struct creative_chip *chip, const char *why)
 {
 	creative_rt_dsp_dac_off(chip, true, why);
 }
@@ -1633,7 +1633,7 @@ static int creative_8051_queue_depth(struct creative_chip *chip)
 {
 	u32 resp = 0;
 
-	if (creative_ae9_corb_send_verb_sync(chip, 0x115f0400, &resp) < 0)
+	if (creative_corb_send_verb_sync(chip, 0x115f0400, &resp) < 0)
 		return -EIO;
 	return resp & 0xff;
 }
@@ -1684,9 +1684,9 @@ static int creative_8051_xram_byte_locked(struct creative_chip *chip, u16 addr)
 
 	for (t = 0; t < 6; t++) {
 		r = 0;
-		if (creative_ae9_corb_send_verb_sync(chip, 0x11570d00 | (addr & 0xff), &r) < 0 ||
-		    creative_ae9_corb_send_verb_sync(chip, 0x11570e00 | (addr >> 8), &r) < 0 ||
-		    creative_ae9_corb_send_verb_sync(chip, 0x115f0700, &r) < 0)
+		if (creative_corb_send_verb_sync(chip, 0x11570d00 | (addr & 0xff), &r) < 0 ||
+		    creative_corb_send_verb_sync(chip, 0x11570e00 | (addr >> 8), &r) < 0 ||
+		    creative_corb_send_verb_sync(chip, 0x115f0700, &r) < 0)
 			break;
 		/* A failed HDA response is distinct from the XRAM byte 0xff. */
 		if (r == U32_MAX) {
@@ -1743,7 +1743,7 @@ static int creative_stream_drain(struct creative_chip *chip, u8 id, int *first)
 		*first = v;
 	while (v > 0 && n++ < CREATIVE_STREAM_DRAIN_MAX) {
 		/* one stop, then 50 ms (Windows 48 ms) */
-		creative_ae9_stream_release(chip, id);
+		creative_stream_release(chip, id);
 		v = creative_8051_xram_byte(chip, CREATIVE_XRAM_STREAM_REFS(id));
 	}
 	return v;
@@ -1782,7 +1782,7 @@ static const u8 creative_drain_ids[] = { 0x05, 0x0b, 0x0f, 0x14, 0x18, 0x0c };
 
 /* 0 = all read 0 now; < 0 = a read failed (stopped there); > 0 = a count
  * still non-zero after CREATIVE_STREAM_DRAIN_MAX stops */
-static int creative_streams_drain(struct creative_chip *chip, const char *why)
+static int creative_streams_drain_locked(struct creative_chip *chip, const char *why)
 {
 	char msg[160];
 	size_t len = 0;
@@ -1816,12 +1816,12 @@ static int creative_streams_drain(struct creative_chip *chip, const char *why)
 }
 
 /* the same, for the shutdown (creative_ae9_seq_run.c) */
-int creative_ae9_streams_drain(struct creative_chip *chip, const char *why)
+int creative_streams_drain(struct creative_chip *chip, const char *why)
 {
-	return creative_streams_drain(chip, why);
+	return creative_streams_drain_locked(chip, why);
 }
 
-static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
+static void creative_dsp_mode_start_internal(struct creative_chip *chip, u16 format,
 			       bool count_ff)
 {
 	/*
@@ -1837,7 +1837,7 @@ static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
 	if (chip->in05_ch && chip->in05_ch != creative_fmt_ch(format)) {
 		dev_info(chip->dev, "SBX: stream now %u ch (was %u): DSP path rebuilt\n",
 			 creative_fmt_ch(format), chip->in05_ch);
-		creative_ae9_dsp_mode(chip, false);
+		creative_dsp_mode(chip, false);
 		/* Windows waits 144 ms after leaving DSP mode before the next
 		 * command (capture 6, seq 11808); two rebuilds back to back
 		 * without it (2 ch then 6 ch, 0.7 s apart) ended silent */
@@ -1846,7 +1846,7 @@ static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
 		 * open still has pcm_start_sent at 0 here) */
 		chip->pcm_start_fmt = format;
 		chip->pcm_start_sent = 1;
-		creative_ae9_dsp_mode(chip, true);
+		creative_dsp_mode(chip, true);
 		return;
 	}
 	creative_8051_wait_idle(chip, "before the bind");
@@ -1855,8 +1855,8 @@ static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
 	 * at this write): before the bind, so the connect the bind starts
 	 * sees the stream's count
 	 */
-	creative_ae9_dsp_in_channels(chip, format);
-	creative_ae9_dsp_bind(chip, format);	/* 0x18b008, the format, the bind */
+	creative_dsp_in_channels(chip, format);
+	creative_dsp_bind(chip, format);	/* 0x18b008, the format, the bind */
 	chip->in05_ch = creative_fmt_ch(format);	/* the count stream 0x05 was bound at */
 	/* the format the router chip cached (see CREATIVE_8051_LINK_HOST_FMT) */
 	{
@@ -1867,9 +1867,9 @@ static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
 		if (got >= 0 && got != (format & 0xff)) {
 			dev_info(chip->dev, "router chip kept the old stream format (0x%02x, stream 0x%02x): unbind and bind again\n",
 				 got, format & 0xff);
-			creative_ae9_dsp_unbind(chip);
+			creative_dsp_unbind(chip);
 			creative_8051_wait_idle(chip, "after the repair unbind");
-			creative_ae9_dsp_rebind(chip, format);
+			creative_dsp_rebind(chip, format);
 			creative_8051_wait_idle(chip, "after the repair bind");
 			got = creative_8051_xram_byte(chip, CREATIVE_8051_LINK_HOST_FMT);
 			dev_info(chip->dev, "router chip stream format now 0x%02x (%s)\n", got,
@@ -1881,12 +1881,12 @@ static void creative_dsp_mode_start(struct creative_chip *chip, u16 format,
 	creative_ae9_router_front_dsp(chip, count_ff);
 }
 
-void creative_ae9_dsp_mode_start(struct creative_chip *chip, u16 format)
+void creative_dsp_mode_start(struct creative_chip *chip, u16 format)
 {
-	creative_dsp_mode_start(chip, format, chip->dsp_active);
+	creative_dsp_mode_start_internal(chip, format, chip->dsp_active);
 }
 
-void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp)
+void creative_dsp_mode(struct creative_chip *chip, bool dsp)
 {
 	u32 zero = 0;	/* 0.0f: 0 dB, and "not muted" */
 	int refs18;
@@ -1895,7 +1895,7 @@ void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp)
 		return;
 	if (!dsp) {
 		/* Windows' Direct Mode on (seq 11794-11812): node 0x02 unbound, stream 0x18 off */
-		creative_ae9_dsp_route_off(chip);
+		creative_dsp_route_off(chip);
 		creative_stream18_drain(chip, "Direct Mode on");
 		/*
 		 * Stream 0x05 must be torn down here: left running it keeps the
@@ -1938,10 +1938,10 @@ void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp)
 	 * leaves the count where it was.
 	 */
 	refs18 = creative_8051_xram_byte(chip, CREATIVE_XRAM_STREAM18_REFS);
-	creative_ae9_dsp_route_on(chip, refs18 > 0);
+	creative_dsp_route_on(chip, refs18 > 0);
 	/* a stream already playing: bind it again, as a new one would be */
 	if (chip->pcm_start_sent)
-		creative_dsp_mode_start(chip, chip->pcm_start_fmt, false);
+		creative_dsp_mode_start_internal(chip, chip->pcm_start_fmt, false);
 	/*
 	 * DSP speaker volume (module 0x32) to 0 dB; the start block leaves
 	 * Windows' capture-time -36.19 dB there, and Windows keeps it in step
@@ -1964,7 +1964,7 @@ void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp)
 	 * dsp_mode_start, for later streams).
 	 */
 	creative_ae9_router_front_dsp(chip, true);
-	creative_ae9_dsp_alive_log(chip, "DSP mode on");
+	creative_dsp_alive_log(chip, "DSP mode on");
 }
 
 /*
@@ -1975,7 +1975,7 @@ void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp)
  */
 #define CREATIVE_DSP_SWITCH_MS	3000U
 
-static void creative_ae9_dsp_switch_work(struct work_struct *w)
+static void creative_dsp_switch_work(struct work_struct *w)
 {
 	struct creative_chip *chip = container_of(to_delayed_work(w),
 						  struct creative_chip,
@@ -2017,7 +2017,7 @@ static void creative_ae9_pb_restart_work(struct work_struct *w)
 }
 
 /* Playback trigger start (atomic): run a pending switch shortly after. */
-void creative_ae9_dsp_switch_kick(struct creative_chip *chip)
+void creative_dsp_switch_kick(struct creative_chip *chip)
 {
 	if (chip->dsp_switch_pending && !chip->fx.direct)
 		queue_delayed_work(chip->wq, &chip->dsp_switch_work,
@@ -2052,7 +2052,7 @@ void creative_ae9_dsp_switch_kick(struct creative_chip *chip)
 #define CREATIVE_XRAM_LINK5_HEAD	0x157d	/* first router slot of host audio -> DACs */
 #define CREATIVE_WALK_MAX		24	/* 5.1 at 192 kHz; stereo 384 kHz = 16 */
 
-void creative_ae9_rt_direct_walk(struct creative_chip *chip, unsigned int nslots, bool six)
+void creative_rt_direct_walk(struct creative_chip *chip, unsigned int nslots, bool six)
 {
 	static const u8 port51[6] = { 0x40, 0x41, 0x50, 0x51, 0x60, 0x61 };
 	unsigned int k, unsteady = 0, retried = 0, failed = 0, nsrc = 0, parked = 0;
@@ -2145,7 +2145,7 @@ void creative_ae9_rt_direct_walk(struct creative_chip *chip, unsigned int nslots
 #define CREATIVE_OVL_CHECK_WANT	0x04000086
 #define CREATIVE_DBGCNTL_STALLED	0x00003400
 
-static void creative_ae9_dsp_health(struct creative_chip *chip, u32 dbgcntl)
+static void creative_dsp_health(struct creative_chip *chip, u32 dbgcntl)
 {
 	unsigned int ovl = 0;
 	bool ovl_ok, stalled = dbgcntl == CREATIVE_DBGCNTL_STALLED;
@@ -2211,7 +2211,7 @@ static void creative_ae9_post_fw(struct creative_chip *chip)
 	 * hold 0x0c references (0x05, 0x0b): every count here is left over
 	 * (the init table's params 2/0/1 = 0 already released the 8051's own,
 	 * and nothing is bound yet), so this load starts at 0x0c = 1 */
-	creative_streams_drain(chip, "before the start-up tail, left by an earlier run");
+	creative_streams_drain_locked(chip, "before the start-up tail, left by an earlier run");
 
 	creative_ae9_tail(chip, &tail);
 	creative_dsp_chipio_read(chip, 0x100e30, &dbg);
@@ -2219,8 +2219,8 @@ static void creative_ae9_post_fw(struct creative_chip *chip)
 		 "fw_split: tail replay done: %u SCP msgs (%u failed, %u skipped, %u dropped), %u verbs (%u failed); DBGCNTL 0x%08x\n",
 		 tail.msgs, tail.msg_err, tail.msg_skipped, tail.msg_dropped, tail.verbs,
 		 tail.verb_err, dbg);
-	creative_ae9_dsp_health(chip, dbg);
-	creative_ae9_dsp_alive_log(chip, "boot");
+	creative_dsp_health(chip, dbg);
+	creative_dsp_alive_log(chip, "boot");
 	creative_ae9_tail_resend(chip, &tail);
 
 	/*
@@ -2259,7 +2259,7 @@ static void creative_ae9_post_fw(struct creative_chip *chip)
 
 			for (k = 0; k < 4 && d1a > 0 && (d1a & 3); k++) {
 				creative_8051_wait_idle(chip, "before the 0xd1 port free");
-				creative_ae9_corb_send_verb_sync(chip, 0x115713d1, &r);
+				creative_corb_send_verb_sync(chip, 0x115713d1, &r);
 				d1a = creative_8051_xram_byte(chip, 0x1059);
 			}
 			ga = creative_8051_xram_byte(chip, 0x1107);
@@ -2359,7 +2359,7 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 		if (kstrtou32(strim(buf + 5), 16, &v))
 			return -EINVAL;
 		mutex_lock(&chip->replay_mutex);
-		ret = creative_ae9_corb_send_verb_dbg(chip, v, &resp);
+		ret = creative_corb_send_verb_dbg(chip, v, &resp);
 		creative_dsp_chipio_addr_invalidate();
 		mutex_unlock(&chip->replay_mutex);
 		dev_info(chip->dev, "dbg verb 0x%08x -> 0x%08x (%d)\n", v, resp, ret);
@@ -2628,7 +2628,7 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 			return -EINVAL;
 		}
 		dev_info(chip->dev, "corbs: v=0x%08x\n", v);
-		ret = creative_ae9_corb_send_verb_dbg(chip, v, &resp);
+		ret = creative_corb_send_verb_dbg(chip, v, &resp);
 		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
 			  "corbs 0x%08x -> ret=%d resp=0x%08x\n", v, ret, resp);
 		return len;
@@ -2642,7 +2642,7 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 
 		if (sscanf(buf, "%7s %x", op, &v) != 2)
 			return -EINVAL;
-		ret = creative_ae9_icw_send_verb(chip, v, &resp);
+		ret = creative_icw_send_verb(chip, v, &resp);
 		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
 			  "rawverb 0x%08x -> ret=%d resp=0x%08x\n", v, ret, resp);
 		return len;
@@ -2660,8 +2660,8 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 
 		if (sscanf(buf, "%7s %x %x %x %x", op, &cad, &nid, &vid, &pl) != 5)
 			return -EINVAL;
-		ret = creative_ae9_icw_send_verb(chip,
-			creative_ae9_verb(cad, nid, vid, pl), &resp);
+		ret = creative_icw_send_verb(chip,
+			creative_verb(cad, nid, vid, pl), &resp);
 		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
 			  "icwverb cad=%x nid=%x v=%x p=%x -> ret=%d resp=0x%08x\n",
 			  cad, nid, vid, pl, ret, resp);
@@ -2941,7 +2941,7 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 	seq_printf(m, "start: rate %u fmt 0x%04x, DAC key 0x%x, stream 0x05 channels %u\n",
 		   chip->pcm_start_rate, chip->pcm_start_fmt, chip->dac_start_key,
 		   chip->in05_ch);
-	creative_ae9_pcm_fifo_show(m, chip);	/* pcm.c: SDnFIFOS */
+	creative_pcm_fifo_show(m, chip);	/* pcm.c: SDnFIFOS */
 	seq_printf(m, "output: %s, headphone profile %u (DSP holds %u), Voice Clarity %s, monitor %s\n",
 		   chip->hu_output ? "headphones" : "speakers", chip->fx.hp_profile,
 		   chip->fx.hp_loaded, chip->cv.on ? "on" : "off",
@@ -3148,7 +3148,7 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 	/* codec 1 node 0x15 GET 0xf0f: bit N = ChipIO control flag N
 	 * (Windows reads 0x01f31fcb on every boot, note 63f) */
 	mutex_lock(&chip->replay_mutex);
-	x = creative_ae9_corb_send_verb_sync(chip, 0x115f0f00, &flags);
+	x = creative_corb_send_verb_sync(chip, 0x115f0f00, &flags);
 	mutex_unlock(&chip->replay_mutex);
 	if (x < 0)
 		seq_puts(m, "\nchip flag word: ?\n");
@@ -3609,7 +3609,7 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	 * prepare waits on dsd_switching: it used to start DSD on the old
 	 * output while the route below changed under it) */
 	WRITE_ONCE(chip->dsd_switching, true);
-	creative_ae9_dsd_abort(chip, "output switch");
+	creative_dsd_abort(chip, "output switch");
 	creative_ae9_hu_route(chip, hp);
 	chip->hu_output = hp;
 	creative_fx_output_changed(chip);	/* headphone profile back on */
@@ -4097,8 +4097,8 @@ static void creative_ae9_mic_boost_apply(struct creative_chip *chip)
 
 	if (!chip->corb_buf)
 		return;
-	creative_ae9_corb_send_verb_sync(chip, 0x11236000 | chip->mic_boost, &resp);
-	creative_ae9_corb_send_verb_sync(chip, 0x11235000 | chip->mic_boost, &resp);
+	creative_corb_send_verb_sync(chip, 0x11236000 | chip->mic_boost, &resp);
+	creative_corb_send_verb_sync(chip, 0x11235000 | chip->mic_boost, &resp);
 }
 
 static int mic_boost_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
@@ -4159,10 +4159,10 @@ void creative_ae9_mic_level_apply(struct creative_chip *chip)
 	if (!chip->corb_buf || !chip->dsp_done)
 		return;
 	mutex_lock(&chip->replay_mutex);
-	creative_ae9_corb_send_verb_sync(chip, 0x10779700, &resp);
-	creative_ae9_corb_send_verb_sync(chip, 0x10736000 | amp, &resp);
-	creative_ae9_corb_send_verb_sync(chip, 0x10779800, &resp);
-	creative_ae9_corb_send_verb_sync(chip, 0x10735000 | amp, &resp);
+	creative_corb_send_verb_sync(chip, 0x10779700, &resp);
+	creative_corb_send_verb_sync(chip, 0x10736000 | amp, &resp);
+	creative_corb_send_verb_sync(chip, 0x10779800, &resp);
+	creative_corb_send_verb_sync(chip, 0x10735000 | amp, &resp);
 	creative_dsp_scp_send(chip, (1 << 17) | (0x20 << 8) | 0x37, &zero, 1);
 	creative_dsp_scp_send(chip, (2 << 17) | (0x20 << 8) | 0x37, &f, 1);
 	creative_dsp_scp_send(chip, (3 << 17) | (0x20 << 8) | 0x37, &f, 1);
@@ -4743,7 +4743,7 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id);
  * handshake, post-boot replay. Runs at probe and again on resume (the card
  * loses all of this in suspend).
  */
-static void creative_ae9_resume_work(struct work_struct *work);
+static void creative_resume_work(struct work_struct *work);
 
 /* Card registers a cold power-on reads as 0 (GPIO 0x320) or known values;
  * logged at each bring-up to see what survives a suspend or a reload. */
@@ -4788,7 +4788,7 @@ MODULE_PARM_DESC(posted_flush, "Read back after every register write, as Windows
 module_param(dma_pad, int, 0444);
 MODULE_PARM_DESC(dma_pad, "Spare KB after every DMA buffer (-1=auto: 64 behind an ASMedia bridge, else 0; default)");
 
-static void creative_ae9_bridge_log(struct creative_chip *chip, const char *step)
+static void creative_bridge_log(struct creative_chip *chip, const char *step)
 {
 	struct pci_dev *br = chip->pci->bus->self;
 	u16 st = 0, sec = 0, ctl = 0, cmd = 0;
@@ -4872,7 +4872,7 @@ static bool creative_ae9_alone_on_bus(struct pci_dev *pdev)
 /*
  * Before the secondary bus reset: the Tsi381 manual (10.1.2) wants no
  * request pending when the reset bit is set (pcm.c,
- * creative_ae9_dma_stop_all()). At the first probe nothing of ours has run
+ * creative_dma_stop_all()). At the first probe nothing of ours has run
  * (no rings yet) and nothing is read: the card's first access stays
  * Windows' (the state log, then the BAR2 init). On a bring-up retry or a
  * resume something may run, unless the shutdown before it left the
@@ -4884,7 +4884,7 @@ static void creative_bus_reset_quiesce(struct creative_chip *chip)
 
 	if (!chip->corb_buf && !chip->corb_keep)
 		return;
-	st = creative_ae9_dma_stop_all(chip);
+	st = creative_dma_stop_all(chip);
 	if (st)
 		dev_info(chip->dev, "before the bus reset: DMA stopped (streams 0x%x%s%s)\n",
 			 st & 0xffff, st & BIT(16) ? ", CORB" : "", st & BIT(17) ? ", RIRB" : "");
@@ -4988,7 +4988,7 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 	chip->hu_att_tick = 0;		/* a marker check after it says */
 	chip->hu_quiet = false;
 	chip->hu_dark_polls = 0;
-	creative_ae9_bridge_log(chip, "before bring-up");
+	creative_bridge_log(chip, "before bring-up");
 
 	if (do_reset && pdev->bus->self && !creative_ae9_alone_on_bus(pdev)) {
 		dev_warn(&pdev->dev, "other devices behind %s: skipping the secondary bus reset\n",
@@ -5062,7 +5062,7 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 			 cfg40, after);
 	}
 
-	creative_ae9_bridge_log(chip, "after bus reset");
+	creative_bridge_log(chip, "after bus reset");
 	if (creative_ae9_gone(chip, "after the bus reset"))
 		return -ENODEV;
 	ret = ae9_bar2_alive(chip);
@@ -5074,7 +5074,7 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 
 	/* Reset HDA controller */
 	ret = creative_ae9_hw_reset(chip);
-	creative_ae9_bridge_log(chip, "after controller reset");
+	creative_bridge_log(chip, "after controller reset");
 	if (creative_ae9_gone(chip, "after the controller reset"))
 		return -ENODEV;
 	if (ret < 0)
@@ -5162,14 +5162,14 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 		int rret = creative_ae9_hw_reset(chip);
 		int cret = 0;
 
-		creative_ae9_bridge_log(chip, "after second controller reset");
+		creative_bridge_log(chip, "after second controller reset");
 		if (creative_ae9_gone(chip, "after the second controller reset"))
 			return -ENODEV;
 		creative_hda_writel(chip, AZX_REG_GCTL,
 				    AZX_GCTL_RESET | AZX_GCTL_UNSOL);
 		chip->unsol_parked = false;
-		cret = creative_ae9_corb_init(chip);
-		creative_ae9_bridge_log(chip, "after CORB/RIRB start");
+		cret = creative_corb_init(chip);
+		creative_bridge_log(chip, "after CORB/RIRB start");
 		dev_info(chip->dev,
 			 "win_reset2: second controller reset %d, corb_init %d\n",
 			 rret, cret);
@@ -5196,7 +5196,7 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 	creative_fx_dsp_reset(chip);	/* fresh DSP: upload latch, first-failure log */
 	chip->cv.mon_used = false;	/* fresh DSP: the mic tap route is fresh too */
 	fret = creative_dsp_load_firmware(chip);
-	creative_ae9_bridge_log(chip, "after firmware download");
+	creative_bridge_log(chip, "after firmware download");
 	dev_info(chip->dev, "DSP firmware load: %d\n", fret);
 	if (creative_ae9_gone(chip, "during the firmware download"))
 		return -ENODEV;
@@ -5309,7 +5309,7 @@ static void creative_release_trace(void *data)
 	mutex_unlock(&vlog_owner_lock);
 }
 
-static int creative_ae9_probe(struct pci_dev *pdev,
+static int creative_probe(struct pci_dev *pdev,
 			      const struct pci_device_id *ent)
 {
 	const struct creative_ae9_bar_layout *layout;
@@ -5451,14 +5451,14 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	 * already-queued timer. The ACM init never ran — no AE-9 display,
 	 * no relay click, no audio. Moving INIT here fixes the race.
 	 */
-	INIT_DELAYED_WORK(&chip->dsp_switch_work, creative_ae9_dsp_switch_work);
+	INIT_DELAYED_WORK(&chip->dsp_switch_work, creative_dsp_switch_work);
 	INIT_WORK(&chip->pb_restart_work, creative_ae9_pb_restart_work);
 	INIT_DELAYED_WORK(&chip->hp_work, creative_fx_hp_work);
 	INIT_DELAYED_WORK(&chip->spk_follow_work, creative_fx_spk_follow_work);
 	INIT_DELAYED_WORK(&chip->acm_work, creative_ae9_acm_work);
 	INIT_DELAYED_WORK(&chip->hb_work, creative_ae9_hb_work);
-	INIT_DELAYED_WORK(&chip->dsd_mute_work, creative_ae9_dsd_mute_work);
-	INIT_WORK(&chip->resume_work, creative_ae9_resume_work);
+	INIT_DELAYED_WORK(&chip->dsd_mute_work, creative_dsd_mute_work);
+	INIT_WORK(&chip->resume_work, creative_resume_work);
 	INIT_WORK(&chip->dead_work, creative_ae9_dead_work);
 	atomic_set(&chip->dma_running, 0);
 
@@ -5500,7 +5500,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 		 (unsigned long long)pci_resource_start(pdev, 0), pdev->irq);
 
 	/* PCM playback device (no interrupts — Windows-style) */
-	ret = creative_ae9_pcm_init(chip);
+	ret = creative_pcm_init(chip);
 	if (ret < 0) {
 		dev_warn(chip->dev, "PCM init failed: %d\n", ret);
 		if (creative_is_zxr(chip))
@@ -5552,7 +5552,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	spin_unlock_irqrestore(&chip->lock, flags);
 
 	if (!chip->corb_buf && !chip->card_gone) {
-		ret = creative_ae9_corb_init(chip);
+		ret = creative_corb_init(chip);
 		if (ret < 0) {
 			dev_err(chip->dev, "CORB init failed: %d\n", ret);
 			goto err_card;
@@ -5592,7 +5592,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 			    &creative_dbg_fops);
 	debugfs_create_file("state", 0400, chip->dbg_dir, chip,
 			    &creative_dbg_state_fops);
-	creative_ae9_pcm_debugfs(chip);	/* "readahead" (pcm.c) */
+	creative_pcm_debugfs(chip);	/* "readahead" (pcm.c) */
 	if (chip->trace_owner)
 		debugfs_create_file("verblog", 0400, chip->dbg_dir, chip,
 				    &vlog_seq_fops);
@@ -5617,7 +5617,7 @@ err_hw:
 	if (creative_is_zxr(chip) || (chip->corb_buf && !chip->card_gone))
 		creative_ae9_win_shutdown(chip, "probe failure");
 	else
-		creative_ae9_corb_free(chip);
+		creative_corb_free(chip);
 	creative_ae9_stop_works(chip);	/* anything win_shutdown queued */
 	chip->suspended = true;		/* IRQ handler: hands off */
 	return ret;
@@ -5667,15 +5667,15 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id)
 		creative_ae9_cap_irq(chip);
 	if (!creative_is_zxr(chip)) {
 		if (intsts & 0x2)
-			creative_ae9_xcap_irq(chip, 0);
+			creative_xcap_irq(chip, 0);
 		if (intsts & BIT(CREATIVE_WUH_STREAM_IDX))
-			creative_ae9_xcap_irq(chip, CREATIVE_XCAP_WUH);
+			creative_xcap_irq(chip, CREATIVE_XCAP_WUH);
 		if (intsts & 0x8)
-			creative_ae9_xcap_irq(chip, 2);
+			creative_xcap_irq(chip, 2);
 
 	} else if (READ_ONCE(chip->zxr_wuh_pcm) &&
 		   intsts & BIT(CREATIVE_WUH_STREAM_IDX)) {
-		creative_ae9_xcap_irq(chip, CREATIVE_XCAP_WUH);
+		creative_xcap_irq(chip, CREATIVE_XCAP_WUH);
 	}
 	if (creative_is_zxr(chip)) {
 		/* DBpro captures: TOSLINK in on input descriptor 1 (0xa0,
@@ -5683,10 +5683,10 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id)
 		 * INTSTS bit 3). */
 		if (READ_ONCE(chip->xcap[ZXR_XCAP_OPTICAL_IN].substream) &&
 		    intsts & BIT(1))
-			creative_ae9_xcap_irq(chip, ZXR_XCAP_OPTICAL_IN);
+			creative_xcap_irq(chip, ZXR_XCAP_OPTICAL_IN);
 		if (READ_ONCE(chip->xcap[ZXR_XCAP_LINE_IN].substream) &&
 		    intsts & BIT(3))
-			creative_ae9_xcap_irq(chip, ZXR_XCAP_LINE_IN);
+			creative_xcap_irq(chip, ZXR_XCAP_LINE_IN);
 	}
 	if ((!creative_is_zxr(chip) || READ_ONCE(chip->zxr_optical_ready)) &&
 	    (intsts & BIT(CREATIVE_OPT_STREAM_IDX)))
@@ -5737,7 +5737,7 @@ static irqreturn_t creative_ae9_irq_handler(int irq, void *dev_id)
  * 8051 its record of them): a reboot with Direct Mode off and a recording
  * through the DSP left a scrambled router on the next boot (2026-11-04).
  */
-static void creative_ae9_streams_down(struct creative_chip *chip)
+static void creative_streams_down(struct creative_chip *chip)
 {
 	if (!chip->corb_buf || !chip->dsp_done)
 		return;
@@ -5750,7 +5750,7 @@ static void creative_ae9_streams_down(struct creative_chip *chip)
 	}
 	creative_ae9_cv_down(chip);	/* Voice Clarity's route and mic connections */
 	if (chip->dsp_active)
-		creative_ae9_dsp_mode(chip, false);	/* streams 0x18, 0x05 off */
+		creative_dsp_mode(chip, false);	/* streams 0x18, 0x05 off */
 	else
 		creative_stream18_drain(chip, "shutdown");	/* Windows: drained at device stop */
 }
@@ -5776,7 +5776,7 @@ static void creative_ae9_win_shutdown(struct creative_chip *chip, const char *wh
 
 		chip->card_hung = false;
 		chip->corb_to_run = 0;
-		if (creative_ae9_corb_send_verb_sync(chip, 0x100f0000, &id) == 0 &&
+		if (creative_corb_send_verb_sync(chip, 0x100f0000, &id) == 0 &&
 		    id == 0x11020011) {
 			dev_info(chip->dev, "shutdown (%s): the card answers again; normal power-down\n", why);
 		} else {
@@ -5784,7 +5784,7 @@ static void creative_ae9_win_shutdown(struct creative_chip *chip, const char *wh
 			dev_warn(chip->dev, "shutdown (%s): the card still doesn't answer; power-down skipped\n", why);
 		}
 	}
-	creative_ae9_streams_down(chip);
+	creative_streams_down(chip);
 	dev_info(chip->dev, "shutdown (%s): Windows power-down sequence\n", why);
 	/* stop capture (SD0) and playback (SD4) DMA (all ones: a bad read,
 	 * nothing to write back) */
@@ -5798,7 +5798,7 @@ static void creative_ae9_win_shutdown(struct creative_chip *chip, const char *wh
 				 chip->hda_regs + 0x100 + AZX_REG_SD_CTL);
 	/* and any other that still runs (a reboot can find optical out or a
 	 * capture open): until 0.13.1 it ran through the whole power-down */
-	creative_ae9_sd_stop_running(chip, "at shutdown");
+	creative_sd_stop_running(chip, "at shutdown");
 
 	if (chip->corb_buf) {
 		/* the AFGs go to D3cold (705 p=4) only at power-off; Windows
@@ -5815,7 +5815,7 @@ static void creative_ae9_win_shutdown(struct creative_chip *chip, const char *wh
 		dev_info(chip->dev, "shutdown: command ring not running, skipping the sequence\n");
 	}
 	creative_writel_flush(chip, 0x40000000, chip->hda_regs + AZX_REG_INTCTL);
-	creative_ae9_corb_free(chip);
+	creative_corb_free(chip);
 	creative_writel_flush(chip, 0x100, chip->hda_regs + AZX_REG_GCTL);	/* controller in reset */
 	chip->dsp_done = 0;
 	chip->dsp_active = false;
@@ -5903,12 +5903,12 @@ static void creative_ae9_shutdown(struct pci_dev *pdev)
 		zxr_shutdown(chip, "reboot/power-off");
 		return;
 	}
-	creative_ae9_dsd_abort(chip, "reboot/power-off");	/* native DSD (pcm_dsd) off */
+	creative_dsd_abort(chip, "reboot/power-off");	/* native DSD (pcm_dsd) off */
 	creative_irq_hands_off(chip);
 	creative_ae9_win_shutdown(chip, "reboot/power-off");
 }
 
-static void creative_ae9_remove(struct pci_dev *pdev)
+static void creative_remove(struct pci_dev *pdev)
 {
 	struct creative_chip *chip = pci_get_drvdata(pdev);
 
@@ -5926,7 +5926,7 @@ static void creative_ae9_remove(struct pci_dev *pdev)
 	if (chip->card) {
 		/* native DSD (pcm_dsd) off while the CORB still runs */
 		if (!chip->suspended)
-			creative_ae9_dsd_abort(chip, "unload");
+			creative_dsd_abort(chip, "unload");
 		snd_card_free(chip->card);
 		chip->card = NULL;
 		chip->answer_ctl = NULL;	/* freed with the card */
@@ -5948,7 +5948,7 @@ static void creative_ae9_remove(struct pci_dev *pdev)
 
 	/* and anything win_shutdown's own effect re-sends queued */
 	creative_ae9_stop_works(chip);
-	creative_ae9_corb_free(chip);
+	creative_corb_free(chip);
 	chip->suspended = true;		/* IRQ handler: hands off */
 	pci_clear_master(pdev);
 }
@@ -5966,7 +5966,7 @@ static void creative_ae9_remove(struct pci_dev *pdev)
  * Streams are suspended by the ALSA core and re-prepared by applications;
  * the head unit gets its output, volume, mute and knob light back.
  */
-static int creative_ae9_suspend(struct device *dev)
+static int creative_suspend(struct device *dev)
 {
 	struct creative_chip *chip = dev_get_drvdata(dev);
 
@@ -5977,20 +5977,20 @@ static int creative_ae9_suspend(struct device *dev)
 	snd_power_change_state(chip->card, SNDRV_CTL_POWER_D3hot);
 	/* native DSD (pcm_dsd) off: the stream is suspended already; the
 	 * app's prepare after the resume brings DSD up again */
-	creative_ae9_dsd_abort(chip, "suspend");
+	creative_dsd_abort(chip, "suspend");
 	atomic_set(&chip->dma_running, 0);
 	creative_cancel_timed_works(chip);
 	if (creative_is_zxr(chip)) {
 		zxr_shutdown(chip, "suspend");
 		return 0;
 	}
-	creative_ae9_streams_down(chip);
+	creative_streams_down(chip);
 	/* streams_down re-sends the effects, which can queue hp_work */
 	cancel_delayed_work_sync(&chip->hp_work);
 	chip->dsp_active = false;
 	CREATIVE_CALL(chip, quiesce, chip);
 	creative_irq_hands_off(chip);
-	creative_ae9_corb_free(chip);
+	creative_corb_free(chip);
 	/* GPIO back to its cold power-on value (speakers mode leaves 0x103,
 	 * headphones 0x003); in case the card keeps it through the sleep */
 	creative_ae9_log_state(chip, "at suspend");
@@ -6004,7 +6004,7 @@ static int creative_ae9_suspend(struct device *dev)
 	return 0;
 }
 
-static void creative_ae9_resume_work(struct work_struct *work)
+static void creative_resume_work(struct work_struct *work)
 {
 	struct creative_chip *chip =
 		container_of(work, struct creative_chip, resume_work);
@@ -6114,7 +6114,7 @@ static void creative_ae9_resume_work(struct work_struct *work)
 		 attempt, want_hp ? "headphones" : "speakers");
 }
 
-static int creative_ae9_resume(struct device *dev)
+static int creative_resume(struct device *dev)
 {
 	struct creative_chip *chip = dev_get_drvdata(dev);
 
@@ -6123,37 +6123,37 @@ static int creative_ae9_resume(struct device *dev)
 	return 0;
 }
 
-static DEFINE_SIMPLE_DEV_PM_OPS(creative_ae9_pm, creative_ae9_suspend,
-				creative_ae9_resume);
+static DEFINE_SIMPLE_DEV_PM_OPS(creative_pm, creative_suspend,
+				creative_resume);
 
-static struct pci_driver creative_ae9_driver = {
+static struct pci_driver creative_driver = {
 	.name		= CREATIVE_DRV_NAME,
 	.id_table	= creative_ae9_pci_tbl,
-	.probe		= creative_ae9_probe,
-	.remove		= creative_ae9_remove,
+	.probe		= creative_probe,
+	.remove		= creative_remove,
 	.shutdown	= creative_ae9_shutdown,
-	.driver.pm	= pm_sleep_ptr(&creative_ae9_pm),
+	.driver.pm	= pm_sleep_ptr(&creative_pm),
 };
 
-static int __init creative_ae9_init(void)
+static int __init creative_init(void)
 {
 	int ret;
 
 	if (verb_log)
 		vlog_buf = vzalloc(array_size(verb_log, sizeof(*vlog_buf)));
-	ret = pci_register_driver(&creative_ae9_driver);
+	ret = pci_register_driver(&creative_driver);
 	if (ret)
 		vfree(vlog_buf);
 	return ret;
 }
-module_init(creative_ae9_init);
+module_init(creative_init);
 
-static void __exit creative_ae9_exit(void)
+static void __exit creative_exit(void)
 {
-	pci_unregister_driver(&creative_ae9_driver);
+	pci_unregister_driver(&creative_driver);
 	vfree(vlog_buf);
 }
-module_exit(creative_ae9_exit);
+module_exit(creative_exit);
 
 /* the AE-7 (experimental): its core part, on this file's helpers */
 #include "cards/ae/ae_core_family.c"

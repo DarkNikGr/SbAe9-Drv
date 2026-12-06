@@ -393,8 +393,8 @@ static int zxr_adc_verb(struct creative_chip *chip, enum zxr_pcm_path path,
 	u32 reply;
 	int err;
 
-	err = creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(1, nid, verb, value), &reply);
+	err = creative_corb_send_verb_sync(chip,
+			creative_verb(1, nid, verb, value), &reply);
 	return err ?: (reply == U32_MAX ? -EIO : 0);
 }
 
@@ -496,7 +496,7 @@ static void zxr_pcm_free_bdl(struct creative_chip *chip, enum zxr_pcm_path path)
 		chip->opt_bdl_raw = NULL;
 		chip->opt_bdl = NULL;
 	} else if (path == ZXR_PCM_WUH) {
-		creative_ae9_xcap_bdl_free(chip, CREATIVE_XCAP_WUH);
+		creative_xcap_bdl_free(chip, CREATIVE_XCAP_WUH);
 	} else if (path == ZXR_PCM_MIC) {
 		creative_ae9_cap_bdl_free(chip);
 	} else if (chip->playback_bdl_raw) {
@@ -632,11 +632,11 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 		zxr_pcm_free_bdl(chip, path);
 		err = creative_ae9_opt_hw_params(substream, params);
 	} else if (path == ZXR_PCM_WUH) {
-		err = creative_ae9_xcap_hw_params(substream, params);
+		err = creative_xcap_hw_params(substream, params);
 	} else if (path == ZXR_PCM_MIC) {
 		err = creative_ae9_cap_hw_params(substream, params);
 	} else {
-		err = creative_ae9_pcm_hw_params(substream, params);
+		err = creative_pcm_hw_params(substream, params);
 	}
 	if (!err && (!IS_ALIGNED(runtime->dma_addr, ZXR_BDL_ENTRY_BYTES) ||
 		     runtime->dma_buffer_p->bytes <
@@ -702,7 +702,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int period = snd_pcm_lib_period_bytes(substream);
 	unsigned int frame = snd_pcm_format_physical_width(runtime->format) / 8 *
 			     runtime->channels;
-	u16 format = creative_ae9_stream_format(runtime->channels,
+	u16 format = creative_stream_format(runtime->channels,
 			runtime->format == SNDRV_PCM_FORMAT_S16_LE ? 16 : 24,
 			runtime->rate);
 	dma_addr_t bdl_dma;
@@ -773,7 +773,7 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		if (err)
 			goto out;
 	}
-	creative_ae9_stream_reset(chip, base);
+	creative_stream_reset(chip, base);
 	err = creative_zxr_bdl_fill(bdl, period, runtime->periods,
 				    runtime->dma_addr, bdl_max);
 	if (err < 0) {
@@ -849,7 +849,7 @@ static int zxr_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 			if (READ_ONCE(*configured) &&
 			    (path != ZXR_PCM_PLAYBACK || chip->zxr_output_valid) &&
 			    (path != ZXR_PCM_MIC || chip->zxr_infx_valid))
-				creative_ae9_stream_start(chip, base);
+				creative_stream_start(chip, base);
 			else
 				err = -EPIPE;
 		}
@@ -897,7 +897,7 @@ static void zxr_wuh_pcm_free(struct snd_pcm *pcm)
 	struct creative_chip *chip = pcm->private_data;
 
 	WRITE_ONCE(chip->zxr_wuh_pcm, NULL);
-	creative_ae9_xcap_pcm_free(pcm);
+	creative_xcap_pcm_free(pcm);
 }
 
 static void zxr_wuh_pcm_init(struct creative_chip *chip)
@@ -984,12 +984,12 @@ static void zxr_dbpro_capture_init(struct creative_chip *chip)
 		return;
 	}
 	if (zxr_dbpro_input_available(chip, ZXR_XCAP_OPTICAL_IN) &&
-	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_OPTICAL_IN,
+	    !creative_xcap_new_device(chip, ZXR_XCAP_OPTICAL_IN,
 					  ZXR_OPTICAL_IN_PCM))
 		dev_info(chip->dev,
 			 "ZxR: PCM 3 is DBpro optical in (48 kHz stereo)\n");
 	if (zxr_dbpro_input_available(chip, ZXR_XCAP_LINE_IN) &&
-	    !creative_ae9_xcap_new_device(chip, ZXR_XCAP_LINE_IN,
+	    !creative_xcap_new_device(chip, ZXR_XCAP_LINE_IN,
 					  ZXR_LINE_IN_PCM))
 		dev_info(chip->dev,
 			 "ZxR: PCM 6 is DBpro RCA line in (48 kHz stereo)\n");
@@ -1036,7 +1036,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 					      chip->dev, 0, buffer);
 	creative_pcm_track(chip, pcm);
 
-	err = creative_ae9_spdif_add_controls(chip);
+	err = creative_spdif_add_controls(chip);
 	if (err)
 		dev_warn(chip->dev, "ZxR: optical controls not added (%d)\n", err);
 }
@@ -1052,7 +1052,7 @@ int creative_zxr_pcm_init(struct creative_chip *chip)
 		return err;
 	strscpy(pcm->name, "ZxR ACM", sizeof(pcm->name));
 	pcm->private_data = chip;
-	pcm->private_free = creative_ae9_pcm_free;
+	pcm->private_free = creative_pcm_free;
 	creative_pcm_track(chip, pcm);
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &zxr_pcm_ops);

@@ -1039,8 +1039,8 @@ static int zxr_line_in_set_pin(struct creative_chip *chip, bool enabled)
 {
 	u32 resp;
 
-	return creative_ae9_corb_send_verb_sync(chip,
-			creative_ae9_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_PIN,
+	return creative_corb_send_verb_sync(chip,
+			creative_verb(ZXR_DBPRO_CAD, ZXR_LINE_IN_PIN,
 				AC_VERB_SET_PIN_WIDGET_CONTROL,
 				enabled ? ZXR_LINE_IN_PIN_ON : 0), &resp);
 }

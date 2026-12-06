@@ -37,8 +37,8 @@
  */
 int creative_ae9_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp)
 {
-	return chip->corb_buf ? creative_ae9_corb_send_verb_sync(chip, verb, resp) :
-				creative_ae9_icw_send_verb(chip, verb, resp);
+	return chip->corb_buf ? creative_corb_send_verb_sync(chip, verb, resp) :
+				creative_icw_send_verb(chip, verb, resp);
 }
 
 /*
@@ -72,7 +72,7 @@ static void cold_send_cad(struct creative_cold *c, u8 cad, u8 nid, u16 verb, u16
 {
 	u32 resp = 0;
 
-	cold_verb(c, creative_ae9_verb(cad, nid, verb, parm), &resp);
+	cold_verb(c, creative_verb(cad, nid, verb, parm), &resp);
 }
 
 static void cold_send(struct creative_cold *c, u8 nid, u16 verb, u16 parm)
@@ -111,14 +111,14 @@ static void cold_param_c2(struct creative_cold *c, u8 nid, u8 par)
  */
 static void cold_widget_wake(struct creative_cold *c, u8 nid)
 {
-	u32 get = creative_ae9_verb(CREATIVE_CAD, nid, AC_VERB_GET_POWER_STATE, 0);
+	u32 get = creative_verb(CREATIVE_CAD, nid, AC_VERB_GET_POWER_STATE, 0);
 	u32 was = 0, now = 0;
 	unsigned int i;
 	int ret;
 
 	if (cold_verb(c, get, &was) < 0 || (was & ~0x7ffU) || !(was & AC_PWRST_SETTING))
 		return;
-	ret = creative_ae9_cold_verb(c->chip, creative_ae9_verb(CREATIVE_CAD, nid,
+	ret = creative_ae9_cold_verb(c->chip, creative_verb(CREATIVE_CAD, nid,
 								AC_VERB_SET_POWER_STATE,
 								AC_PWRST_D0), &now);
 	for (i = 0; ret >= 0 && i < 50; i++) {
@@ -194,7 +194,7 @@ static int cold_xram_read(struct creative_cold *c, u16 addr, u32 *val)
 	int ret;
 
 	cold_8051_addr(c, addr);
-	ret = cold_verb(c, creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
+	ret = cold_verb(c, creative_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 					     VENDOR_CHIPIO_8051_DATA_READ, 0), &resp);
 	*val = resp & 0xff;
 	return ret;
@@ -577,12 +577,12 @@ static void creative_ae9_board_d0(struct creative_chip *chip)
  */
 static void creative_codec2_wake(struct creative_chip *chip)
 {
-	u32 get_power = creative_ae9_verb(CREATIVE_CAD2, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	u32 get_power = creative_verb(CREATIVE_CAD2, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
 	u32 resp = 0;
 
 	if (creative_ae9_cold_verb(chip, get_power, &resp) < 0 || !(resp & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD2, CREATIVE_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD2, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);	/* as codec 1's wake (Windows' 2 s) */
@@ -603,11 +603,11 @@ static void creative_codec1_wake(struct creative_chip *chip, u32 f05)
 
 	if (f05 == ~0U || !(f05 & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);
-	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_GET_POWER_STATE, 0), &resp);
 	dev_info(chip->dev, "warm start: codec 1 was in D%u, woken (now 0x%x) + 2 s\n",
 		 f05 & 0x7, resp);
@@ -621,7 +621,7 @@ static void creative_codec1_wake(struct creative_chip *chip, u32 f05)
  */
 static void creative_dsp_init(struct creative_cold *c)
 {
-	u32 verb = creative_ae9_verb(CREATIVE_CAD, WIDGET_DSP_CTRL, VENDOR_DSPIO_DSP_INIT, 0);
+	u32 verb = creative_verb(CREATIVE_CAD, WIDGET_DSP_CTRL, VENDOR_DSPIO_DSP_INIT, 0);
 	u32 resp = 0;
 	int ret;
 
@@ -1187,7 +1187,7 @@ static u32 pre_codec1_start(struct creative_cold *c)
 	u32 f05 = 0;
 
 	cold_param(c, AC_NODE_ROOT, AC_PAR_NODE_COUNT);
-	if (cold_verb(c, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0),
+	if (cold_verb(c, creative_verb(CREATIVE_CAD, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0),
 		      &f05) < 0)
 		f05 = ~0U;
 	cold_ctl_flag(c, CONTROL_FLAG_IDLE_ENABLE, false);

@@ -27,7 +27,7 @@ struct snd_kcontrol;
 struct snd_pcm;
 struct snd_pcm_runtime;
 struct creative_xcap;
-struct zxr_outfx;
+struct z_outfx;
 
 /* PCM device map and limits. A card descriptor may point at its own row;
  * a NULL descriptor uses the Z/Zx/Z SE default (PCM 0/2/3/4, no Direct). */
@@ -88,14 +88,14 @@ enum z_card_id {
 
 /* Family-shared ZxR/Z/Zx/Z SE types (names keep the ZxR prefix until the
  * family rename step). */
-enum zxr_output {
+enum z_output {
 	ZXR_HEADPHONES,
 	ZXR_SPEAKERS,
 	ZXR_DIRECT,
 };
 
 /* DSP 0x80/0x04 speaker layout; 2.0 keeps the old stereo 1.0/8.0 toggle. */
-enum zxr_speaker_cfg {
+enum z_speaker_cfg {
 	ZXR_SPK_2_0,
 	ZXR_SPK_2_1,
 	ZXR_SPK_4_0,
@@ -104,13 +104,13 @@ enum zxr_speaker_cfg {
 	ZXR_SPK_COUNT,
 };
 
-enum zxr_dsp_playback_ref {
+enum z_dsp_playback_ref {
 	ZXR_DSP_REF_ABSENT,
 	ZXR_DSP_REF_OWNED,
 	ZXR_DSP_REF_UNKNOWN,
 };
 
-enum zxr_pcm_path {
+enum z_pcm_path {
 	ZXR_PCM_PLAYBACK,
 	ZXR_PCM_MIC,
 	ZXR_PCM_WUH,
@@ -118,14 +118,14 @@ enum zxr_pcm_path {
 	ZXR_PCM_COUNT,
 };
 
-struct zxr_retained_dma {
+struct z_retained_dma {
 	struct snd_dma_buffer audio;
 	void *bdl;
 	dma_addr_t addr;
 	size_t size;
 };
 
-enum zxr_infx_control {
+enum z_infx_control {
 	ZXR_INFX_MASTER,
 	ZXR_INFX_NR,
 	ZXR_INFX_NR_LEVEL,
@@ -153,7 +153,7 @@ enum zxr_infx_control {
 	ZXR_INFX_COUNT,
 };
 
-struct zxr_infx_state {
+struct z_infx_state {
 	s16 value[ZXR_INFX_COUNT];
 };
 
@@ -162,7 +162,7 @@ struct zxr_infx_state {
  * with .fx == NULL exposes no InFX controls and applies no requests.
  */
 struct z_fx_profile {
-	const struct zxr_infx_state *infx_defaults;
+	const struct z_infx_state *infx_defaults;
 	bool infx;
 	bool mic_eq;
 	/*
@@ -184,7 +184,7 @@ struct z_fx_profile {
 struct z_state {
 	struct mutex		mutex;
 	spinlock_t		start_lock; /* PCM START versus route changes */
-	struct zxr_retained_dma	retained[ZXR_PCM_COUNT];
+	struct z_retained_dma	retained[ZXR_PCM_COUNT];
 	bool			in_reset; /* confirmed GCTL reset; under mutex */
 	bool			codec_valid;
 	bool			streams_touched;
@@ -193,14 +193,14 @@ struct z_state {
 	bool			optical_touched;
 	bool			optical_retry_blocked;
 	bool			optical_nonaudio;
-	enum zxr_output		output; /* under mutex */
+	enum z_output		output; /* under mutex */
 	bool			output_valid; /* under start_lock */
 	bool			processed_route_ready; /* under mutex */
 	u8			src_clock; /* last verified clock, 0 if unknown */
 	u8			playback_nid; /* tag programmed or attempted */
 	bool			direct_cleanup; /* Direct pin and stream 0x14 */
 	bool			direct_hp; /* Direct follows Headphones (ACM) */
-	enum zxr_dsp_playback_ref dsp_playback_ref; /* under mutex */
+	enum z_dsp_playback_ref dsp_playback_ref; /* under mutex */
 	u8			dsp_ref_floor; /* count without our reference */
 	u8			dsp_ref_bindings; /* active 0x05 and 0x0b */
 	u8			volume[2]; /* HDA amp steps, under mutex */
@@ -232,14 +232,14 @@ struct z_state {
 	bool			line_in_prepared; /* under mutex */
 	bool			mic_needs_setup; /* under mutex */
 	/* In the applied state, MASTER is the effective VIP route. */
-	struct zxr_infx_state	infx_requested, infx_applied;
+	struct z_infx_state	infx_requested, infx_applied;
 	bool			infx_valid;
 	bool			capture_primed; /* under mutex */
 	bool			capture_diag_done; /* under mutex */
 	struct snd_pcm		*wuh_pcm;
 	u16			wuh_format;
 	bool			wuh_pin_touched; /* under mutex */
-	struct zxr_outfx	*outfx; /* under mutex */
+	struct z_outfx	*outfx; /* under mutex */
 	/* Mic Monitor: the requested ALSA switch state, its 0..100 level, and
 	 * the two internal mic-to-output loopbacks' applied state (0x37 req 8
 	 * and 0x10). Under mutex.
@@ -423,7 +423,7 @@ extern const struct creative_board creative_board_zx;
 extern const struct creative_board creative_board_zse;
 
 /* Z route/GPIO/power hooks, implemented in cards/z/z/z_route.c. */
-struct zxr_speaker_state;
+struct z_speaker_state;
 extern int z_hw_stage;
 extern bool z_pin1_verified;
 
@@ -438,6 +438,6 @@ int z_set_mic_regs(struct creative_chip *chip);
 int z_select_output(struct creative_chip *chip, bool speakers);
 int z_route_init(struct creative_chip *chip);
 u32 z_spk_delay_val(struct creative_chip *chip,
-		    const struct zxr_speaker_state *spk, unsigned int i);
+		    const struct z_speaker_state *spk, unsigned int i);
 
 #endif /* __CREATIVE_Z_H */

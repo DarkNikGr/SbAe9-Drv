@@ -37,14 +37,14 @@ static inline bool z_stage(int n)
 
 /* ---- route words (03b §7.2; CA617 stream_remap_data[1]) ------------- */
 
-static const struct zxr_route_entry z_route_14[] = {
+static const struct z_route_entry z_route_14[] = {
 	{ 0, 0x0001f8c0 },	/* dst f8 src c0 */
 	{ 1, 0x0001f9c1 },	/* dst f9 src c1 */
 	{ 2, 0x0001fac6 },	/* dst fa src c6 */
 	{ 3, 0x0001fbc7 },	/* dst fb src c7 */
 };
 
-static const struct zxr_route_entry z_route_0c[] = {
+static const struct z_route_entry z_route_0c[] = {
 	{ 0,  0x0001e0c0 },	/* dst e0 src c0 */
 	{ 1,  0x0001e1c1 },	/* dst e1 src c1 */
 	{ 2,  0x0001e4c2 },	/* dst e4 src c2 */
@@ -148,7 +148,7 @@ int __maybe_unused z_pre_dsp(struct creative_chip *chip)
 	err = creative_dsp_chipio_write(chip, 0x18b0a4, 0x000000c2);
 	if (err)
 		return err;
-	return zxr_write(chip, 0x11, AC_VERB_SET_PIN_WIDGET_CONTROL, 0x44);
+	return z_write(chip, 0x11, AC_VERB_SET_PIN_WIDGET_CONTROL, 0x44);
 }
 
 /* Pin config writer: consumes z_card(chip)->pincfg (z_cards.c). */
@@ -169,7 +169,7 @@ int __maybe_unused z_set_pin_configs(struct creative_chip *chip)
 	for (i = 0; i < d->pincfg_count; i++) {
 		cfg = d->pincfg[i].cfg;
 		for (byte = 0; byte < 4; byte++, cfg >>= 8) {
-			err = zxr_write(chip, d->pincfg[i].nid,
+			err = z_write(chip, d->pincfg[i].nid,
 					AC_VERB_SET_CONFIG_DEFAULT_BYTES_0 + byte,
 					cfg & 0xff);
 			if (err)
@@ -177,7 +177,7 @@ int __maybe_unused z_set_pin_configs(struct creative_chip *chip)
 		}
 	}
 	for (i = 0; i < d->pincfg_count; i++) {
-		err = zxr_read(chip, ZXR_MAIN_CAD, d->pincfg[i].nid,
+		err = z_read(chip, ZXR_MAIN_CAD, d->pincfg[i].nid,
 			       AC_VERB_GET_CONFIG_DEFAULT, 0, &got);
 		if (err)
 			dev_warn(chip->dev, "Z: pin 0x%02x read failed (%d)\n",
@@ -225,11 +225,11 @@ static int z_gpio_std_set(struct creative_chip *chip, u8 pin, bool value)
 	u32 dir, mask, data;
 	int err;
 
-	err = zxr_read(chip, ZXR_MAIN_CAD, 1,
+	err = z_read(chip, ZXR_MAIN_CAD, 1,
 		       AC_VERB_GET_GPIO_DIRECTION, 0, &dir);
-	err = err ?: zxr_read(chip, ZXR_MAIN_CAD, 1,
+	err = err ?: z_read(chip, ZXR_MAIN_CAD, 1,
 			      AC_VERB_GET_GPIO_MASK, 0, &mask);
-	err = err ?: zxr_read(chip, ZXR_MAIN_CAD, 1,
+	err = err ?: z_read(chip, ZXR_MAIN_CAD, 1,
 			      AC_VERB_GET_GPIO_DATA, 0, &data);
 	if (err)
 		return err;
@@ -241,9 +241,9 @@ static int z_gpio_std_set(struct creative_chip *chip, u8 pin, bool value)
 	else
 		data &= ~BIT(pin);
 
-	err = zxr_write(chip, 1, AC_VERB_SET_GPIO_DIRECTION, dir);
-	err = err ?: zxr_write(chip, 1, AC_VERB_SET_GPIO_MASK, mask);
-	return err ?: zxr_write(chip, 1, AC_VERB_SET_GPIO_DATA, data);
+	err = z_write(chip, 1, AC_VERB_SET_GPIO_DIRECTION, dir);
+	err = err ?: z_write(chip, 1, AC_VERB_SET_GPIO_MASK, mask);
+	return err ?: z_write(chip, 1, AC_VERB_SET_GPIO_DATA, data);
 }
 
 int z_gpio_write(struct creative_chip *chip, enum z_gpio_fn id, bool value)
@@ -259,7 +259,7 @@ int z_gpio_write(struct creative_chip *chip, enum z_gpio_fn id, bool value)
 		return -EINVAL;
 	phys = line->invert ? !value : value;
 	if (line->path)
-		return zxr_gpio_command(chip,
+		return z_gpio_command(chip,
 				line->pin | (phys ? BIT(8) : 0));
 	return z_gpio_std_set(chip, line->pin, phys);
 }
@@ -277,10 +277,10 @@ int __maybe_unused z_gpio_init(struct creative_chip *chip)
 			 z_hw_stage);
 		return 0;
 	}
-	err = zxr_write(chip, 1, AC_VERB_SET_GPIO_DIRECTION, 0x07);
-	err = err ?: zxr_write(chip, 1, AC_VERB_SET_GPIO_MASK, 0x07);
-	err = err ?: zxr_write(chip, 1, AC_VERB_SET_GPIO_DATA, 0x04);
-	return err ?: zxr_write(chip, 1, AC_VERB_SET_GPIO_DATA, 0x06);
+	err = z_write(chip, 1, AC_VERB_SET_GPIO_DIRECTION, 0x07);
+	err = err ?: z_write(chip, 1, AC_VERB_SET_GPIO_MASK, 0x07);
+	err = err ?: z_write(chip, 1, AC_VERB_SET_GPIO_DATA, 0x04);
+	return err ?: z_write(chip, 1, AC_VERB_SET_GPIO_DATA, 0x06);
 }
 
 /* Z mic registers: both 0x0c; the ZxR uses 0xcc at 0x18b09c. */
@@ -330,11 +330,11 @@ int z_select_output(struct creative_chip *chip, bool speakers)
 				pin);
 			continue;
 		}
-		err = zxr_gpio_command(chip, pin | (vals[i] ? BIT(8) : 0));
+		err = z_gpio_command(chip, pin | (vals[i] ? BIT(8) : 0));
 		if (err)
 			return err;
 	}
-	return zxr_param(chip, 0x0d,
+	return z_param(chip, 0x0d,
 			 speakers ? d->dac2port_spk : d->dac2port_hp);
 }
 
@@ -346,7 +346,7 @@ int z_route_init(struct creative_chip *chip)
 	int err;
 
 	if (!d || !d->use_alt_dacmap)
-		return zxr_processed_route(chip);
+		return z_processed_route(chip);
 
 	if (!z_stage(2)) {
 		for (i = 0; i < ARRAY_SIZE(z_route_0c); i++)
@@ -359,17 +359,17 @@ int z_route_init(struct creative_chip *chip)
 			 z_hw_stage);
 		return 0;
 	}
-	err = zxr_playback_route(chip, 0x91, ZXR_SR_96);
+	err = z_playback_route(chip, 0x91, ZXR_SR_96);
 	if (err)
 		return err;
-	err = zxr_remap(chip, 0x14, z_route_14, ARRAY_SIZE(z_route_14));
+	err = z_remap(chip, 0x14, z_route_14, ARRAY_SIZE(z_route_14));
 	if (err)
 		return err;
-	return zxr_remap(chip, 0x0c, z_route_0c, ARRAY_SIZE(z_route_0c));
+	return z_remap(chip, 0x0c, z_route_0c, ARRAY_SIZE(z_route_0c));
 }
 
 u32 z_spk_delay_val(struct creative_chip *chip,
-		    const struct zxr_speaker_state *spk, unsigned int i)
+		    const struct z_speaker_state *spk, unsigned int i)
 {
 	const struct z_card_desc *d = z_card(chip);
 	u16 base_us = d && i < ARRAY_SIZE(d->calib_delay_us) ?

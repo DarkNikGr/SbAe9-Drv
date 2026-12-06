@@ -7,7 +7,7 @@
 #include <linux/types.h>
 #include "../z.h"
 struct snd_kcontrol;
-struct zxr_outfx;
+struct z_outfx;
 
 #define ZXR_CAPTURE_TAG 2
 #define ZXR_WUH_ADC 0x0a

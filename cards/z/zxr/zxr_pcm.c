@@ -97,7 +97,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 	}
 	strscpy(pcm->name, "Sound Blaster ZxR DBpro Optical Out", sizeof(pcm->name));
 	pcm->private_data = chip;
-	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
+	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &z_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 					      chip->dev, buffer, buffer);
 	creative_pcm_track(chip, pcm);
@@ -111,7 +111,7 @@ static void zxr_optical_pcm_init(struct creative_chip *chip, size_t buffer)
 	}
 	strscpy(pcm->name, "Sound Blaster ZxR DBpro Optical Passthrough", sizeof(pcm->name));
 	pcm->private_data = chip;
-	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
+	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &z_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 					      chip->dev, 0, buffer);
 	creative_pcm_track(chip, pcm);
@@ -137,12 +137,12 @@ static int zxr_pcm_add_devices(struct creative_chip *chip)
 		strscpy(pcm->name, "ZxR Direct Stereo", sizeof(pcm->name));
 		pcm->private_data = chip;
 		creative_pcm_track(chip, pcm);
-		snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &zxr_pcm_ops);
+		snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &z_pcm_ops);
 		snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 						      chip->dev, 0, buffer);
 	}
 	if (p->wuh_pcm != 0xff)
-		zxr_wuh_pcm_init(chip);
+		z_wuh_pcm_init(chip);
 	zxr_optical_pcm_init(chip, buffer);
 	zxr_dbpro_capture_init(chip);
 	return 0;
@@ -164,7 +164,7 @@ static int zxr_optical_clear_locked(struct creative_chip *chip)
 	lockdep_assert_held(&chip->z.mutex);
 	lockdep_assert_held(&chip->spdif_mutex);
 	WRITE_ONCE(chip->zxr.optical_ready, false);
-	zxr_pcm_format(chip, ZXR_PCM_OPTICAL, 0);
+	z_pcm_format(chip, ZXR_PCM_OPTICAL, 0);
 	chip->zxr.optical_nonaudio = false;
 	chip->spdif_out_sent = 0;
 	if (!chip->zxr.optical_touched)

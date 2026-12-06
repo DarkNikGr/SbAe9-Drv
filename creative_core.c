@@ -49,7 +49,7 @@ MODULE_VERSION(CREATIVE_DRV_VERSION);
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
 static int zxr_add_playback_controls(struct creative_chip *chip);
-static void zxr_debugfs_init(struct creative_chip *chip);
+static void z_debugfs_init(struct creative_chip *chip);
 static void zxr_shutdown(struct creative_chip *chip, const char *why);
 
 /* seconds after a bring-up during which phantom power "on" is refused */
@@ -4217,7 +4217,7 @@ static int creative_probe(struct pci_dev *pdev,
 			   z_probe_ready | (u32)BIT(chip->board->z->id));
 
 	if (creative_is_zxr(chip)) {
-		zxr_debugfs_init(chip);
+		z_debugfs_init(chip);
 		dev_info(chip->dev, "ZxR: ACM PCMs registered\n");
 		return 0;
 	}

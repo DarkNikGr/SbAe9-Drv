@@ -56,10 +56,11 @@ const struct z_card_desc z_cards[] = {
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
 	  .calib_delay_us = 198 },
+	/* 0027 has no PinConfig block and inherits the generic codec map. */
 	{ .id = Z_CARD_Z, .pci_subsys = 0x0027, .codec_ssid = 0x11020027,
 	  .name = "Sound Blaster Z", .driver_id = "SB-Z",
 	  .caps = Z_COMMON_CAPS,
-	  .pincfg = z_pincfgs, .pincfg_count = ARRAY_SIZE(z_pincfgs),
+	  .pincfg = NULL, .pincfg_count = 0,
 	  .out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	  .out_hp = { 1, 1, 0 }, .dac2port_spk = 0x18, .dac2port_hp = 0x12,
 	  .calib_delay_us = 198 },

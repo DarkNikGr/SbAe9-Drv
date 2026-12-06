@@ -616,8 +616,8 @@ early_remove() {
 	return 0
 }
 
-# The ZxR-specific boot wiring. The modprobe file carries this machine's
-# address; the udev rule matches by IDs and needs no address.
+# The ZxR-specific boot wiring. Both the modprobe override and the udev
+# rule match by PCI IDs, so moving the card to another slot needs no re-run.
 write_zxr_modprobe() {
 	install_content "$MODPROBE" 644 <<'EOF'
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -701,6 +701,7 @@ manifest_write() {
 			fi
 		done
 	} | sort -u > "$tmp"
+	chmod 0644 "$tmp"
 	mv -f "$tmp" "$MANIFEST"
 	printf '  = %s\n' "$MANIFEST"
 }

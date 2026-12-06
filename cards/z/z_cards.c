@@ -123,15 +123,6 @@ const struct creative_board creative_board_zx = {
 	.caps = 0,
 };
 
-const struct creative_board creative_board_zse = {
-	.subsys = 0,
-	.name = "Sound Blaster Z SE",
-	.driver_id = "SB-ZSE",
-	.family = CREATIVE_FAMILY_Z,
-	.z = &z_cards[4],
-	.caps = 0,
-};
-
 const struct z_card_desc *z_card(const struct creative_chip *chip)
 {
 	return chip->board ? chip->board->z : NULL;

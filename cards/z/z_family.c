@@ -4,6 +4,7 @@
 // remaining Z-family quirks. The family descriptor table is not bound yet.
 #include "z/z.c"
 #include "z_cards.c"
+#include "zse/zse.c"
 #include "z_seq.c"
 #include "zxr/zxr_core.c"
 #include "z/z_route.c"

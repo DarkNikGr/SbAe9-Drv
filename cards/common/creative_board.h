@@ -81,6 +81,11 @@ struct creative_board_ops {
 	void (*quiesce)(struct creative_chip *chip);		/* suspend: before the rings go */
 	void (*tick)(struct creative_chip *chip);		/* ae9_hb_work() */
 	void (*controls_add)(struct creative_chip *chip);	/* ae9_hu_controls_add() */
+	/* Z/Zx/Z SE first-probe dispatch (C5-C8); stubs return -EOPNOTSUPP */
+	int (*identify)(struct creative_chip *chip);
+	int (*bringup)(struct creative_chip *chip);
+	int (*shutdown)(struct creative_chip *chip);
+	int (*add_controls)(struct creative_chip *chip);
 	int (*pcm_init)(struct creative_chip *chip);		/* creative_pcm_init() */
 	void (*resumed)(struct creative_chip *chip);		/* resume_work(), after the bring-up */
 	void (*state_show)(struct seq_file *m, struct creative_chip *chip); /* debugfs state */

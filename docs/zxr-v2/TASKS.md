@@ -317,3 +317,25 @@ These make the next driver controls evidence-backed.
 
 Baseline before wave 6: acceptance 217 PASS / 0 FAIL / 14 SKIP, strict suite
 79 PASS / 0 FAIL / 3 SKIP, SBC 568, AudioMon 147.
+
+## Wave 6 results (2026-12-06)
+
+Merged/pushed:
+`42ebace` (Mic EQ), `89b24e1` (polarity + PMR1), `8de2193` (acceptance
+steps), SBC `37312e0` (Mic EQ/polarity UI, 579 tests), `12a3b33`
+(Windows firmware routing ABI).
+
+Evidence:
+```
+tests/zxr-acceptance.sh --with-hardware --release-pipewire
+  Steps 12 PASS / 0 FAIL, Checks 284 PASS / 0 FAIL / 14 SKIP
+  Mic EQ 38/38, polarity 27/27
+tests/zxr-testsuite.sh --with-reload --strict-parity
+  79 PASS, 0 FAIL, 3 SKIP
+PMR1: ZxR: PMR1 0x18b030 0x30 -> 0x30 (PDSNS); bit 4 already set
+```
+Controls live: 9 Mic EQ + 6 polarity. CenterEQ, Mic EQ frequency/width,
+and the polarity payload still need one Windows SCP trace (documented).
+Firmware ABI report: explicit ZxR route matches Linux; the remaining
+differences are `0x18b008` bit-3 hold release, missing `0x96/0x3c = 0` and
+`0x31/0 = 0x40000000`, and a possible stuck `0x96/0x3a`.

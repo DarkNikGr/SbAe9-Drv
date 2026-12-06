@@ -50,3 +50,44 @@ repos.
 - SBC/AudioMon: full test suites, focused regression tests.
 - VM: no PCI passthrough setup found (IOMMU groups exist, but no VFIO bind
   and no VM image), so hardware behavior is verified on the host rig.
+
+## Landing record
+
+### Driver — sb-refactor (merged, pushed `f368ba0`)
+Findings 1–17. Merge commits: `2580b55` (1–9), `f368ba0` (10–17),
+plus `d06da80` (reneg_runtime order). Verification: `make -j4` 0 warnings,
+naming audit PASS (10/10), card invariants PASS (21/21), family software
+suite 4 PASS/4 SKIP, read-only acceptance 89 PASS/0 FAIL/6 SKIP.
+New module loaded for hardware testing: srcversion `29790B8C2BFB00B4A49749E`,
+74 controls.
+
+### Driver — zxr-final branch (merged, pushed `5dace2b`)
+Findings 1–17 adapted to the pre-refactor layout, plus the review
+follow-ups (Direct pin ownership, jack locking, numids, DMA channel release,
+bridge/firmware/--check). `make -j4 W=1` clean except the documented
+pre-existing `creative_ae9_core.c` warning.
+
+### SBC (pushed `89db0b6`)
+Findings 18–23 plus the independent-review must-fix (single stop/restore
+path, switch race, exact target profile, startup reconciliation, DDL
+timeout/error/stale status). `python3 -m unittest discover -s tests -q`:
+640 tests OK.
+
+### AudioMon (pushed `47075f8`)
+Findings 24–25 plus review follow-ups. The ZxR really exposes
+`Voice Morphing Capture Switch` and `Voice Morphing Preset Capture Enum`
+(verified live); only `Voice Morphing Capture Enum` is AE-9-only.
+160 tests OK.
+
+### Independent reviews
+`01ad` (shared/install), `01ae` (SBC), `01af` (driver 1–9), `01ag`
+(AudioMon); all must-fix items landed. `01ac` is the host A/B harness.
+
+### Hardware-only checks still open
+- Direct relay re-drive and audible routing on Direct transitions.
+- Master switch silences both Direct pins (ACM and front RCA).
+- Speaker EQ no longer affects headphones.
+- 600 Ohm toggle while Direct is muted.
+- Jack notification without the old mutex stall.
+- Live numids on a card registered by the fixed build.
+- Real encoder stop/restore timing and DDL bridge timeouts.

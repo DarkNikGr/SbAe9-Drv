@@ -88,12 +88,19 @@ is on `main`; it is not a tagged release yet. The fork reports version
   Out` and `DBpro Rear RCA In`, so the Linux sound settings show `Sound
   Blaster ZxR DBpro ...` instead of a generic (and localized) "Line In".
   The ALSA PCMs use `Sound Blaster ZxR DBpro ...` as well.
-- **Leaving Direct above 96 kHz is refused.** A PCM still open at 192 kHz
-  makes the Direct→processed teardown race the 192→96 kHz clock change in
-  `zxr_restore_processed_route()`. The output put now returns `-EBUSY`,
-  logs it and keeps Direct selected until the stream is closed or reopened
-  at 96 kHz. The next switch then runs cleanly. A failed
-  `zxr_apply_output()` now logs the target and error too.
+- **Leaving Direct with an open stream renegotiates, as Windows does.** A
+  PCM still running at 192 kHz no longer refuses the switch with
+  `-EBUSY`. The output put now stops the Direct DMA stream, tears its DSP
+  route down and leaves the stream in XRUN *before*
+  `zxr_restore_processed_route()` changes the 192→96 kHz clock, then
+  completes the Headphones/Speakers switch. The app reopens at 96 kHz and
+  plays on the new output; the previous `-EBUSY` check let the teardown
+  race the clock change and could return EIO. The relay, DAC, mute and
+  recovery paths are the same ones used for a ≤96 kHz switch; a failed
+  switch still mutes and returns to the previous output. No module
+  parameter: the Windows behaviour is the default, and
+  `tests/zxr-v4-direct-exit.sh` proves the switch plus the 96 kHz reopen
+  on hardware.
 - **The Direct clock switch no longer pulses GPIO.** `zxr_direct_clock()`
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0

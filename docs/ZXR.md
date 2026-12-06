@@ -424,10 +424,15 @@ It changes the relay and pin without touching `Output Select` or the Direct
 DMA stream, so the SBC's Speakers/Headphones radios stay usable inside
 Direct. Leaving Direct still returns to the output selected before it.
 
-Leaving Direct while a PCM is still open above 96 kHz returns `-EBUSY`
-and keeps Direct selected. The 192→96 kHz clock change races the held
-stream; close it, or reopen it at 96 kHz, and switch then. At 96 kHz and
-below the switch is immediate.
+Leaving Direct stops any stream the app still holds, whatever its rate.
+Above 96 kHz the Direct route is torn down and the stream is left in XRUN
+before the 192→96 kHz clock change, so an app can recover by reopening (or
+renegotiating) at 96 kHz and playback continues on the selected processed
+output. `Output Select` reports the new output as soon as the switch
+completes. If the switch itself fails, the driver mutes and restores the
+previous output and relay. This matches Windows, which restarts the audio
+engine when the endpoint format changes; there is no separate module
+parameter and no `-EBUSY` refusal.
 
 The Direct 96↔192 kHz clock switch no longer sends a GPIO reset pulse.
 An earlier `zxr_direct_clock()` drove GPIO pins 5, 2 and 3 low and pin 0

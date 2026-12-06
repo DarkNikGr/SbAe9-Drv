@@ -926,6 +926,7 @@ static int zxr_output_put(struct snd_kcontrol *kc,
 	enum zxr_output previous;
 	bool previous_direct_hp;
 	bool change_dac;
+	bool renegotiate;
 	int err, recovery, retries = 0;
 
 	if (output > ZXR_DIRECT)
@@ -951,23 +952,28 @@ retry:
 		goto retry;
 	}
 	/*
-	 * Leaving Direct while a >96 kHz stream is still open makes the teardown
-	 * race the 192->96 clock change (zxr_restore_processed_route ->
-	 * zxr_direct_clock(false)). Keep Direct selected until the stream is
-	 * closed or reopened at 96 kHz, then let the next switch run cleanly.
+	 * Leaving Direct changes the DAC (0x06 -> 0x02) and the DSP route, so
+	 * a held stream has to be stopped either way. Above 96 kHz it is also
+	 * a format change: the processed path runs at 96 kHz. Match Windows,
+	 * which restarts the audio engine when the output format changes:
+	 * creative_zxr_stop_playback() xruns the stream and
+	 * creative_zxr_unbind_playback() tears the Direct route down before
+	 * zxr_restore_processed_route() switches the 192->96 kHz clock, so the
+	 * teardown cannot race the clock change. The app then reopens at
+	 * 96 kHz on the newly selected output. A stream that hw_free left at
+	 * OPEN keeps a stale rate; there is nothing to stop, let it through.
 	 * hw_params cannot change runtime->rate while buffer_mutex is held.
-	 * A stream that hw_free left at OPEN keeps the old rate; let it through.
 	 */
-	if (previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
-	    runtime->state != SNDRV_PCM_STATE_OPEN && runtime->rate > 96000) {
+	renegotiate = previous == ZXR_DIRECT && output != ZXR_DIRECT && runtime &&
+		      runtime->state != SNDRV_PCM_STATE_OPEN &&
+		      runtime->rate > 96000;
+	if (renegotiate)
 		dev_info_ratelimited(chip->dev,
-				     "ZxR: staying Direct; close the %u Hz stream (or use 96 kHz) before changing output\n",
-				     runtime->rate);
-		if (change_dac && runtime)
-			mutex_unlock(&runtime->buffer_mutex);
-		err = -EBUSY;
-		goto out;
-	}
+				     "ZxR: leaving Direct with a %u Hz stream on PCM %u; stopping it for the %s, reopen at 96 kHz\n",
+				     runtime->rate,
+				     chip->playback_substream->pcm->device,
+				     output == ZXR_HEADPHONES ? "headphones" :
+				     output == ZXR_SPEAKERS ? "speakers" : "new output");
 	if (change_dac || !chip->zxr_output_valid) {
 		zxr_output_valid(chip, false);
 		err = creative_zxr_stop_playback(chip, change_dac);

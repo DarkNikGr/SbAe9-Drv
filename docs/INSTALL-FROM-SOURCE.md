@@ -93,16 +93,20 @@ image is `dcf71cab…`.
 
 `sudo scripts/dkms-install.sh --remove` takes it all out of DKMS and
 removes the boot wiring this script installed (the ZxR modprobe option and
-rules, the PipeWire profile set/path, the shared modules-load and dracut
-omit). It leaves the AE-9's own `00-ae9-override.rules`/`ae9-override.conf`
-and profile alone, and does not delete `/lib/firmware` (including
-`ctefx.bin`) or the saved mixer state. With the AE-7 support on, it first
-turns it off as the packages' removal does: an AE-7 with an ASMedia bridge,
-or one the script doesn't recognise, is parked ([AE7.md](AE7.md#going-back)).
+rules, the shared modules-load and dracut omit, and the Z-family opt-in: it
+runs `ae9-z-enable --disable`, removes the `ae9-z-enable` helper, the
+active Z PipeWire rule/profile, and the staged
+`/usr/share/creative-ae9/z/` files). It leaves the AE-9's own
+`00-ae9-override.rules`/`ae9-override.conf` and profile alone, and does not
+delete `/lib/firmware` (including `ctefx.bin`) or the saved mixer state.
+With the AE-7 support on, it also turns it off as the packages' removal
+does: an AE-7 with an ASMedia bridge, or one the script doesn't recognise,
+is parked ([AE7.md](AE7.md#going-back)).
 `dkms status` shows what's built for which kernel, and
 `scripts/dkms-install.sh --check` (no root needed) shows what's installed for
 the running kernel, every copy of the module, which one loads, whether it
-loads early, the boot wiring and the ZxR firmware.
+loads early, the boot wiring, the Z-family opt-in files and the ZxR
+firmware.
 
 **By hand:**
 

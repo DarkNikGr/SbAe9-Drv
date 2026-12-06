@@ -57,7 +57,9 @@ ae9-get-firmware with Creative's AE-9 installer afterwards.
 %install
 d=%{buildroot}/usr/src/%{modname}-%{version}
 install -d $d
-install -m 644 Makefile *.c *.h $d/
+install -m 644 Makefile creative*.c $d/
+cp -a cards $d/cards
+find $d/cards -type f \( -name '*.o' -o -name '*.cmd' -o -name '*.ko' -o -name '*.mod' \) -delete
 sed 's/^PACKAGE_VERSION=.*/PACKAGE_VERSION="%{version}"/' dkms.conf > $d/dkms.conf
 install -D -m 644 config/ae/ae9/00-ae9-override.rules %{buildroot}/usr/lib/udev/rules.d/00-ae9-override.rules
 install -D -m 644 config/ae/ae9/89-ae9-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-ae9-pipewire.rules

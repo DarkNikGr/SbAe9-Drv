@@ -161,9 +161,10 @@ It does **not** set `ID_MODEL_FROM_DATABASE`; the model comes from the
 `Card Model` control/hwdb. The PCI override is
 `config/z/z/00-z-override.rules` (present, but **inactive**): it uses the
 same range and `ATTR{driver_override}="snd-hda-codec-creative"` plus
-`drivers_probe`. Do not install it until the driver id table/`z_family`
-opt-in accepts Z SE, otherwise the card is detached from `snd_hda_intel` and
-refused by the current probe.
+`drivers_probe`. Do not install it until the Z SE S1 probe sets
+`z_probe_ready` bit 4; `z_family` already selects the Z SE board, but the
+bring-up is incomplete, so a premature override would detach the card from
+`snd_hda_intel` without a working card.
 
 The shared `creative-z.conf`/`creative-z-output.conf` must not contain
 `line_in`, `rear_rca`, PCM 6 or `ZxR`/`DBpro` names. The output path maps
@@ -179,8 +180,9 @@ The module advertises `z_family` (C8a), but the Z SE probe is not complete:
 with `z_family=1` and a `0028` driver_override, the probe selects
 `creative_board_zse` and reaches `zse_bringup()`, which still returns
 `-EOPNOTSUPP`. No ALSA card/PCM is created. `z-enable` also requires
-`z_probe_ready`; this build exposes it, but the Z SE probe has not set bit 4
-yet, so real enable refuses. Do **not** add a bypass.
+`z_probe_ready`; the parameter exists, but bit 4 is clear because the
+bring-up stub never reaches registration, so real enable refuses. Do
+**not** add a bypass.
 `scripts/dkms-install.sh` installs the helper as `ae9-z-enable` in
 `/usr/local/bin`; the source path below works from a checkout.
 
@@ -208,10 +210,11 @@ sudo reboot
 
 `--disable` removes the generated hand-over; shared package/dkms files stay
 when they were already installed. It does not touch the running card.
-Enable refuses without `z_family` support, when another unrelated
-`install snd_hda_intel` line would win, or when an AE-9/AE-7 is present (one
-Creative card per PC). An AE-9/AE-7 fallback for an absent card is ignored;
-a ZxR fallback is compatible because the generated line also marks `0x0033`.
+Enable refuses without `z_family` support, with the selected card's
+`z_probe_ready` bit clear, when another unrelated `install snd_hda_intel`
+line would win, or when an AE-9/AE-7 is present (one Creative card per PC).
+An AE-9/AE-7 fallback for an absent card is ignored; a ZxR fallback is
+compatible because the generated line also marks `0x0033`.
 
 Z SE is a 2020 codec ID: an older in-tree `ca0132` may not bind `0x0028`
 after rollback, so the card can be left without a driver on an old kernel.
@@ -242,8 +245,9 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | `cards/z/z/z.c` | shared Z3 quirks |
 | `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; C5 `zse_pcm_init` → `z_pcm_init_base`; `zse_bringup`/`zse_controls_add` are `-EOPNOTSUPP`; no card |
 | `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
-| Probe/bring-up | `z_family=1` + override selects `creative_board_zse`; PCM 0 base exists but bring-up/controls are C8b pending |
-| PCM/FX/capture | PCM 0 base present; PCM 2/3/4, capture and FX not wired |
+| Family sequence data | C6b2 moved capture/route helpers to `cards/z/z_seq.c`, but the Z SE row still has `.seq_hw == NULL`; C6c/C8b must add Z SE pins/streams before the family paths can run |
+| Probe/bring-up | `z_family=1` + override selects `creative_board_zse`; PCM 0 base is wired but untested; bring-up/controls are C8b/C8c pending |
+| PCM/FX/capture | PCM 0 base wired, not exercised; PCM 2/3/4, capture and FX not wired |
 | Tests | smoke/controls/config scripts exist; probe script SKIPs without a Z SE card; no Z SE card available here |
 
 The descriptor is in `cards/z/z_cards.c`; the family include order is

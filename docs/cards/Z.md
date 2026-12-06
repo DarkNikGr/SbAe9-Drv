@@ -42,6 +42,12 @@ still refused.
 | Optical / DDL | supported | pending | pending | pending |
 | Suspend / reload tests | supported | pending | pending | pending |
 
+C6b2 moved the shared capture/mic/WUH and route helpers into
+`cards/z/z_seq.c`, but the Z/Zx/Z SE descriptor rows still have
+`.seq_hw == NULL`. C6c/C8b add the Z SE profile first; Z and Zx need their
+own pin/stream data before their probes. These rows therefore remain
+descriptors only; the ZxR is the only `seq_hw` row today.
+
 The reverse-engineering workstreams that feed this table are in
 [docs/dev/reverse/](../dev/reverse/README.md); the family layer will live in
 `cards/z/` and each card keeps only its own code under `cards/z/<card>/`.
@@ -95,8 +101,9 @@ are inert without the override.
 Safety rules:
 
 - Enable refuses if `modinfo -F parm snd-hda-codec-creative` has no
-  `z_family` line, or if another unrelated `install snd_hda_intel` line
-  would win. A packaged AE-9/AE-7 fallback is ignored while that card is
+  `z_family` line, if the selected card's `z_probe_ready` bit is clear, or
+  if another unrelated `install snd_hda_intel` line would win. A packaged
+  AE-9/AE-7 fallback is ignored while that card is
   absent; if an AE-9 or AE-7 is in the PC, one Creative card per PC is the
   supported setup, so it refuses. A ZxR fallback is compatible: the
   generated line also marks `0x0033`.

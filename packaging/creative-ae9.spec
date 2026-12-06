@@ -86,7 +86,7 @@ install -D -m 644 extract_overlay.py %{buildroot}%{_datadir}/%{name}/extract_ove
 install -D -m 644 extract_hpeq.py %{buildroot}%{_datadir}/%{name}/extract_hpeq.py
 # optional extras, copied by hand if wanted (see README)
 for f in ae9-options.conf 60-ae9-headroom.conf 61-ae9-names.conf ae9-optical-in.conf ae9-what-u-hear.conf ae9-rear-rca-in.conf ae9-clean-mic.conf; do
-	install -D -m 644 config/$f %{buildroot}%{_datadir}/%{name}/examples/$f
+	install -D -m 644 config/ae/ae9/$f %{buildroot}%{_datadir}/%{name}/examples/$f
 done
 
 %post

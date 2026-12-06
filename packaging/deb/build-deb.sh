@@ -28,10 +28,14 @@ MOD=snd-hda-codec-creative
 PKG=creative-ae9-dkms
 R=$T/root
 
-# module source for DKMS, its version filled in
+# module source for DKMS, its version filled in. Keep the same layout as
+# scripts/dkms-install.sh: the top-level module objects plus the cards/ tree
+# (all headers live there). Drop build artifacts from the source copy.
 D=$R/usr/src/$MOD-$VER
 install -d "$D"
-install -m 644 "$SRC"/Makefile "$SRC"/*.c "$SRC"/*.h "$D/"
+install -m 644 "$SRC"/Makefile "$SRC"/creative*.c "$D/"
+cp -a "$SRC/cards" "$D/cards"
+find "$D/cards" -type f \( -name '*.o' -o -name '*.cmd' -o -name '*.ko' -o -name '*.mod' \) -delete
 sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$D/dkms.conf"
 
 # boot setup: hand the card to this driver instead of snd_hda_intel; keep it

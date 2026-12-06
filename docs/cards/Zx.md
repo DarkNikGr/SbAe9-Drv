@@ -194,10 +194,11 @@ sudo reboot
 
 `--disable` removes the generated hand-over; shared package/dkms files stay
 when they were already installed. It does not touch the running card.
-Enable refuses without `z_family` support, when another unrelated
-`install snd_hda_intel` line would win, or when an AE-9/AE-7 is present (one
-Creative card per PC). An AE-9/AE-7 fallback for an absent card is ignored;
-a ZxR fallback is compatible because the generated line also marks `0x0033`.
+Enable refuses without `z_family` support, with the selected card's
+`z_probe_ready` bit clear, when another unrelated `install snd_hda_intel`
+line would win, or when an AE-9/AE-7 is present (one Creative card per PC).
+An AE-9/AE-7 fallback for an absent card is ignored; a ZxR fallback is
+compatible because the generated line also marks `0x0033`.
 
 After reboot, check the driver/override, `ACP_PROFILE_SET` and the profile:
 
@@ -224,6 +225,7 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | `cards/z/z/z.c` | shared Z3 quirks; no Zx-specific ACM code yet |
 | `cards/z/zx/zx.c` | **planned**; ACM/front-panel/jack quirks |
 | `cards/z/zx/` | **not created** |
+| Family sequence data | absent after C6b2: the Zx row has `.seq_hw == NULL`; C6c/C8b cover Z SE first, and Zx needs its own pins/streams before family routes can run |
 | Probe/bring-up | not bound; C8a opens only Z SE (`0028`), so Zx remains refused |
 | PCM/FX/capture | family code not yet wired for Zx |
 | Tests | smoke/controls/config scripts exist; Zx card not available here |

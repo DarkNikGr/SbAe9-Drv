@@ -103,6 +103,7 @@ Do **not** expose these ZxR-only controls/PCMs:
 `hw:%f,1`.
 
 `Headphone Jack` is optional on Zx only; it is forbidden on Z and Z SE.
+`ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not the Zx ACM bundle.
 
 ## PCM map
 

@@ -115,7 +115,7 @@ Do **not** expose these ZxR-only controls/PCMs:
 detect is confirmed), `ZxR ACM`, `ZxR Direct Stereo`,
 `Sound Blaster ZxR DBpro Optical In/Out/Passthrough`,
 `Sound Blaster ZxR DBpro Rear RCA In`, `line_in`, `rear_rca`, `hw:%f,6`,
-`hw:%f,1`.
+`hw:%f,1`. `ACM 600 Ohm Gain` is the ZxR GPIO 1 relay, not a Z SE control.
 
 ## PCM map
 

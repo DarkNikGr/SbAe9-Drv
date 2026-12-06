@@ -573,7 +573,6 @@ struct creative_chip {
 };
 
 extern const struct creative_board creative_board_zxr;
-int creative_zxr_load_firmware(struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
 int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);

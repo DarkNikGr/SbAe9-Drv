@@ -3028,7 +3028,7 @@ static bool dspload_is_loaded(struct creative_chip *chip)
 	return data == 1;
 }
 
-#include "cards/z/zxr/zxr_dsp.c"
+#include "cards/z/z_dsp.c"
 
 /* ------------------------------------------------------------------ */
 /* DSP parameter set (SCP) + output routing				  */

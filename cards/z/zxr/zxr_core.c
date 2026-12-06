@@ -2055,7 +2055,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (err)
 		dev_warn(chip->dev,
 			 "ZxR: DSP reply announcement setup failed (%d)\n", err);
-	err = creative_zxr_load_firmware(chip);
+	err = z_load_firmware(chip);
 	if (err)
 		goto out;
 	chip->z.streams_touched = true;

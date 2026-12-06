@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// ZxR firmware policy. Included by creative_dsp.c for its FLS engine.
+// Z-family firmware policy. Included by cards/common/dsp.c for its FLS engine.
 //
 // The ZxR runs the linux-firmware ctefx.bin image, reset, transfer 8 words
 // at 48 kHz and run the DSP, then wait for the 0x40004 ready marker (the
@@ -8,16 +8,37 @@
 // handshake) was opt-in and has been removed: it added no capability over
 // ctefx.bin and needed non-redistributable files.
 
-#define ZXR_FIRMWARE		"ctefx.bin"
-#define ZXR_DSP_READY_ADDR	0x40004
+#define Z_FIRMWARE_DEFAULT	"ctefx.bin"
+#define Z_DSP_READY_DEFAULT	0x40004
 
-MODULE_FIRMWARE(ZXR_FIRMWARE);
+MODULE_FIRMWARE(Z_FIRMWARE_DEFAULT);
+
+static const char *z_fw_name(struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && d->firmware_name ? d->firmware_name : Z_FIRMWARE_DEFAULT;
+}
+
+static u32 z_fw_ready(struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && d->dsp_ready_addr ? d->dsp_ready_addr : Z_DSP_READY_DEFAULT;
+}
+
+static const char *z_fw_tag(struct creative_chip *chip)
+{
+	const struct z_card_desc *d = z_card(chip);
+
+	return d && d->id == Z_CARD_ZXR ? "ZxR" : "Z-family";
+}
 
 /*
  * Start the image: reset, clear the ready marker, transfer the FLS image
  * with the shared engine, then run the DSP.
  */
-static int zxr_dsp_start_main(struct creative_chip *chip,
+static int z_dsp_start(struct creative_chip *chip,
 			      const struct firmware *fw)
 {
 	int err;
@@ -32,7 +53,7 @@ static int zxr_dsp_start_main(struct creative_chip *chip,
 	chip->scp_rest_n = 0;
 	chip->scp_unsol_done = atomic_read(&chip->scp_unsol);
 	creative_dsp_chipio_addr_invalidate();
-	err = creative_dsp_chipio_write(chip, ZXR_DSP_READY_ADDR, 0);
+	err = creative_dsp_chipio_write(chip, z_fw_ready(chip), 0);
 	if (err)
 		return err;
 	err = creative_dsp_prepare(chip);
@@ -48,47 +69,49 @@ static int zxr_dsp_start_main(struct creative_chip *chip,
 }
 
 /* Poll 0x40004 == 1, the marker the current ZxR path also waits for. */
-static int zxr_dsp_wait_ready(struct creative_chip *chip, u32 *marker)
+static int z_dsp_wait_ready(struct creative_chip *chip, u32 *marker)
 {
 	int read_err;
 
 	*marker = 0;
 	return read_poll_timeout(creative_dsp_chipio_read, read_err,
 				 !read_err && *marker == 1, 20000, 2000000,
-				 false, chip, ZXR_DSP_READY_ADDR, marker);
+				 false, chip, z_fw_ready(chip), marker);
 }
 
 /* ctefx.bin plus the 0x40004 ready marker. */
-static int zxr_dsp_load_default(struct creative_chip *chip)
+static int z_dsp_load(struct creative_chip *chip)
 {
 	const struct firmware *fw;
 	u32 marker = 0;
 	int err;
 
-	err = request_firmware_direct(&fw, ZXR_FIRMWARE, chip->dev);
+	err = request_firmware_direct(&fw, z_fw_name(chip), chip->dev);
 	if (err)
-		return dev_err_probe(chip->dev, err, "ZxR: %s unavailable\n",
-				     ZXR_FIRMWARE);
-	err = fls_image_check(chip, fw, ZXR_FIRMWARE);
+		return dev_err_probe(chip->dev, err, "%s: %s unavailable\n",
+				     z_fw_tag(chip),
+				     z_fw_name(chip));
+	err = fls_image_check(chip, fw, z_fw_name(chip));
 	if (err)
 		goto release;
 
-	err = zxr_dsp_start_main(chip, fw);
+	err = z_dsp_start(chip, fw);
 	if (err)
 		goto release;
-	err = zxr_dsp_wait_ready(chip, &marker);
+	err = z_dsp_wait_ready(chip, &marker);
 	if (!err)
-		dev_info(chip->dev, "ZxR: DSP ready (%s, 0x40004 = 1)\n",
-			 ZXR_FIRMWARE);
+		dev_info(chip->dev, "%s: DSP ready (%s, 0x%x = 1)\n",
+			 z_fw_tag(chip), z_fw_name(chip), z_fw_ready(chip));
 release:
 	release_firmware(fw);
 	if (err)
-		dev_err(chip->dev, "ZxR: DSP initialisation failed (%d, marker %#x)\n",
+		dev_err(chip->dev, "%s: DSP initialisation failed (%d, marker %#x)\n",
+			z_fw_tag(chip),
 			err, marker);
 	return err;
 }
 
-int creative_zxr_load_firmware(struct creative_chip *chip)
+int z_load_firmware(struct creative_chip *chip)
 {
-	return zxr_dsp_load_default(chip);
+	return z_dsp_load(chip);
 }

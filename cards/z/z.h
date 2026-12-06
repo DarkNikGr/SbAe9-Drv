@@ -238,6 +238,7 @@ struct creative_chip;
 
 const struct z_card_desc *z_family_select(u16 pci_subsys, u32 codec_ssid);
 const struct z_card_desc *z_card(const struct creative_chip *chip);
+int z_load_firmware(struct creative_chip *chip);
 bool z_is_card(const struct creative_chip *chip, enum z_card_id id);
 
 static inline bool z_has_cap(const struct creative_chip *chip, u32 cap)

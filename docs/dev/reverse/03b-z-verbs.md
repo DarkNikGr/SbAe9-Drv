@@ -767,20 +767,25 @@ before DSP load), with the current tree's function names:
    (§3.2).
 5. **Chip init verbs** `0x70d/0x70e/0x707` + `0x6ff c4` (shared; current
    `zxr_init_verbs()` is correct for this block).
-6. **PMR1 + hold**: `0x18b008` read/`f8`/`f0`; `0x18b030` clear bits 3+4;
-   `chipio_set_control_param(4, 0x3ff)` (§6).
-7. **DSP load** (`ctefx.bin`, `0x40004=1`; shared).
-8. **GPIO setup**: `0x717=0x07`, `0x716=0x07`, `0x715=0x04`,
+6. **Hold pulse**: `0x18b008` read → `0xf8` → `0xf0` (before `DSP_INIT`
+   in the ZxR capture, `boot2:294-300`).
+7. **DSP init**: `0x11670880`, `0x11670300 DSP_INIT`, then the parameter/flag
+   block (`0x71002/00/01/c8/ca`, `0x70f94/15`, …) and `DSP load`
+   (`ctefx.bin`, `0x40004=1`; shared).
+8. **PMR1**: `0x18b030` read/write clear bits 3+4;
+   `chipio_set_control_param(4, 0x3ff)` (§6). The capture reads PMR1 after the
+   parameter block; the write time is **[D]**.
+9. **GPIO setup**: `0x717=0x07`, `0x716=0x07`, `0x715=0x04`,
    `0x715=0x06` (§3.3).
-9. **Pin defaults**: NID `0x11=0x40`; `0x0b/0x0c/0x0e/0x12/0x13=0` (§3.4).
-10. **Stream/route**: `0x18a020=0x43`; stream `0x14` src `0x48` dst `0x91`,
+10. **Pin defaults**: NID `0x11=0x40`; `0x0b/0x0c/0x0e/0x12/0x13=0` (§3.4).
+11. **Stream/route**: `0x18a020=0x43`; stream `0x14` src `0x48` dst `0x91`,
     rates 96, 2ch, on; stream `0x0c` 6ch + streams `0x0c/0x03/0x04` on;
     apply the 4-word `0x14` table and the 12-word `0x0c` table; `0x19042c=1`
     (§7).
-11. **Defaults**: `0x37/08=1`, `0x37/10=1`, `0x96/3c=0`, `0x31/00=2`,
+12. **Defaults**: `0x37/08=1`, `0x37/10=1`, `0x96/3c=0`, `0x31/00=2`,
     WUH 48k, `0x32/00=2`, mic `0x18b098/9c=0x0c/0x0c`, effects, speaker
     tuning `{198,198,0,0,0,0}` µs.
-12. **Output switch**: DAC2PORT `0x18`/`0x12` + GPIO 7/4/1 as §5.3.
+13. **Output switch**: DAC2PORT `0x18`/`0x12` + GPIO 7/4/1 as §5.3.
 
 ### 13.3 Remaining unknowns
 

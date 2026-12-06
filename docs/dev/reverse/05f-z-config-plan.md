@@ -1,13 +1,22 @@
 # 05f — Z / Zx / Z SE config, install and test plan
 
 Status: read-only plan, 2026-12-06. No driver source changed, no QEMU/VM.
-Basis: branch `sb-refactor` at `7a971de`; reads `05`, `05c`, `05d`, `05e`
-and the current `config/`, `scripts/`, `packaging/` and docs.
+Basis: branch `sb-refactor` at `934b06c`; reads `05`, `05c`, `05d`, `05e`,
+`02c` and the current `config/`, `scripts/`, `packaging/` and docs.
+
+**Current delta:** the first config commit already landed as `3c6ef21`
+(`config: add Z-family PipeWire profile and inactive driver override`),
+with `ac21cc8` fixing PCM 3. `config/z/z/` now contains
+`00-z-override.rules`, `89-z-pipewire.rules`, `creative-z.conf`,
+`creative-z-output.conf` and `README.md`. There is no `config/z/zx/`,
+`config/z/zse/` or `ae0-z-override.conf` yet, and no `dkms-install.sh` or
+packaging reference to any of them. The sections below record the current
+state and the remaining install/packaging/test/docs work.
 
 The ZxR is the reference wiring (`config/z/zxr/`, `scripts/dkms-install.sh`,
-packaging). Z/Zx/Z SE must be **dormant** until the driver can bind them:
-nothing new may be copied into `/etc` or `/usr/lib/modules-load.d` in the
-first config commit.
+packaging). Z/Zx/Z SE must stay **dormant** until the driver can bind them:
+nothing new may be copied into `/etc` or `/usr/lib/modules-load.d/` before
+the first probe, and `00-z-override.rules` must never be active by default.
 
 ## 1. Exact card IDs and names
 
@@ -32,22 +41,30 @@ explicit lines are clearer and match the existing ZxR style
 ## 2. Target file layout
 
 ```
-config/z/z/
-  00-z-override.rules          three Z rules (0023/0024/0027), inactive
-  89-z-pipewire.rules          five Z/Zx/Z SE rules, inert until driver owns one
+config/z/z/                      (current tree)
+  00-z-override.rules          one file, five IDs (0023/0024/0025/0027/0028), inactive
+  89-z-pipewire.rules          one file, five IDs, inert until driver owns one
   creative-z.conf              shared profile set (Z/Zx/Z SE)
   creative-z-output.conf       shared output path
-  ae0-z-override.conf          combined snd_hda_intel fallback, inactive
+  README.md                    current status/install notes
+config/z/z/                      (planned, only if per-card opt-in is needed)
+  ae0-z-override.conf          generated/template snd_hda_intel fallback
 config/z/zx/
-  00-zx-override.rules         Zx 0025, inactive
+  00-zx-override.rules         optional per-card split (0025)
 config/z/zse/
-  00-zse-override.rules        Z SE 0028, inactive
+  00-zse-override.rules        optional per-card split (0028)
 ```
 
+The current `00-z-override.rules` covers all five IDs; that is fine for
+“enable the whole Z family” but not for enabling one card. If per-card
+opt-in is required, split the file into `config/z/zx/` and `config/z/zse/`
+(or let `ae9-z-enable` generate a selected-ID file). Do not duplicate the
+profile set: it is shared until a card proves a different PCM/ACM map.
+
 `89-z-pipewire.rules`, `creative-z.conf` and `creative-z-output.conf` are
-shared because the first PCM map will be the same for Z/Zx/Z SE. `Zx` may
-need its own profile later if the ACM changes the mapping; then add
-`config/z/zx/creative-zx.conf`, not a duplicate of the shared one.
+shared because the first PCM map is the same for Z/Zx/Z SE (02c §2.1). A
+`Zx`-specific profile is added only if the ACM changes the mapping: then
+`config/z/zx/creative-zx.conf`, not a second copy of the shared file.
 
 No new `modules-load` or `dracut` files: reuse
 `config/ae/ae9/ae9-modules-load.conf` and
@@ -55,35 +72,41 @@ No new `modules-load` or `dracut` files: reuse
 
 ### 2.1 `00-z-override.rules` (inactive)
 
-Content outline, one line per subsystem, same pattern as
-`config/z/zxr/00-zxr-override.rules:12`:
+The current file (`config/z/z/00-z-override.rules`) uses the bracket form
+`ATTRS{subsystem_device}=="0x002[34578]"`, which matches 0023/0024/0025/
+0027/0028. That is valid fnmatch and is already in the tree; keep it for
+the family-wide file. If per-card opt-in is wanted, generate a single-ID
+file from the template instead of copying the whole bracket rule.
+
+Content outline, current family-wide form:
 
 ```udev
 # SPDX...
 # Sound Blaster Z family: hand the card to snd-hda-codec-creative.
-# Inactive by default; ae9-z-enable copies the selected file to
-# /etc/udev/rules.d/. Installed by dkms-install.sh/packages under
-# /usr/share/creative-ae9/z/.
-ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0012", ATTR{subsystem_vendor}=="0x1102", ATTR{subsystem_device}=="0x0023", ATTR{driver_override}="snd-hda-codec-creative", RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"
-# repeat for 0x0024 and 0x0027
+# INACTIVE: shipped under /usr/share/creative-ae9/z/, not /etc/udev/rules.d/.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0012", ATTR{subsystem_device}=="0x002[34578]", ATTR{driver_override}="snd-hda-codec-creative", RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"
 ```
 
-`config/z/zx/00-zx-override.rules` is the same with `0x0025`;
-`config/z/zse/00-zse-override.rules` with `0x0028`.
+For the optional per-card files use explicit IDs:
+`config/z/zx/00-zx-override.rules` with `0x0025`,
+`config/z/zse/00-zse-override.rules` with `0x0028`, and a Z file with
+`0x0023/0x0024/0x0027`.
 
 ### 2.2 `89-z-pipewire.rules` (inert until our driver owns the card)
 
-Existing ZxR rule: `config/z/zxr/89-zxr-pipewire.rules:11`. Content outline:
+Existing ZxR rule: `config/z/zxr/89-zxr-pipewire.rules:11`. Current Z rule
+uses the bracket subsystem match and no `ID_MODEL_FROM_DATABASE`:
 
 ```udev
-SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*", ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012", ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x0023", DRIVERS=="snd-hda-codec-creative", ENV{ID_MODEL_FROM_DATABASE}="Sound Blaster Z", ENV{ACP_PROFILE_SET}="creative-z.conf"
-# same for 0024/0027 (Z), 0025 (Zx), 0028 (Z SE)
+SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*", ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012", ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x002[34578]", DRIVERS=="snd-hda-codec-creative", ENV{ACP_PROFILE_SET}="creative-z.conf"
 ```
 
-The `DRIVERS==` guard is the safety property: with the in-tree
-`snd_hda_intel` + `ca0132` driver, the rule does not match and the card
-keeps its stock profile. The rule can be installed active **after** the
-first successful Z probe; before that it is dormant.
+`ID_MODEL_FROM_DATABASE` is optional; add one line per exact subsystem if a
+specific model string is needed for SBC/PipeWire display. The `DRIVERS==`
+guard is the safety property: with the in-tree `snd_hda_intel` + `ca0132`
+driver, the rule does not match and the card keeps its stock profile. The
+rule can be installed active **after** the PCM map is verified; before that
+it is dormant.
 
 ### 2.3 `creative-z.conf` (shared profile set)
 
@@ -91,7 +114,15 @@ first successful Z probe; before that it is dormant.
 (analog duplex), **2** (What U Hear), **3** (main-codec optical in), **4**
 (main-codec optical out), optional **5** (passthrough); no PCM 1 (Direct)
 and no PCM 6 (DBpro RCA). That is still a target, not a hardware
-measurement. Split the profile into two versions:
+measurement.
+
+**Current state:** `config/z/z/creative-z.conf` already implements the full
+02c map, including `what_u_hear_51`. That 6-channel mapping is **ahead of
+the driver**: current `z.h` has no `Z_CAP_WUH_6CH`, and 02c marks 6-Ch WUH
+conditional. Remove or disable the `what_u_hear_51` mapping until the 6-ch
+capability exists; otherwise a 5.1 profile can advertise a capture mode the
+driver cannot open. The v1/v2 split below is the safe target if the first
+probe does not register all PCMs at once.
 
 **v1 — first probe only (safe with no optical/WUH PCM):**
 
@@ -223,7 +254,10 @@ not install either Z file, so the ZxR path is untouched.
 First stage: only the shared module-load/dracut files are active. All new
 Z files are staged under `config/` in the source tree and under
 `/usr/share/creative-ae9/z/` in packages; nothing is in `/etc` or
-`/usr/lib/udev/rules.d/`.
+`/usr/lib/udev/rules.d/`. **Current tree:** `config/z/z/README.md` already
+describes `89-z-pipewire.rules` and the profile as “active”, but no
+`dkms-install.sh` or packaging rule installs them yet; until stage 2 lands,
+they are dormant source files only.
 
 Second stage (after the first Z probe): install the 89 rule and profile
 set/path active. They are guarded by `DRIVERS=="snd-hda-codec-creative"`,
@@ -404,7 +438,7 @@ Add a “Config / install” section next to the existing feature list:
   `89-zxr-pipewire.rules`, `ae0-zxr-override.conf`;
 - note the Z family shares `cards/z/`, but Z/Zx/Z SE use
   `creative-z.conf` and their own opt-in files;
-- update the code list (`ZxR.md:32-35`) after C1b to `zxr_core.c`,
+- update the code list (`ZxR.md:32-35`) after the file split (05b/commit 3) to `zxr_core.c`,
   `zxr_pcm.c`, `zxr_seq.c`, `zxr_fx.c`/`zxr_infx.c`/`zxr_outfx.c` as
   appropriate; `struct zxr_state` now lives in `zxr.h`.
 
@@ -443,21 +477,16 @@ only when a card actually passes: “Z/Zx/Z SE: opt-in, pending” before,
 
 ## 7. Safe first config commit
 
-**Commit message:** `config: add dormant Z-family boot files`
+**Already landed:** `3c6ef21` (`config: add Z-family PipeWire profile and
+inactive driver override`), with `ac21cc8` fixing PCM 3. It added
+`config/z/z/{00-z-override.rules,89-z-pipewire.rules,creative-z.conf,
+creative-z-output.conf,README.md}` and did **not** touch `scripts/`,
+`packaging/`, `Makefile`, `dkms.conf` or `config/z/zxr/`. That is the
+correct safe first commit: repo-only files, no `/etc` writes, no id_table
+entry, in-tree `ca0132` untouched.
 
-Contents:
-
-- `config/z/z/00-z-override.rules`
-- `config/z/z/89-z-pipewire.rules`
-- `config/z/z/creative-z.conf`
-- `config/z/z/creative-z-output.conf`
-- `config/z/z/ae0-z-override.conf`
-- `config/z/zx/00-zx-override.rules`
-- `config/z/zse/00-zse-override.rules`
-- `docs/cards/Z.md` config section / `docs/INSTALL-FROM-SOURCE.md` staging
-  description
-- **no** change to `scripts/`, `packaging/`, `Makefile`, `dkms.conf`, or
-  `config/z/zxr/`.
+**Next safe commit:** `install: stage Z-family files without activating
+them`
 
 Why it cannot break the in-tree fallback:
 
@@ -499,6 +528,8 @@ Later commits, each separately revertible:
 - Z/Zx/Z SE PCM device numbers 2/3/4 are proposed by `02c-z-alsa-map.md`
   §2.1 but not measured on hardware. v1 must not reference them; v2 only
   after the driver registers them.
+- Current `creative-z.conf` already has `what_u_hear_51` but `z.h` has no
+  `Z_CAP_WUH_6CH`; remove that mapping until 6-channel WUH is proved.
 - Whether Z/Zx/Z SE expose `Output Select`/Direct is `[?]`
   (`04-hardware.md` §10.3). Do not add `creative-z-direct.conf`; the
   ZxR `creative-zxr-direct.conf` is not copied.
@@ -524,6 +555,9 @@ Later commits, each separately revertible:
   `docs/OPTIONS.md:104-120`, `docs/cards/README.md:6-11`.
 - Tests: `tests/z-family-smoke.sh:22-99`,
   `tests/zxr-acceptance.sh:36,284,419`, `tests/README-acceptance.md:46-70`.
+- Current Z config: `config/z/z/README.md`, `00-z-override.rules`,
+  `89-z-pipewire.rules`, `creative-z.conf`, `creative-z-output.conf`;
+  commits `3c6ef21`, `ac21cc8`.
 - Z3 device/profile target: `02c-z-alsa-map.md` §§2-3.
 - Plan context: `05-z-family-plan.md` §§2-9, `05c-contract-review.md`
   §§2-6, `05d-c0-c1.md` §§2-5, `05e-c1b-split.md` §§4-6.

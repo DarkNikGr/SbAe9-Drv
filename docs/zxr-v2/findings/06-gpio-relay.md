@@ -826,3 +826,81 @@ parity; keep them.
 | Linux mute pins | `creative_zxr_seq.c:84–97` |
 | Linux speaker pins | `creative_zxr_seq.c:1172–1187` |
 | Linux apply/restore | `creative_zxr_core.c:840–873,898–1005,1675–1678,1758–1772` |
+
+---
+
+## 11. Wave-4 resolution — `HeadphoneAlwaysDual` and jack auto-switch
+
+Status: static analysis resolved from the 2020 package; no Windows run.
+This closes open item 1 in §9 and supersedes the “Windows auto-mutes”
+wording in §1 item 5 for a **default** install.
+
+### 11.1 What the INF actually sets
+
+* `CodecConfig,HeadphoneAlwaysDual=1` is a global default
+  (`ctHda.inf:753`); the ZxR section does not override it.
+* `DriverSettings,HeadphoneMuteSpeaker` is **not written by the INF** at
+  all. It is a control-panel policy, exposed by `CtHdaC64.DLL` as
+  `HPJackMuteSpeaker` (and `HPJackOptimizeHP`, `JackStatus`, `JackInfo`).
+* `DriverSettings,SpeakerMode=1` (`ctHda.inf:887`) is also separate.
+
+### 11.2 Driver path (2020 `ctHda.sys`, RVA; absolute = RVA + 0x10000)
+
+* `ctHda!0xc7a8` initialises the policy fields:
+  - reads `HeadphoneMuteSpeaker` into `[codec+0x2c0]` (the local result is
+    zeroed first, so an absent registry value becomes 0);
+  - stores `HeadphoneAlwaysDual` in `[codec+0x2bc]`;
+  - stores `SpeakerMode` in `[codec+0x294]`.
+* The per-pin jack callback `ctHda!0xff28` reads pin sense, updates the
+  present-pin mask `[codec+0x29c]`, and only then, at RVA `0x10078`, does:
+
+  ```
+  010078  cmp dword ptr [codec+0x18], 0        ; ZxR board type
+  01007c  jne 01008f
+  01007e  cmp dword ptr [codec+0x2c0], 0       ; HeadphoneMuteSpeaker
+  010085  je  01008f
+  010087  call ctHda!0xe984                    ; UpdateOutputMode -> SetOutputMode
+  ```
+
+* `HeadphoneAlwaysDual` is consulted inside SetOutputMode
+  (`ctHda!0xe570`) only to choose the DAC2PORT/parameter `0x0d` mapping
+  (`0x2bc` tests at RVAs `0xe5ad` and `0xe743`). It does not itself react
+  to pin sense, and it does not create an automatic output switch.
+* The relay branch still drives the selected/unselected amp lines, so
+  “dual” is a DAC/mixer mapping, not “both amplifiers always live”.
+
+### 11.3 Default Windows behaviour
+
+On a default ZxR install (INF values only):
+
+1. headphone presence is **reported** from pin sense (`0xf09`);
+2. speakers are **not** auto-muted and the output is **not** auto-switched
+   on plug/unplug, because `HeadphoneMuteSpeaker` is absent (= 0) and the
+   only jack-triggered `UpdateOutputMode` call is gated on it;
+3. `Output Select` / the control-panel speaker-headphone choice remains in
+   charge;
+4. “Mute speakers when headphones are connected” is the **opt-in**
+   control-panel policy (`HPJackMuteSpeaker`), not the INF default.
+
+This matches the manual, which tells the user to select the speaker or
+headphone option in the Sound Blaster Z-Series Control Panel.
+
+**Confidence:** high for “no auto-mute / no auto-switch by default” — the
+INF omits `HeadphoneMuteSpeaker` and the sole jack-driven switch is gated
+on it. Medium for the exact DSP/DAC2PORT meaning of “dual”; a Windows trace
+of HP plug/unplug would settle the latter but cannot make the default
+auto-mute, since the call site is provably skipped when the policy is 0.
+
+### 11.4 Linux consequence (`v4-jack`)
+
+Do **not** add an auto-mute. Keep the manual `Output Select`. Expose
+read-only presence only:
+
+* ALSA `Headphone Jack`, a read-only BOOLEAN backed by the ACM pin `0x10`
+  `GET_PIN_SENSE` (`0xf09`), sampled three times 10 ms apart with a
+  majority vote and cached for 250 ms;
+* debugfs `jack`, showing the debounced ACM (`0x10`) and rear-HP (`0x0f`)
+  pin sense and the raw response.
+
+Neither path changes `Output Select`, DAC2PORT, any relay GPIO (including
+the 600 Ω line) or the Direct path.

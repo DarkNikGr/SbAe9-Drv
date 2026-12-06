@@ -275,3 +275,9 @@ map is analysis only.
 - DDL live run (PipeWire stopped, Speakers/5.1): AC-3 640k bridge opened
   `hw:ZxR,2` 6ch and `hw:ZxR,5`, both showed RUNNING while a 6ch tone file
   played on PCM 0, then `--stop` cleaned up. Receiver indicator not observed.
+
+- `v5-tests` merged: `tests/zxr-acceptance.sh` runs syntax, DDL offline,
+  codec, WUH, latency, jack, controls, Direct-exit and the main suite with
+  PASS/FAIL/SKIP per step, `--read-only` / `--with-hardware` /
+  `--release-pipewire` / `--keep`, and restores PipeWire + the udev rule.
+  Read-only run: 7 PASS / 0 FAIL / 3 SKIP, 74 checks PASS.

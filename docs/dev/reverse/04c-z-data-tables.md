@@ -90,6 +90,16 @@ array above is the exact parity choice. `[D]` + `?` capture §7-1.
 | `0028` | `z_pincfg_zbase` | 9 | `ALL` |
 | `0027` | `z_pincfg_z27` | 9 | `Z27` |
 
+If a per-card symbol is preferred over one shared array, alias without
+duplicating the data:
+
+```c
+#define z_pincfg_z23 z_pincfg_zbase
+#define z_pincfg_z24 z_pincfg_zbase
+#define z_pincfg_z25 z_pincfg_zbase
+#define z_pincfg_z28 z_pincfg_zbase
+```
+
 `0x18` is **not** in any 0075 Z `PinConfig` block; in-tree adds
 `{0x18, 0x50d000f0}` (`CA617:1219`). Do not add it to these arrays unless a
 codec-default read proves it is required. `[?]`
@@ -371,6 +381,8 @@ with `z_pincfg_z27`. `0025` adds `Z_CAP_FRONT_PANEL` for the ACM bundle;
 	.z_caps = Z_PROFILE_Z_CAPS,		/* | Z_CAP_FRONT_PANEL for 0025 */
 	.pincfg = z_pincfg_zbase, .pincfg_count = ARRAY_SIZE(z_pincfg_zbase),
 	.gpio = z_gpio_z,
+	/* provisional in-tree table; pin 1 is 192KSR, do not drive it
+	 * from output switching until §7-5. */
 	.out_pins = { 7, 4, 1 }, .out_spk = { 0, 1, 1 },
 	.out_hp = { 1, 1, 0 },
 	.dac2port_spk = 0x18, .dac2port_hp = 0x12,

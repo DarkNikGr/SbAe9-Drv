@@ -230,8 +230,9 @@ set/path active. They are guarded by `DRIVERS=="snd-hda-codec-creative"`,
 so the in-tree `ca0132` path is unaffected (Z SE fallback is `[?]`).
 
 Third stage (opt-in): A `ae9-z-enable --card z|zx|zse` helper copies the
-selected `00-...override.rules` and the combined modprobe file into
-`/etc`, reloads udev, and asks for a probe. `--disable` removes only files
+selected `00-...override.rules` and generates an `/etc/modprobe.d` fallback
+for only the selected subsystem(s), plus `0x0033` if a ZxR file is already
+active; it reloads udev and asks for a probe. `--disable` removes only files
 it owns, reloads udev, unbinds our driver and lets `snd_hda_intel` bind the
 card again. Unlike the AE-7, Z/Zx cards have an in-tree `ca0132` path; Z SE
 (`0028`, a 2020 codec ID) is not in the older quirk tables, so its
@@ -254,10 +255,11 @@ Add:
   `config/z/zse/` files into `$ZSHARE` with modes 644. Called on every
   normal install; this is inert.
 - `z_config_install()`: only when `--z-card z|zx|zse` (or `--z-card all`)
-  is passed. It copies the selected `00-...override.rules` to `/etc`, writes
-  the combined modprobe fallback, runs `udevadm control --reload`, and
-  records the files in the manifest. It must refuse if an unrelated
-  `install snd_hda_intel` file would race; see §2.5.
+  is passed. It copies the selected `00-...override.rules` to `/etc`,
+  **generates** an `/etc/modprobe.d` fallback with only the selected
+  subsystem(s) (plus `0x0033` when a ZxR fallback is active), runs
+  `udevadm control --reload`, and records the files in the manifest. It must
+  refuse if an unrelated `install snd_hda_intel` file would race; see §2.5.
 - `--check`: report inactive copies, active overrides, the ZxR file, and
   whether `ae0-z-override.conf` contains the selected IDs.
 - `--remove`: remove active Z files only when manifest-owned; do not remove

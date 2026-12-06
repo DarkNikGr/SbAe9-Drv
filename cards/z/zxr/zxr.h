@@ -23,10 +23,24 @@ struct zxr_outfx;
 #define ZXR_LINE_IN_PCM		6
 #define CREATIVE_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
 
-struct creative_xcap;
-
-/* ZxR runtime state (chip->zxr). */
-
+/* ZxR-only runtime state (chip->zxr); the family state is struct z_state. */
+struct zxr_state {
+	bool		optical_ready;
+	bool		optical_touched;
+	bool		optical_retry_blocked;
+	bool		optical_nonaudio;
+	bool		direct_cleanup;
+	bool		direct_hp;
+	bool		hp_high_gain;
+	bool		hp_gain_valid;
+	bool		hp_load_requested;
+	struct snd_kcontrol *hp_gain_ctl;
+	bool		line_in_enabled;
+	bool		line_in_prepared;
+	unsigned int	dbpro_wakes;
+	unsigned int	dbpro_gone;
+	unsigned int	dbpro_hotplug;
+};
 
 struct creative_xcap;
 const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i);

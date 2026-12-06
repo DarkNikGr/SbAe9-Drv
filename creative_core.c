@@ -4005,8 +4005,8 @@ static int creative_probe(struct pci_dev *pdev,
 	mutex_init(&chip->ca0113_mutex);
 	mutex_init(&chip->spdif_mutex);
 	mutex_init(&chip->dsd_mutex);
-	mutex_init(&chip->zxr.mutex);
-	spin_lock_init(&chip->zxr.start_lock);
+	mutex_init(&chip->z.mutex);
+	spin_lock_init(&chip->z.start_lock);
 	init_waitqueue_head(&chip->dsd_wq);
 	chip->spdif_aes[0] = IEC958_AES0_CON_NOT_COPYRIGHT;	/* as 0x70d COPY */
 	CREATIVE_CALL(chip, dac_filter_init, chip);
@@ -4124,7 +4124,7 @@ static int creative_probe(struct pci_dev *pdev,
 	spin_lock_irqsave(&chip->lock, flags);
 	chip->irq_on = true;
 	if (creative_is_zxr(chip)) {
-		chip->zxr.irq_registered = true;
+		chip->z.irq_registered = true;
 		creative_hda_writel(chip, AZX_REG_INTCTL, AZX_INT_GLOBAL_EN);
 	} else if (chip->corb_buf && !chip->card_gone) {
 		creative_hda_writel(chip, AZX_REG_INTCTL, 0xc0000000);	/* no stream yet */
@@ -4253,7 +4253,7 @@ static irqreturn_t creative_irq_handler(int irq, void *dev_id)
 		if (intsts & 0x8)
 			creative_xcap_irq(chip, 2);
 
-	} else if (READ_ONCE(chip->zxr.wuh_pcm) &&
+	} else if (READ_ONCE(chip->z.wuh_pcm) &&
 		   intsts & BIT(CREATIVE_WUH_STREAM_IDX)) {
 		creative_xcap_irq(chip, CREATIVE_XCAP_WUH);
 	}
@@ -4521,9 +4521,9 @@ static void creative_remove(struct pci_dev *pdev)
 	if (!chip->suspended)
 		creative_win_shutdown(chip, "unload");
 	if (creative_is_zxr(chip) && pci_dev_is_disconnected(pdev)) {
-		mutex_lock(&chip->zxr.mutex);
+		mutex_lock(&chip->z.mutex);
 		creative_zxr_release_dma(chip);
-		mutex_unlock(&chip->zxr.mutex);
+		mutex_unlock(&chip->z.mutex);
 	}
 
 	/* and anything win_shutdown's own effect re-sends queued */

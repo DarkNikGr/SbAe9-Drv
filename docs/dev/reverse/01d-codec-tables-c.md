@@ -382,6 +382,10 @@ use it. Do not use `zxr_chip_verb()` here: it forces CAD 1 / node `0x15` and
 goes through CORB, which is not initialized yet and cannot address the other
 nodes in the tables.
 
+`ZXR_MAIN_CAD` is defined in `cards/z/zxr/zxr_core.c` (value `1`); a Z-family
+file that does not include that unit should use `1` directly or move the
+constant to `cards/z/z.h`.
+
 ---
 
 ## 5. Verification and 2014 delta

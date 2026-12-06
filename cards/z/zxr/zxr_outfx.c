@@ -257,7 +257,7 @@ static int zxr_outfx_init(struct creative_chip *chip)
 	fx->settings.spk.xover = ZXR_SPK_XOVER_DEF;
 	fx->settings.spk.full_range[0] = 0;
 	fx->settings.spk.full_range[1] = 0;
-	chip->zxr.speaker_cfg = ZXR_SPK_2_0;
+	chip->z.speaker_cfg = ZXR_SPK_2_0;
 	/* Windows defaults: speakers 80 Hz/off/0.1, headphones 80 Hz/on/0.5. */
 	fx->xbass_spk[0] = 8;   /* 80 Hz */
 	fx->xbass_spk[1] = 0;   /* off */
@@ -266,9 +266,9 @@ static int zxr_outfx_init(struct creative_chip *chip)
 	fx->xbass_hp[1] = 1;    /* on */
 	fx->xbass_hp[2] = 50;   /* 0.5 */
 	memcpy(&fx->settings.value[0x17],
-	       chip->zxr.output == ZXR_HEADPHONES ? fx->xbass_hp : fx->xbass_spk,
+	       chip->z.output == ZXR_HEADPHONES ? fx->xbass_hp : fx->xbass_spk,
 	       sizeof(fx->xbass_hp));
-	chip->zxr.outfx = fx;
+	chip->z.outfx = fx;
 	return 0;
 }
 
@@ -297,7 +297,7 @@ static bool zxr_outfx_on(const struct zxr_outfx_state *fx, unsigned int id)
 static void zxr_outfx_xbass_swap(struct creative_chip *chip, enum zxr_output from,
 			  enum zxr_output to)
 {
-	struct zxr_outfx *out = chip->zxr.outfx;
+	struct zxr_outfx *out = chip->z.outfx;
 	struct zxr_outfx_state *fx = &out->settings;
 
 	if (from == to)
@@ -313,7 +313,7 @@ static void zxr_outfx_xbass_swap(struct creative_chip *chip, enum zxr_output fro
 
 static int zxr_outfx_send_xbass(struct creative_chip *chip)
 {
-	const struct zxr_outfx_state *fx = &chip->zxr.outfx->settings;
+	const struct zxr_outfx_state *fx = &chip->z.outfx->settings;
 	int err;
 
 	err = zxr_effect_scp(chip, 0x96, 0x17,
@@ -330,7 +330,7 @@ static int zxr_outfx_send_xbass(struct creative_chip *chip)
  */
 static int zxr_speaker_config(struct creative_chip *chip, bool sbx)
 {
-	u8 cfg = chip->zxr.speaker_cfg;
+	u8 cfg = chip->z.speaker_cfg;
 
 	if (cfg >= ZXR_SPK_COUNT)
 		cfg = ZXR_SPK_2_0;
@@ -346,7 +346,7 @@ static int zxr_speaker_config(struct creative_chip *chip, bool sbx)
  */
 static int zxr_headphone_config(struct creative_chip *chip)
 {
-	const struct zxr_outfx_state *fx = &chip->zxr.outfx->settings;
+	const struct zxr_outfx_state *fx = &chip->z.outfx->settings;
 	bool virt = fx->value[ZXR_SBX_MASTER];
 
 	if (!creative_is_zxr(chip))
@@ -396,7 +396,7 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 			      const struct zxr_outfx_state *state)
 {
 	const struct zxr_speaker_state *spk = &state->spk;
-	unsigned int cfg = chip->zxr.speaker_cfg;
+	unsigned int cfg = chip->z.speaker_cfg;
 	u32 full_front, full_rear;
 	bool lfe;
 	unsigned int i;
@@ -500,9 +500,9 @@ static int zxr_speaker_ctl_apply(struct creative_chip *chip)
 {
 	int err;
 
-	lockdep_assert_held(&chip->zxr.mutex);
+	lockdep_assert_held(&chip->z.mutex);
 	err = zxr_speaker_mute(chip, true);
-	err = err ?: zxr_speaker_tuning(chip, &chip->zxr.outfx->settings);
+	err = err ?: zxr_speaker_tuning(chip, &chip->z.outfx->settings);
 	return err ?: zxr_speaker_mute(chip, false);
 }
 
@@ -544,7 +544,7 @@ static void zxr_outfx_scout_set(struct zxr_outfx *out, bool on)
 static void zxr_outfx_notify_others(struct creative_chip *chip,
 				    struct snd_kcontrol *self)
 {
-	struct zxr_outfx *out = chip->zxr.outfx;
+	struct zxr_outfx *out = chip->z.outfx;
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(out->controls); i++)
@@ -656,10 +656,10 @@ static int zxr_outfx_apply(struct creative_chip *chip,
  */
 static int zxr_outfx_restore(struct creative_chip *chip, bool speakers)
 {
-	struct zxr_outfx_state *fx = &chip->zxr.outfx->settings;
+	struct zxr_outfx_state *fx = &chip->z.outfx->settings;
 	int err, bypass_err;
 
-	lockdep_assert_held(&chip->zxr.mutex);
+	lockdep_assert_held(&chip->z.mutex);
 	err = zxr_outfx_apply(chip, fx, NULL, speakers);
 	fx->dirty = !!err;
 	if (err) {
@@ -682,8 +682,8 @@ static int zxr_spk_cfg_apply(struct creative_chip *chip)
 	err = zxr_speaker_mute(chip, true);
 	err = err ?: zxr_enable_speaker_pins(chip);
 	err = err ?: zxr_speaker_config(chip,
-			chip->zxr.outfx->settings.value[ZXR_SBX_MASTER]);
-	err = err ?: zxr_speaker_tuning(chip, &chip->zxr.outfx->settings);
+			chip->z.outfx->settings.value[ZXR_SBX_MASTER]);
+	err = err ?: zxr_speaker_tuning(chip, &chip->z.outfx->settings);
 	return err ?: zxr_speaker_mute(chip, false);
 }
 
@@ -695,28 +695,28 @@ static int zxr_spk_cfg_apply(struct creative_chip *chip)
  */
 void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
 {
-	struct zxr_outfx *out = chip->zxr.outfx;
+	struct zxr_outfx *out = chip->z.outfx;
 	struct snd_kcontrol *kc;
 	unsigned int want;
 	u8 old;
 	int err;
 
-	mutex_lock(&chip->zxr.mutex);
-	if (!chip->zxr.output_valid || chip->zxr.output == ZXR_DIRECT)
+	mutex_lock(&chip->z.mutex);
+	if (!chip->z.output_valid || chip->z.output == ZXR_DIRECT)
 		goto out;
-	want = chip->zxr.speaker_cfg;
-	if (channels == 6 && chip->zxr.speaker_cfg <= ZXR_SPK_2_1)
+	want = chip->z.speaker_cfg;
+	if (channels == 6 && chip->z.speaker_cfg <= ZXR_SPK_2_1)
 		want = ZXR_SPK_5_1;
-	else if (channels == 2 && chip->zxr.speaker_cfg == ZXR_SPK_5_1)
+	else if (channels == 2 && chip->z.speaker_cfg == ZXR_SPK_5_1)
 		want = ZXR_SPK_2_1;
-	if (want == chip->zxr.speaker_cfg)
+	if (want == chip->z.speaker_cfg)
 		goto out;
-	old = chip->zxr.speaker_cfg;
-	chip->zxr.speaker_cfg = want;
-	if (chip->zxr.output == ZXR_SPEAKERS) {
+	old = chip->z.speaker_cfg;
+	chip->z.speaker_cfg = want;
+	if (chip->z.output == ZXR_SPEAKERS) {
 		err = zxr_spk_cfg_apply(chip);
 		if (err) {
-			chip->zxr.speaker_cfg = old;
+			chip->z.speaker_cfg = old;
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: Speaker Config follow failed (%d)\n",
 					     err);
@@ -729,7 +729,7 @@ void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
 	if (kc)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
 out:
-	mutex_unlock(&chip->zxr.mutex);
+	mutex_unlock(&chip->z.mutex);
 }
 
 static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
@@ -756,16 +756,16 @@ static int zxr_outfx_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	struct zxr_outfx_state *fx = &chip->zxr.outfx->settings;
+	struct zxr_outfx_state *fx = &chip->z.outfx->settings;
 	unsigned int id = kc->private_value;
 
-	mutex_lock(&chip->zxr.mutex);
+	mutex_lock(&chip->z.mutex);
 	if (id == ZXR_EQ_PRESET)
 		val->value.enumerated.item[0] = zxr_eq_preset(fx);
 	else if (id == ZXR_SPEAKER_CFG)
-		val->value.enumerated.item[0] = chip->zxr.speaker_cfg;
+		val->value.enumerated.item[0] = chip->z.speaker_cfg;
 	else if (id == ZXR_SCOUT)
-		val->value.integer.value[0] = chip->zxr.outfx->scout;
+		val->value.integer.value[0] = chip->z.outfx->scout;
 	else if (id >= ZXR_SPK_LEVEL_FIRST &&
 		 id < ZXR_SPK_LEVEL_FIRST + ZXR_SPK_CHANNELS)
 		val->value.integer.value[0] =
@@ -794,7 +794,7 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		val->value.enumerated.item[0] = fx->value[id];
 	else
 		val->value.integer.value[0] = fx->value[id];
-	mutex_unlock(&chip->zxr.mutex);
+	mutex_unlock(&chip->z.mutex);
 	return 0;
 }
 
@@ -812,8 +812,8 @@ static bool zxr_is_speaker_control(unsigned int id)
 static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 				  long value, const struct zxr_outfx_state *old)
 {
-	struct zxr_outfx_state *fx = &chip->zxr.outfx->settings;
-	bool speakers = chip->zxr.output == ZXR_SPEAKERS;
+	struct zxr_outfx_state *fx = &chip->z.outfx->settings;
+	bool speakers = chip->z.output == ZXR_SPEAKERS;
 	int err, recovery;
 
 	if (id >= ZXR_SPK_LEVEL_FIRST &&
@@ -837,7 +837,7 @@ static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 		fx->spk.sub_boost = !!value;
 	if (!memcmp(&fx->spk, &old->spk, sizeof(fx->spk)))
 		return 0;
-	if (!speakers || chip->zxr.output == ZXR_DIRECT)
+	if (!speakers || chip->z.output == ZXR_DIRECT)
 		return 1;
 
 	err = zxr_speaker_ctl_apply(chip);
@@ -867,7 +867,7 @@ static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
-	struct zxr_outfx *out = chip->zxr.outfx;
+	struct zxr_outfx *out = chip->z.outfx;
 	struct zxr_outfx_state *fx = &out->settings, old;
 	unsigned int i, id = kc->private_value;
 	enum zxr_outfx_type type = zxr_outfx_params[id].type;
@@ -883,11 +883,11 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
 		return -EINVAL;
 
-	mutex_lock(&chip->zxr.mutex);
+	mutex_lock(&chip->z.mutex);
 	err = zxr_mixer_ready(chip);
 	if (err)
 		goto out;
-	if (!chip->zxr.output_valid) {
+	if (!chip->z.output_valid) {
 		err = -EIO;
 		goto out;
 	}
@@ -899,21 +899,21 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	old_scout = out->scout;
 	scout_change = id == ZXR_SCOUT;
 	if (id == ZXR_SPEAKER_CFG) {
-		if (value == chip->zxr.speaker_cfg && !old.dirty)
+		if (value == chip->z.speaker_cfg && !old.dirty)
 			goto out;
-		old_cfg = chip->zxr.speaker_cfg;
-		chip->zxr.speaker_cfg = value;
+		old_cfg = chip->z.speaker_cfg;
+		chip->z.speaker_cfg = value;
 		/* Headphones and Direct hold the value for the next Speakers
 		 * selection; only a live speakers route needs new pin/DSP work.
 		 */
-		if (chip->zxr.output != ZXR_SPEAKERS)
+		if (chip->z.output != ZXR_SPEAKERS)
 			goto notify;
 		err = zxr_spk_cfg_apply(chip);
 		if (!err) {
 			err = 1;
 			goto notify;
 		}
-		chip->zxr.speaker_cfg = old_cfg;
+		chip->z.speaker_cfg = old_cfg;
 		{
 			int recovery = zxr_speaker_mute(chip, true);
 
@@ -950,7 +950,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	} else {
 		fx->value[id] = value;
 	}
-	if ((!old.dirty || chip->zxr.output == ZXR_DIRECT) &&
+	if ((!old.dirty || chip->z.output == ZXR_DIRECT) &&
 	    !memcmp(fx->value, old.value, sizeof(fx->value)) &&
 	    !memcmp(&fx->spk, &old.spk, sizeof(fx->spk)) &&
 	    fx->speaker_eq == old.speaker_eq) {
@@ -961,9 +961,9 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto out;
 	}
 	/* Direct bypasses the DSP. Retain the requested settings for later. */
-	if (chip->zxr.output == ZXR_DIRECT)
+	if (chip->z.output == ZXR_DIRECT)
 		goto notify;
-	speakers = chip->zxr.output == ZXR_SPEAKERS;
+	speakers = chip->z.output == ZXR_SPEAKERS;
 	layout_change = speakers && (old.dirty ||
 			old.value[ZXR_SBX_MASTER] != fx->value[ZXR_SBX_MASTER] ||
 			old.speaker_eq != fx->speaker_eq);
@@ -1012,7 +1012,7 @@ notify:
 	}
 	err = 1;
 out:
-	mutex_unlock(&chip->zxr.mutex);
+	mutex_unlock(&chip->z.mutex);
 	return err;
 }
 
@@ -1041,11 +1041,11 @@ static int zxr_add_outfx_one(struct creative_chip *chip, unsigned int i)
 	err = snd_ctl_add(chip->card, kc);
 	if (err)
 		return err;
-	chip->zxr.outfx->controls[i] = kc;
+	chip->z.outfx->controls[i] = kc;
 	if (p->type == ZXR_FX_DB)
-		chip->zxr.outfx->bands[i - ZXR_EQ_FIRST] = kc;
+		chip->z.outfx->bands[i - ZXR_EQ_FIRST] = kc;
 	else if (i == ZXR_EQ_PRESET)
-		chip->zxr.outfx->preset = kc;
+		chip->z.outfx->preset = kc;
 	return 0;
 }
 

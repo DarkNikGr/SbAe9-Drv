@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  zxr-testsuite.sh - self-contained test suite for the Sound Blaster ZxR
-#                    (out-of-tree driver snd-hda-codec-creative-ae9)
+#                    (out-of-tree driver snd-hda-codec-creative)
 #
 #  What it does
 #    1. Preflight: locates the card by id ("ZxR") and verifies that the PCI
-#       driver really is snd-hda-codec-creative-ae9.  Lists /proc/asound/cards.
+#       driver really is snd-hda-codec-creative.  Lists /proc/asound/cards.
 #    2. Generates its own 2 s test WAVs with python3 (44.1/48/88.2/96/192 kHz,
 #       S16_LE and S32_LE, stereo, low amplitude) in a temp directory.
 #    3. Playback: dev0 at every generated rate/format, dev1 (Direct Stereo)
@@ -73,8 +73,8 @@ set -uo pipefail
 readonly SCRIPT_NAME="${0##*/}"
 # Hard-coded on purpose: the suite must never be pointed at the AE-9.
 readonly CARD_ID="ZxR"
-readonly EXPECTED_DRIVER="snd-hda-codec-creative-ae9"
-readonly EXPECTED_MODULE="snd_hda_codec_creative_ae9"
+readonly EXPECTED_DRIVER="snd-hda-codec-creative"
+readonly EXPECTED_MODULE="snd_hda_codec_creative"
 
 # Master is 0..90 in 1 dB steps; index 27 is 30 %, index 54 is -36 dB.
 readonly MASTER_MAX_INDEX=27       # 30 %
@@ -232,7 +232,7 @@ log_tail() {
 
 usage() {
   cat <<EOF
-$SCRIPT_NAME - Sound Blaster ZxR (snd-hda-codec-creative-ae9) test suite
+$SCRIPT_NAME - Sound Blaster ZxR (snd-hda-codec-creative) test suite
 
 Usage: $SCRIPT_NAME [options]
 
@@ -877,7 +877,7 @@ preflight() {
     critical_ok=0
   fi
 
-  # Driver: the PCI driver is exposed as snd-hda-codec-creative-ae9.  Accept
+  # Driver: the PCI driver is exposed as snd-hda-codec-creative.  Accept
   # the module spelling (underscores) as a fallback, and accept the loaded
   # module as a last resort for kernels that do not export the symlink.
   drv_link=$(readlink -f "/sys/class/sound/card$CARD_NUM/device/driver" 2>/dev/null || true)

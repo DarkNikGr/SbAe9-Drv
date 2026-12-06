@@ -6,7 +6,7 @@
 # instead; this conflicts with them. Plain paths, no distro-specific macros,
 # so the same .noarch.rpm installs everywhere.
 %global srcname SbAe9-Drv
-%global modname snd-hda-codec-creative-ae9
+%global modname snd-hda-codec-creative
 # WirePlumber 0.4 reads Lua (main.lua.d), 0.5 only the .conf and warns
 # "Old configuration file detected" for a .lua there: the .lua only where
 # the distribution's WirePlumber is 0.4 (openSUSE Leap 15); Tumbleweed,

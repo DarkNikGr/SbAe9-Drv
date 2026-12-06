@@ -32,7 +32,7 @@ if [ "$DIRECT" = off ] && [ "$RATE" != 48000 ]; then
 	echo "DSP mode plays 48 kHz only; use --direct for RATE=$RATE" >&2
 	exit 1
 fi
-P=/sys/module/snd_hda_codec_creative_ae9/parameters
+P=/sys/module/snd_hda_codec_creative/parameters
 CMD=/sys/kernel/debug/creative_ae9/cmd
 
 restart_pw() { systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber 2>/dev/null; }

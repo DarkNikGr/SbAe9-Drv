@@ -22,7 +22,7 @@
 set -uo pipefail
 
 readonly CARD_ID="ZxR"
-readonly DRIVER="snd-hda-codec-creative-ae9"
+readonly DRIVER="snd-hda-codec-creative"
 readonly DBG_ROOT="/sys/kernel/debug"
 
 # Pin configuration defaults from ctHda.inf PinConfig\11020033.

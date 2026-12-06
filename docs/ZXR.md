@@ -899,7 +899,7 @@ installed Linux `ctefx.bin` and the matching module dependencies locally.
 ```sh
 kernel=$(uname -r)
 scripts/zxr-initramfs-addon.sh "$kernel" "/boot/initrd.img-$kernel" \
-    ./snd-hda-codec-creative-ae9.ko /lib/firmware/ctefx.bin \
+    ./snd-hda-codec-creative.ko /lib/firmware/ctefx.bin \
     /tmp/zxr-acm.cpio
 ```
 

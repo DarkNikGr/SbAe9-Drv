@@ -742,7 +742,7 @@ static void ae9_pb_start(struct creative_chip *chip, unsigned int rate, u16 form
 		dev_warn(chip->dev, "pcm_rates: no setup for %u Hz, using 48 kHz\n", rate);
 	if (!chip->fx.direct && chip->dsp_primed && !chip->dsp_switch_pending) {
 		creative_ae9_dsp_mode_start(chip, format);
-		creative_ae9_fx_unmute(chip);	/* Windows: at every stream start */
+		creative_fx_unmute(chip);	/* Windows: at every stream start */
 		return;
 	}
 	if (dac_start_skip && chip->dac_start_key == ((r + 1) | hp << 8)) {
@@ -785,7 +785,7 @@ void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
 		return;
 	}
 	ae9_pb_stop_block(chip);
-	creative_ae9_fx_unmute(chip);	/* Windows: and stop */
+	creative_fx_unmute(chip);	/* Windows: and stop */
 }
 
 /* ------------------------------------------------------------------ */

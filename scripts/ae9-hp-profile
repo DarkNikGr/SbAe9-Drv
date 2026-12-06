@@ -62,7 +62,7 @@ GRID = 8192          # design grid (FFT size)
 CHIP_ADDR = 0x40000
 HP_SUB = 'creative-ae9/hp'
 CONF = '/etc/modprobe.d/creative-ae9-hp.conf'
-PARAM = '/sys/module/snd_hda_codec_creative_ae9/parameters/hp_custom'
+PARAM = '/sys/module/snd_hda_codec_creative/parameters/hp_custom'
 SLOTS = 4
 NAME_MAX = 40        # bytes (UTF-8), as the driver counts
 CREATIVE_KEYS = {k.lower() for k in (
@@ -380,7 +380,7 @@ def write_slots(slots):
         with open(CONF, 'w') as f:
             f.write('# Written by ae9-hp-profile: the AE-9\'s custom headphone profiles\n'
                     f'# (slot = position; KEY loads firmware {HP_SUB}/KEY.bin)\n'
-                    f'options snd-hda-codec-creative-ae9 hp_custom="{val}"\n')
+                    f'options snd-hda-codec-creative hp_custom="{val}"\n')
     except PermissionError:
         die(f'no permission to write {CONF}; run it with sudo')
     except OSError as e:
@@ -487,7 +487,7 @@ def card_ids(sysfs='/sys'):
         cards = []
     for c in cards:
         drv = os.path.basename(os.path.realpath(os.path.join(base, c, 'device/driver')))
-        if drv != 'snd-hda-codec-creative-ae9':
+        if drv != 'snd-hda-codec-creative':
             continue
         try:
             ids.append(open(os.path.join(base, c, 'id')).read().strip())

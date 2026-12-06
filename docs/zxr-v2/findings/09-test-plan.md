@@ -55,7 +55,7 @@ Disclosures:
 | Item | Value | Consequence for tests |
 |---|---|---|
 | `/proc/asound/cards` | `2 [ZxR]`, `3 [AE9]` | suite must keep addressing only `ZxR` (already does) |
-| driver | `snd-hda-codec-creative-ae9`, version `0.14.0-zxr` | as expected |
+| driver | `snd-hda-codec-creative`, version `0.14.0-zxr` | as expected |
 | PCMs | `0p 0c 1p 2c 3c 4p 5p 6c` | all eight present; DBpro was seen at probe |
 | mixer elements | 67 total = 63 `MIXER` + 3 `PCM` + 1 `CARD` (`amixer contents`) | exact-inventory test target |
 | simple controls | 54 (`amixer scontrols`) | `Capture Volume`+`Capture Switch` merge to `Capture`; `Mic Gain Capture Volume` → `Mic Gain`; `* Volume` suffixes stripped |
@@ -994,9 +994,9 @@ They are **off by default**; CI runs them on a dedicated box only.
      (the two helper units are what `scripts/ae9-reload.sh:34` stops too)
   2. `sudo systemctl stop alsa-state`
   3. `sudo fuser -v /dev/snd/*` (expect no holder; if any, stop it or SKIP)
-  4. `sudo modprobe -r snd_hda_codec_creative_ae9`
+  4. `sudo modprobe -r snd_hda_codec_creative`
      (if EBUSY: report and SKIP)
-  5. `sudo modprobe snd_hda_codec_creative_ae9`
+  5. `sudo modprobe snd_hda_codec_creative`
   6. wait for `ZxR` in `/proc/asound/cards` (≤90 s)
   7. assert the T-A7 Linux defaults
   8. restore the pre-test snapshot with `amixer` writes (names are
@@ -1279,7 +1279,7 @@ result is unchanged when the new flags are off.
   `restore_all`; if a privileged test is interrupted after `modprobe -r`,
   the next run’s preflight will FAIL (no card) — acceptable and
   visible, but docs must say “if the card is missing after an aborted
-  reload, run `sudo modprobe snd-hda-codec-creative-ae9`”.
+  reload, run `sudo modprobe snd-hda-codec-creative`”.
 - **Locale:** use exit codes and `amixer cget` values only. The helper
   `journal_has` uses driver English strings, which are not localized.
 - **Pacing:** `pace` after every control write that can reach the DSP
@@ -1425,7 +1425,7 @@ Expected output is in §1.
 
 ### 9.4 Commands that are explicitly **not** allowed unattended
 
-- `modprobe -r snd_hda_codec_creative_ae9` (also unbinds the AE-9) —
+- `modprobe -r snd_hda_codec_creative` (also unbinds the AE-9) —
   only `--with-reload`.
 - `rtcwake -m mem` / `echo mem > /sys/power/state` — only
   `--with-suspend`.

@@ -13,7 +13,7 @@ module=$(realpath -e -- "$3")
 firmware=$(realpath -e -- "$4")
 output=$(realpath -m -- "$5")
 scripts=$(dirname -- "$(realpath -- "$0")")
-driver=snd-hda-codec-creative-ae9
+driver=snd-hda-codec-creative
 
 [[ $(modinfo -F vermagic "$module") == "$kernel "* ]]
 [[ $(modinfo -F depends "$module") == snd,snd-pcm,snd-hda-core ]]
@@ -46,9 +46,9 @@ install -m 0644 "$module" "$modules/$driver.ko"
 # Use kmod to interpret the host's enabled/parked AE options at early probe.
 modprobe -c | awk '
 	{ name = $2; gsub(/-/, "_", name) }
-	name ~ /^(snd_hda_codec_creative_ae9|soundcore|snd|snd_timer|snd_pcm|snd_hda_core)$/ {
+	name ~ /^(snd_hda_codec_creative|soundcore|snd|snd_timer|snd_pcm|snd_hda_core)$/ {
 		if ($1 == "blacklist" || ($1 == "install" &&
-		    (name == "snd_hda_codec_creative_ae9" || $3 ~ /(^|\/)(true|false)$/))) {
+		    (name == "snd_hda_codec_creative" || $3 ~ /(^|\/)(true|false)$/))) {
 			print "Early probe conflicts with local kmod policy for " $2 > "/dev/stderr"
 			exit 1
 		}

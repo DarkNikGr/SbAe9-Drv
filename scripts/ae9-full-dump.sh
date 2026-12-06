@@ -57,7 +57,7 @@ if [ -n "${AE9_DUMP_DIR:-}" ]; then LOGS=$AE9_DUMP_DIR
 elif [ -d "$REPO/.tmp" ]; then LOGS=$REPO/.tmp/logs	# a development checkout
 else LOGS=$H/ae9-dumps; fi
 CMD=/sys/kernel/debug/creative_ae9/cmd
-P=/sys/module/snd_hda_codec_creative_ae9/parameters
+P=/sys/module/snd_hda_codec_creative/parameters
 [ -e "$CMD" ] || { echo "driver not loaded or no debugfs ($CMD)" >&2; exit 1; }
 # debugfs there but not usable: kernel lockdown (Secure Boot) refuses every
 # open, root's too. The rest of the dump (ALSA, PipeWire, the log) still runs.
@@ -97,12 +97,12 @@ redact() {
 # PCI name PipeWire uses (alsa_output.pci-0000_06_00.0.*)
 SCARD="" ID=AE9 CARDS=()
 for c in /sys/class/sound/card[0-9]*; do
-	[ "$(basename "$(readlink -f "$c/device/driver" 2>/dev/null)")" = snd-hda-codec-creative-ae9 ] || continue
+	[ "$(basename "$(readlink -f "$c/device/driver" 2>/dev/null)")" = snd-hda-codec-creative ] || continue
 	CARDS+=("${c##*/}")
 done
 # every card the driver runs, also one that failed to register with ALSA
 FUNCS=()
-for c in /sys/bus/pci/drivers/snd-hda-codec-creative-ae9/*:*:*.*; do
+for c in /sys/bus/pci/drivers/snd-hda-codec-creative/*:*:*.*; do
 	[ -e "$c" ] && FUNCS+=("${c##*/}")
 done
 # the card the debugfs files (state, cmd) act on: the driver points them at
@@ -177,7 +177,7 @@ ae9pci=$(basename "$DEV" | tr : _)
 
 {
 echo "# $BOARD full dump $(date -Is), kernel $(uname -r), card $ID ${SCARD:-(not registered)}"
-echo "# driver $(cat /sys/module/snd_hda_codec_creative_ae9/version) $(cat /sys/module/snd_hda_codec_creative_ae9/srcversion)"
+echo "# driver $(cat /sys/module/snd_hda_codec_creative/version) $(cat /sys/module/snd_hda_codec_creative/srcversion)"
 if [ ${#FUNCS[@]} -gt 1 ]; then
 	printf '# the driver runs %d cards (%d registered):' ${#FUNCS[@]} ${#CARDS[@]}
 	for c in "${CARDS[@]}"; do printf ' %s (%s, %s)' "$(cat /sys/class/sound/$c/id)" "$c" "$(pci_of $c)"; done
@@ -486,7 +486,7 @@ drvlines() {
 			me != "" && substr($0, RSTART + 13, RLENGTH - 14) != me {next} {print}' |
 	grep -vE "hu_debug|head unit: volume|dbg (verb|dacr)" |
 	sed -E 's/^([0-9T:-]+)[.,]([0-9]{3})[0-9]*[+-][0-9:]+ (kernel: )?/\1.\2 /
-		s/^([^ ]+ |\[ *[0-9.]+\] )snd-hda-codec-creative-ae9 '"${PCI:-none}"': /\1/'
+		s/^([^ ]+ |\[ *[0-9.]+\] )snd-hda-codec-creative '"${PCI:-none}"': /\1/'
 }
 jl=$(journalctl -k -b -o short-iso-precise --no-hostname --no-pager 2>/dev/null | drvlines)
 if [ -n "$jl" ]; then
@@ -502,7 +502,7 @@ fi
 chown "$U": "$OUT"
 # a line in the kernel log (dmesg / journalctl -k), so a later log shows
 # that a dump was taken, when, and where it went
-echo "<5>ae9-full-dump: saved ${OUT##*/} (driver $(cat /sys/module/snd_hda_codec_creative_ae9/version 2>/dev/null) $(cat /sys/module/snd_hda_codec_creative_ae9/srcversion 2>/dev/null))" > /dev/kmsg 2>/dev/null
+echo "<5>ae9-full-dump: saved ${OUT##*/} (driver $(cat /sys/module/snd_hda_codec_creative/version 2>/dev/null) $(cat /sys/module/snd_hda_codec_creative/srcversion 2>/dev/null))" > /dev/kmsg 2>/dev/null
 [ $REPORT = 1 ] || { echo "saved $OUT"; exit 0; }
 
 # --report: what the issue checklist asks for, beside the dump
@@ -513,9 +513,9 @@ uname -r
 grep -E "^(PRETTY_NAME|VERSION_ID)=" /etc/os-release 2>/dev/null
 echo "--- driver"
 for f in version srcversion; do
-	printf '%-11s %s\n' $f "$(cat /sys/module/snd_hda_codec_creative_ae9/$f 2>/dev/null)"
+	printf '%-11s %s\n' $f "$(cat /sys/module/snd_hda_codec_creative/$f 2>/dev/null)"
 done
-printf '%-11s %s\n' file "$(modinfo -n snd-hda-codec-creative-ae9 2>/dev/null)"
+printf '%-11s %s\n' file "$(modinfo -n snd-hda-codec-creative 2>/dev/null)"
 echo "--- install"
 command -v dkms >/dev/null && dkms status 2>/dev/null | grep -i ae9
 command -v rpm >/dev/null && rpm -qa 2>/dev/null | grep -i creative-ae9

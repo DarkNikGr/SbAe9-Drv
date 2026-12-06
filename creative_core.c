@@ -37,7 +37,7 @@
 MODULE_AUTHOR("3xHelix");
 MODULE_DESCRIPTION(CREATIVE_AE9_DRV_DESC);
 MODULE_LICENSE("GPL");
-MODULE_VERSION(CREATIVE_AE9_DRV_VERSION);
+MODULE_VERSION(CREATIVE_DRV_VERSION);
 
 #define CREATIVE_SUBSYS_ZXR_PCI	0x0033	/* ctHda.inf: SUBSYS_00331102 */
 
@@ -1986,7 +1986,7 @@ static void creative_ae9_dsp_switch_work(struct work_struct *w)
 	chip->dsp_switch_pending = false;
 	dev_info(chip->dev, "SBX: switching the running stream to DSP mode (after %u ms)\n",
 		 AE9_DSP_SWITCH_MS);
-	creative_ae9_fx_restore(chip);	/* DSP mode + the SBX profile */
+	creative_fx_restore(chip);	/* DSP mode + the SBX profile */
 }
 
 /*
@@ -2881,7 +2881,7 @@ static int creative_dbg_state_show(struct seq_file *m, void *v)
 	if (!chip)
 		return -ENODEV;
 
-	seq_printf(m, "driver %s, %s bridge (%04x:%04x)\n", CREATIVE_AE9_DRV_VERSION,
+	seq_printf(m, "driver %s, %s bridge (%04x:%04x)\n", CREATIVE_DRV_VERSION,
 		   ae9_bridge_name(chip),
 		   chip->pci->bus->self ? chip->pci->bus->self->vendor : 0,
 		   chip->pci->bus->self ? chip->pci->bus->self->device : 0);
@@ -3611,7 +3611,7 @@ static void creative_ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	creative_ae9_dsd_abort(chip, "output switch");
 	creative_ae9_hu_route(chip, hp);
 	chip->hu_output = hp;
-	creative_ae9_fx_output_changed(chip);	/* headphone profile back on */
+	creative_fx_output_changed(chip);	/* headphone profile back on */
 	chip->hu_name_until = chip->hu_ticks + HU_SP_TICKS;
 	creative_ae9_hu_label(chip);
 	creative_ae9_hu_apply_volume(chip);
@@ -3677,7 +3677,7 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 
 	if (chip->hu_sbx_press) {
 		chip->hu_sbx_press = false;
-		creative_ae9_fx_sbx_toggle(chip);
+		creative_fx_sbx_toggle(chip);
 	}
 	if (chip->hu_display_to >= 0) {
 		bool on = chip->hu_display_to;
@@ -3754,7 +3754,7 @@ static void creative_ae9_hu_update(struct creative_chip *chip, int steps,
 		if (chip->hu_output &&
 		    chip->lo_virt_phys != ae9_lo_virt_on(chip)) {
 			creative_ae9_hu_jack(chip, ae9_lo_virt_on(chip));
-			creative_ae9_fx_output_changed(chip);	/* Windows' pass B */
+			creative_fx_output_changed(chip);	/* Windows' pass B */
 			dev_info(chip->dev, "head unit: headphones on the %s\n",
 				 chip->lo_virt_phys ? "card's RCA out (Line Out Virtualization)" :
 				 "headphone jack");
@@ -5283,7 +5283,7 @@ static int creative_ae9_hw_bringup(struct creative_chip *chip)
 			 loop_val ? " <-- AUDIO LOOP ALIVE!" : " (dead)");
 	}
 
-	creative_ae9_fx_dsp_reset(chip);	/* fresh DSP: upload latch, first-failure log */
+	creative_fx_dsp_reset(chip);	/* fresh DSP: upload latch, first-failure log */
 	chip->cv.mon_used = false;	/* fresh DSP: the mic tap route is fresh too */
 	fret = creative_dsp_load_firmware(chip);
 	creative_ae9_bridge_log(chip, "after firmware download");
@@ -5544,8 +5544,8 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 	 */
 	INIT_DELAYED_WORK(&chip->dsp_switch_work, creative_ae9_dsp_switch_work);
 	INIT_WORK(&chip->pb_restart_work, creative_ae9_pb_restart_work);
-	INIT_DELAYED_WORK(&chip->hp_work, creative_ae9_fx_hp_work);
-	INIT_DELAYED_WORK(&chip->spk_follow_work, creative_ae9_fx_spk_follow_work);
+	INIT_DELAYED_WORK(&chip->hp_work, creative_fx_hp_work);
+	INIT_DELAYED_WORK(&chip->spk_follow_work, creative_fx_spk_follow_work);
 	INIT_DELAYED_WORK(&chip->acm_work, creative_ae9_acm_work);
 	INIT_DELAYED_WORK(&chip->hb_work, creative_ae9_hb_work);
 	INIT_DELAYED_WORK(&chip->dsd_mute_work, creative_ae9_dsd_mute_work);
@@ -5613,9 +5613,9 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 		snd_ctl_add(chip->card, snd_ctl_new1(&mic_level_control, chip));
 	if (ae9_has(chip, AE9_CAP_ES9038))
 		snd_ctl_add(chip->card, snd_ctl_new1(&dac_filter_control, chip));
-	creative_ae9_fx_init(chip);
+	creative_fx_init(chip);
 	if (ae9_has(chip, AE9_CAP_SBX))
-		creative_ae9_fx_controls_add(chip);
+		creative_fx_controls_add(chip);
 	chip->cv.sent_voicefx = chip->cv.sent_miceq = -1;
 	if (ae9_has(chip, AE9_CAP_CV))
 		creative_ae9_cv_controls_add(chip);
@@ -5693,7 +5693,7 @@ static int creative_ae9_probe(struct pci_dev *pdev,
 
 err_card:
 	creative_ae9_set_unloading(chip);
-	creative_ae9_fx_remove(chip);
+	creative_fx_remove(chip);
 	/* works first: dead_work walks the PCMs snd_card_free frees */
 	creative_ae9_stop_works(chip);
 	snd_card_free(chip->card);
@@ -6008,7 +6008,7 @@ static void creative_ae9_remove(struct pci_dev *pdev)
 
 	creative_ae9_set_unloading(chip);
 	/* fx_remove first: after it an hp_custom write can't queue hp_work */
-	creative_ae9_fx_remove(chip);
+	creative_fx_remove(chip);
 	creative_ae9_stop_works(chip);
 	debugfs_remove_recursive(chip->dbg_dir);
 
@@ -6198,7 +6198,7 @@ static void creative_ae9_resume_work(struct work_struct *work)
 		creative_ae9_cv_apply(chip);
 	if (chip->cv.monitor)
 		creative_ae9_mic_monitor_apply(chip);
-	creative_ae9_fx_defer(chip);
+	creative_fx_defer(chip);
 
 	snd_power_change_state(chip->card, SNDRV_CTL_POWER_D0);
 	dev_info(chip->dev, "resume: done after %u attempt(s), restoring output %s\n",

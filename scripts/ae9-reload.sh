@@ -28,8 +28,8 @@
 # A reload doesn't fix everything: when the card's DSP won't start again,
 # only a full power-off does (PSU switch or unplug for 15-30 s).
 set -u
-MOD=snd-hda-codec-creative-ae9
-SYSMOD=/sys/module/snd_hda_codec_creative_ae9
+MOD=snd-hda-codec-creative
+SYSMOD=/sys/module/snd_hda_codec_creative
 OURS=(ae9-headroom.service sbae9-sbc-encoder.service)
 PW=(pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service)
 SYS=(alsa-state.service)

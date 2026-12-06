@@ -1,7 +1,7 @@
 # ZxR speaker-tuning hardware test
 
 Date: 2026-12-04  
-Card: `ZxR` (card 4), driver `snd-hda-codec-creative-ae9`,
+Card: `ZxR` (card 4), driver `snd-hda-codec-creative`,
 loaded module version `0.14.0`  
 Harness: `/home/darknik/work/zxr-spk-hwtest.py`  
 Captures: `/tmp/opencode/zxr-spk-hwtest-all/` (WAV files kept)
@@ -168,8 +168,8 @@ The only new `ZxR` lines were the expected DBpro line-in pin mute/unmute
 messages produced at capture prepare, for example:
 
 ```
-snd-hda-codec-creative-ae9 0000:2f:00.0: ZxR line-in: pin 0x11 muted (0x0); no accessible gain
-snd-hda-codec-creative-ae9 0000:2f:00.0: ZxR line-in: pin 0x11 unmuted (0x24); no accessible gain
+snd-hda-codec-creative 0000:2f:00.0: ZxR line-in: pin 0x11 muted (0x0); no accessible gain
+snd-hda-codec-creative 0000:2f:00.0: ZxR line-in: pin 0x11 unmuted (0x24); no accessible gain
 ```
 
 A filtered query for warnings/errors was empty:

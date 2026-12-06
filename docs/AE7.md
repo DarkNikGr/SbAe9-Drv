@@ -231,7 +231,7 @@ If you ran one of the AE-7 test kits:
    `ae7-kit` udev rules, the boot-load file and the kit's safe-volume files)
    and removes them. It also offers to remove the kit's hand-copied module
    in `/lib/modules/$(uname -r)/updates/` and runs `depmod`. Afterwards
-   `modinfo -n snd-hda-codec-creative-ae9` should point at the package's or
+   `modinfo -n snd-hda-codec-creative` should point at the package's or
    DKMS's copy (one install method per machine:
    [INSTALL-FROM-SOURCE.md](INSTALL-FROM-SOURCE.md#one-install-method-per-machine)).
 3. Turn the AE-7 on: `sudo ae9-ae7-enable` (step 3 above).

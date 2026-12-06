@@ -2,16 +2,14 @@
 # Copyright (c) 2026 3xHelix
 # Creative Sound Blaster AE-9 HDA controller module
 
-snd-hda-codec-creative-ae9-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o creative_ae9_fx.o creative_seq.o creative_seq_run.o
-# The Sound Blaster AE-7 (experimental, opt-in with the option ae7=1) is in
-# every build: creative_ae7_core.c, _fx.c, _pcm.c, _seq.c and _run.c (with
-# creative_ae7.h) are compiled as part of creative_ae9_core.c, _fx.c,
-# _pcm.c, _seq.c and _seq_run.c, which #include them at their end (kbuild
-# tracks them as those objects' dependencies). Every source file listed
-# here and there must be in the module's source tree (DKMS, packages).
-# The experimental ZxR sources are included in the same way.
+snd-hda-codec-creative-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o creative_fx.o creative_seq.o creative_seq_run.o
+# Card sources live under cards/: the AE-7 (cards/ae/ae7) and the ZxR
+# (cards/z/zxr) are included by the generic objects they extend (the unity
+# build), and kbuild tracks them as dependencies through the card includes.
+# Every source file under cards/ must be in the module's source tree
+# (DKMS, packages).
 
-obj-m += snd-hda-codec-creative-ae9.o
+obj-m += snd-hda-codec-creative.o
 
 # card sources live under cards/ but are included by the root objects
 ccflags-y += -I$(src)

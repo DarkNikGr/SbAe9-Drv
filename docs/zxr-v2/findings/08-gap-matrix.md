@@ -500,7 +500,7 @@ amixer -c ZxR cget name='Rear RCA In Mute Switch'
 cat /proc/asound/ZxR/pcm*/info
 cat /proc/asound/ZxR/pcm0c/sub0/hw_params
 lspci -nnk -d 1102:0012
-modinfo -F version snd_hda_codec_creative_ae9
+modinfo -F version snd_hda_codec_creative
 ```
 
 Windows evidence offsets (file offsets in

@@ -2,7 +2,7 @@
 #
 # zxr-micmon-test.sh - hardware Mic Monitor test for the Sound Blaster ZxR
 #
-# The ZxR driver ("snd-hda-codec-creative-ae9") implements the Windows-style
+# The ZxR driver ("snd-hda-codec-creative") implements the Windows-style
 # "Mic Monitor Playback Switch": the DSP mixes the mic into the selected DSP
 # output with no host round trip.  This script checks the feature build, runs
 # an objective on/off comparison through the available capture paths, and
@@ -219,14 +219,14 @@ preflight() {
 	driver_link="/sys/class/sound/card${card_num}/device/driver"
 	driver=$(basename "$(readlink -f "$driver_link" 2>/dev/null)" 2>/dev/null)
 	pci=$(basename "$(readlink -f "/sys/class/sound/card${card_num}/device" 2>/dev/null)" 2>/dev/null)
-	if [ "$driver" != 'snd-hda-codec-creative-ae9' ]; then
-		printf 'FAIL: driver is "%s", expected "snd-hda-codec-creative-ae9".\n' "${driver:-unknown}"
+	if [ "$driver" != 'snd-hda-codec-creative' ]; then
+		printf 'FAIL: driver is "%s", expected "snd-hda-codec-creative".\n' "${driver:-unknown}"
 		return 1
 	fi
 	printf 'PASS: driver %s at %s\n' "$driver" "${pci:-unknown PCI address}"
 
 	if command -v modinfo >/dev/null 2>&1; then
-		modver=$(modinfo -F version snd-hda-codec-creative-ae9 2>/dev/null |
+		modver=$(modinfo -F version snd-hda-codec-creative 2>/dev/null |
 			head -n 1)
 		[ -n "$modver" ] && printf '      module version: %s\n' "$modver"
 	fi

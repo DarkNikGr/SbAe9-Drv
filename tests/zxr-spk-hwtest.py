@@ -307,13 +307,13 @@ def module_version() -> str:
     # Prefer sysfs: the .ko file can be replaced by a build while the
     # already-loaded module keeps running.
     try:
-        loaded = open("/sys/module/snd_hda_codec_creative_ae9/version",
+        loaded = open("/sys/module/snd_hda_codec_creative/version",
                       encoding="utf-8").read().strip()
         if loaded:
             return loaded
     except OSError:
         pass
-    proc = run(["modinfo", "-F", "version", "snd-hda-codec-creative-ae9"])
+    proc = run(["modinfo", "-F", "version", "snd-hda-codec-creative"])
     return proc.stdout.strip() if proc.returncode == 0 else "unknown"
 
 

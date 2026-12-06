@@ -163,7 +163,7 @@ sudo dnf install creative-ae9
 ```
 
 akmods builds the module for every new kernel; the first build takes about a
-minute (`modinfo -n snd-hda-codec-creative-ae9` shows it once it's there).
+minute (`modinfo -n snd-hda-codec-creative` shows it once it's there).
 
 - **Fedora Atomic** (Silverblue, Kinoite, ...):
   ```sh

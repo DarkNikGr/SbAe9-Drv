@@ -8,4 +8,4 @@
 # database at that moment the card is opened with the generic default.conf.
 # A module reload/bind only emits "add", and the boot "change" pass can
 # lose the race against PipeWire, so match both actions.
-SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*", ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012", ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x0033", DRIVERS=="snd-hda-codec-creative-ae9", ENV{ID_MODEL_FROM_DATABASE}="Sound Blaster ZxR", ENV{ACP_PROFILE_SET}="creative-zxr.conf"
+SUBSYSTEM=="sound", ACTION=="add|change", KERNEL=="card*", ATTRS{vendor}=="0x1102", ATTRS{device}=="0x0012", ATTRS{subsystem_vendor}=="0x1102", ATTRS{subsystem_device}=="0x0033", DRIVERS=="snd-hda-codec-creative", ENV{ID_MODEL_FROM_DATABASE}="Sound Blaster ZxR", ENV{ACP_PROFILE_SET}="creative-zxr.conf"

@@ -996,7 +996,7 @@ static int zxr_dbg_state_show(struct seq_file *m, void *unused)
 	statests = creative_hda_readw(chip, AZX_REG_STATESTS);
 
 	mutex_lock(&chip->zxr_mutex);
-	seq_printf(m, "driver %s, ZxR\n", CREATIVE_AE9_DRV_VERSION);
+	seq_printf(m, "driver %s, ZxR\n", CREATIVE_DRV_VERSION);
 	seq_printf(m, "codecs: STATESTS 0x%04x, mask 0x%x, identified 0x%x\n",
 		   statests, READ_ONCE(chip->codec_mask),
 		   READ_ONCE(chip->codec_ok_mask));

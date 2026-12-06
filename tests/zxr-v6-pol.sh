@@ -38,7 +38,7 @@ set -o pipefail
 
 PROG=${0##*/}
 CARD_ID=${ZXR_CARD_ID:-ZxR}
-MODULE=${ZXR_MODULE:-snd_hda_codec_creative_ae9}
+MODULE=${ZXR_MODULE:-snd_hda_codec_creative}
 EXPECT_FRESH=${ZXR_EXPECT_FRESH_DEFAULTS:-0}
 
 PASS=0

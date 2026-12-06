@@ -332,7 +332,7 @@ static int hp_custom_set(const char *val, const struct kernel_param *kp)
 			       &hp_custom_kc->id);
 	/* a picked custom profile whose slot changed loads again (or goes
 	 * off if its file is gone); hp_work checks, uploads only when idle.
-	 * Queued under the lock: creative_ae9_fx_remove clears the chip
+	 * Queued under the lock: creative_fx_remove clears the chip
 	 * before the remove path cancels the work. */
 	if (chip)
 		mod_delayed_work(chip->wq, &chip->hp_work,
@@ -406,7 +406,7 @@ static bool fx_hp_current(const struct creative_ae9_fx *fx)
 	return gen == fx->hp_loaded_gen;
 }
 
-void creative_ae9_fx_remove(struct creative_chip *chip)
+void creative_fx_remove(struct creative_chip *chip)
 {
 	mutex_lock(&hp_custom_lock);
 	if (hp_custom_chip == chip) {
@@ -444,7 +444,7 @@ u32 fx_f32(s32 num, u32 den)
  * One DSP message, paced (Windows leaves ~3 ms inside a profile switch and
  * ~150 ms between slider steps). Three failures in a row mean the DSP has
  * stopped answering (seen once, 2026-11-03: 747 timeouts until a resume);
- * then nothing more is sent until the next bring-up (creative_ae9_fx_restore).
+ * then nothing more is sent until the next bring-up (creative_fx_restore).
  */
 static int __fx_send(struct creative_chip *chip, u8 mid, u8 req, u32 val,
 		     bool log, bool soft)
@@ -781,7 +781,7 @@ static void fx_unmute_verify(struct creative_chip *chip)
  * Direct Mode doesn't pass the DSP output. Since 0.12.6 (the pcm_unmute
  * option until 0.12.12).
  */
-void creative_ae9_fx_unmute(struct creative_chip *chip)
+void creative_fx_unmute(struct creative_chip *chip)
 {
 	if (chip->fx.direct || !fx_ready(chip) ||
 	    chip->fx.dead || chip->dsp_halted)
@@ -1010,7 +1010,7 @@ static void fx_apply_spk(struct creative_chip *chip)
 
 /* The DSP routing was set up again (switch to DSP mode, bring-up): its
  * "use speaker EQ" is off until the profile block sends it. */
-static void creative_ae9_fx_hp_reset(struct creative_chip *chip)
+static void creative_fx_hp_reset(struct creative_chip *chip)
 {
 	chip->fx.hp_on = false;
 	chip->hp_tries = 0;
@@ -1022,7 +1022,7 @@ static void creative_ae9_fx_hp_reset(struct creative_chip *chip)
  * here: a Direct Mode round trip is router verbs only, the DSP keeps
  * whatever a failed upload left (review B1, note 56a).
  */
-void creative_ae9_fx_dsp_reset(struct creative_chip *chip)
+void creative_fx_dsp_reset(struct creative_chip *chip)
 {
 	chip->fx.hp_on = false;
 	chip->fx.hp_loaded = 0;
@@ -1038,12 +1038,12 @@ void creative_ae9_fx_dsp_reset(struct creative_chip *chip)
 
 /* After a bring-up (probe or resume) the DSP is back at its startup state:
  * effects off, speaker config 8. Only SBX on needs sending again. */
-void creative_ae9_fx_restore(struct creative_chip *chip)
+void creative_fx_restore(struct creative_chip *chip)
 {
 	chip->fx.dead = chip->dsp_halted;	/* halted itself in the startup tail */
 	chip->fx.fails = 0;
 	chip->fx.hp_loaded = 0;		/* the DSP was reset */
-	creative_ae9_fx_hp_reset(chip);
+	creative_fx_hp_reset(chip);
 	if (chip->fx.direct)
 		return;
 	creative_ae9_dsp_mode(chip, true);
@@ -1055,17 +1055,17 @@ void creative_ae9_fx_restore(struct creative_chip *chip)
  * state. Don't switch now (no stream has run yet, see dsp_switch_work):
  * the next stream starts direct and is switched live once it runs.
  */
-void creative_ae9_fx_defer(struct creative_chip *chip)
+void creative_fx_defer(struct creative_chip *chip)
 {
 	chip->fx.dead = chip->dsp_halted;	/* halted itself in the startup tail */
 	chip->fx.fails = 0;
 	chip->fx.hp_loaded = 0;		/* the DSP was reset */
-	creative_ae9_fx_hp_reset(chip);
+	creative_fx_hp_reset(chip);
 	if (!chip->fx.direct)
 		chip->dsp_switch_pending = true;
 }
 
-void creative_ae9_fx_init(struct creative_chip *chip)
+void creative_fx_init(struct creative_chip *chip)
 {
 	struct creative_ae9_fx *fx = &chip->fx;
 	unsigned int i;
@@ -1102,7 +1102,7 @@ static bool fx_live_spk(struct creative_chip *chip)
 	       !chip->dsp_switch_pending;
 }
 
-void creative_ae9_fx_hp_work(struct work_struct *w)
+void creative_fx_hp_work(struct work_struct *w)
 {
 	struct creative_chip *chip = container_of(to_delayed_work(w),
 						  struct creative_chip, hp_work);
@@ -1540,7 +1540,7 @@ static int fx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
  * 2.1) becomes 5.1; back on a 2-channel stream, 5.1 becomes 2.1. 4.0 and
  * 4.1 are the user's choice and stay. Mixers and SbAe9-SBC get notified.
  */
-void creative_ae9_fx_spk_follow_work(struct work_struct *w)
+void creative_fx_spk_follow_work(struct work_struct *w)
 {
 	struct creative_chip *chip = container_of(to_delayed_work(w),
 						  struct creative_chip, spk_follow_work);
@@ -1553,10 +1553,10 @@ void creative_ae9_fx_spk_follow_work(struct work_struct *w)
 	if (!ss || !ss->runtime || ss->runtime->state != SNDRV_PCM_STATE_RUNNING ||
 	    ss->runtime->channels != chip->spk_follow_ch)
 		return;
-	creative_ae9_fx_spk_follow(chip, chip->spk_follow_ch);
+	creative_fx_spk_follow(chip, chip->spk_follow_ch);
 }
 
-void creative_ae9_fx_spk_follow(struct creative_chip *chip, unsigned int channels)
+void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels)
 {
 	struct creative_ae9_fx *fx = &chip->fx;
 	unsigned int want = fx->spk, i;
@@ -1597,7 +1597,7 @@ void creative_ae9_fx_spk_follow(struct creative_chip *chip, unsigned int channel
  * (2026-11-08 09:44 and 10:12, notes 56b/56c; cleared by the next SBX
  * toggle). So: the whole profile again, inside its mute (fx_apply_all).
  */
-void creative_ae9_fx_output_changed(struct creative_chip *chip)
+void creative_fx_output_changed(struct creative_chip *chip)
 {
 	if (!fx_live_spk(chip))
 		return;
@@ -1608,7 +1608,7 @@ void creative_ae9_fx_output_changed(struct creative_chip *chip)
  * The head unit's SBX button: the same as flipping "SBX Switch", and only
  * with Direct Mode off. With Direct Mode on it does nothing.
  */
-void creative_ae9_fx_sbx_toggle(struct creative_chip *chip)
+void creative_fx_sbx_toggle(struct creative_chip *chip)
 {
 	struct creative_ae9_fx *fx = &chip->fx;
 	unsigned int i;
@@ -1717,7 +1717,7 @@ static const struct snd_kcontrol_new hp_virt_control = {
 	.put = hp_virt_put,
 };
 
-int creative_ae9_fx_controls_add(struct creative_chip *chip)
+int creative_fx_controls_add(struct creative_chip *chip)
 {
 	snd_ctl_add(chip->card, snd_ctl_new1(&hp_virt_control, chip));
 	char name[SNDRV_CTL_ELEM_ID_NAME_MAXLEN];

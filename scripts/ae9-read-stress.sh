@@ -42,7 +42,7 @@ for i in $(seq 1 $N); do
 	echo "chipior $ADDR" > $CMD
 	sed -n "s/.*=\(0x[0-9a-f]*\) ret=\(.*\)/\1 ret=\2/p" $CMD
 done | sort | uniq -c | sort -rn | {
-	echo "# $N reads of $ADDR, $(date -Is), kernel $(uname -r), driver $(cat /sys/module/snd_hda_codec_creative_ae9/version 2>/dev/null)"
+	echo "# $N reads of $ADDR, $(date -Is), kernel $(uname -r), driver $(cat /sys/module/snd_hda_codec_creative/version 2>/dev/null)"
 	echo "# streams running: ${playing:-none}"
 	cat
 }

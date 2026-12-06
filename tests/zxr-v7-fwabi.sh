@@ -39,7 +39,7 @@ set -o pipefail
 
 PROG=${0##*/}
 CARD_ID=${ZXR_CARD_ID:-ZxR}
-MOD=snd-hda-codec-creative-ae9
+MOD=snd-hda-codec-creative
 PARAM_DIR=/sys/module/$MOD/parameters
 WINFW_MAIN=/lib/firmware/creative-zxr/ctefx-win.bin
 WINFW_OVERLAY=/lib/firmware/creative-zxr/ctefx-win-overlay.bin

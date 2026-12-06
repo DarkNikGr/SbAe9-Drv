@@ -24,7 +24,7 @@ fi
 SRC=$(cd "$SRC" && pwd)
 VER=$(sed -n 's/^#define CREATIVE_AE9_DRV_VERSION[[:space:]]*"\(.*\)"/\1/p' "$SRC/creative_ae9.h")
 [ -n "$VER" ] || { echo "no version in $SRC/creative_ae9.h" >&2; exit 1; }
-MOD=snd-hda-codec-creative-ae9
+MOD=snd-hda-codec-creative
 PKG=creative-ae9-dkms
 R=$T/root
 

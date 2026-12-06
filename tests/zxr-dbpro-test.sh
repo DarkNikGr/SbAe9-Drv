@@ -38,8 +38,8 @@ set -u
 set -o pipefail
 
 PROG=${0##*/}
-DRIVER=snd-hda-codec-creative-ae9
-MOD_SYS=/sys/module/snd_hda_codec_creative_ae9
+DRIVER=snd-hda-codec-creative
+MOD_SYS=/sys/module/snd_hda_codec_creative
 DBG_ROOT=/sys/kernel/debug
 SESSION=${ZXR_DBPRO_SESSION:-/tmp/zxr-dbpro-test}
 
@@ -517,8 +517,8 @@ EOF
 		cat <<EOF
 Reload the driver (the ZxR is auto-detected; no zxr= option is needed):
   systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
-  sudo modprobe -r snd-hda-codec-creative-ae9
-  sudo modprobe snd-hda-codec-creative-ae9
+  sudo modprobe -r snd-hda-codec-creative
+  sudo modprobe snd-hda-codec-creative
   systemctl --user start pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
   # if modprobe -r says the module is in use, stop the apps/services that hold
   # the card first; 'ae9-reload --check' lists them (no sudo).

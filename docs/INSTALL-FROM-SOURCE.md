@@ -106,7 +106,7 @@ loads early, the boot wiring and the ZxR firmware.
 
 ```sh
 make -C /lib/modules/$(uname -r)/build M=$(pwd) modules
-sudo cp snd-hda-codec-creative-ae9.ko /lib/modules/$(uname -r)/extra/ && sudo depmod -a
+sudo cp snd-hda-codec-creative.ko /lib/modules/$(uname -r)/extra/ && sudo depmod -a
 ```
 
 On a clang-built kernel (XanMod, CachyOS...; `grep CONFIG_CC_IS_CLANG
@@ -293,7 +293,7 @@ says so: only a power-off helps then. By hand:
 ```sh
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber
 sudo systemctl stop alsa-state          # alsactl holds the control device
-sudo modprobe -r snd-hda-codec-creative-ae9 && sudo modprobe snd-hda-codec-creative-ae9
+sudo modprobe -r snd-hda-codec-creative && sudo modprobe snd-hda-codec-creative
 sleep 25; speaker-test -D hw:AE9 -c 2 -r 48000 -F S32_LE -t sine -l 2
 sudo systemctl start alsa-state; systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber
 ```

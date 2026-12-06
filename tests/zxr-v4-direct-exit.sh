@@ -42,7 +42,7 @@ set -o pipefail
 
 PROG=${0##*/}
 CARD_ID=${ZXR_CARD_ID:-ZxR}
-DRIVER=snd-hda-codec-creative-ae9
+DRIVER=snd-hda-codec-creative
 READ_ONLY=0
 
 PASS=0

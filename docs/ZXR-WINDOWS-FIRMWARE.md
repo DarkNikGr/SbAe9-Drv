@@ -115,7 +115,7 @@ Verify the written files and the segment headers:
 ```
 sha256sum /lib/firmware/creative-zxr/ctefx-win.bin \
           /lib/firmware/creative-zxr/ctefx-win-overlay.bin
-modinfo -p snd-hda-codec-creative-ae9 | grep zxr_winfw
+modinfo -p snd-hda-codec-creative | grep zxr_winfw
 ```
 
 A different layout-matching build is refused unless `--force` is given; it is
@@ -126,8 +126,8 @@ untested.
 Load the module (or reboot) with `zxr_winfw=1`. One-shot:
 
 ```
-sudo modprobe -r snd-hda-codec-creative-ae9
-sudo modprobe snd-hda-codec-creative-ae9 zxr_winfw=1
+sudo modprobe -r snd-hda-codec-creative
+sudo modprobe snd-hda-codec-creative zxr_winfw=1
 ```
 
 `zxr_winfw_abi` defaults to 1, so this runs the Windows ABI steps too. To
@@ -135,13 +135,13 @@ keep only the image and handshake (the earlier experiment, or to isolate a
 regressing ABI step), add `zxr_winfw_abi=0`:
 
 ```
-sudo modprobe snd-hda-codec-creative-ae9 zxr_winfw=1 zxr_winfw_abi=0
+sudo modprobe snd-hda-codec-creative zxr_winfw=1 zxr_winfw_abi=0
 ```
 
 Persistent (keep the file so rollback is one edit):
 
 ```
-echo 'options snd-hda-codec-creative-ae9 zxr_winfw=1' |
+echo 'options snd-hda-codec-creative zxr_winfw=1' |
     sudo tee /etc/modprobe.d/zxr-win-firmware.conf
 ```
 
@@ -184,7 +184,7 @@ Informational readback (not a gate; Windows ZxR does not poll it):
 1. Stop audio.
 2. Remove the option (or set it to 0) and reload:
    `sudo rm /etc/modprobe.d/zxr-win-firmware.conf` (if it was used), then
-   `sudo modprobe -r snd-hda-codec-creative-ae9 && sudo modprobe snd-hda-codec-creative-ae9`.
+   `sudo modprobe -r snd-hda-codec-creative && sudo modprobe snd-hda-codec-creative`.
    To keep the Windows image but drop only the wave-7 ABI steps, load with
    `zxr_winfw=1 zxr_winfw_abi=0` instead.
 3. If the DSP is wedged, the module unload may not recover it. Power-cycle

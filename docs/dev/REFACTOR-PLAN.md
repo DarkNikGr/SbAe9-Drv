@@ -90,7 +90,7 @@ objects. Card files never include an AE-9 file.
 | `creative_ae9_board.c` | `creative_board.c` |
 | `creative_ae7_*` | `cards/ae/ae7/ae7_*` |
 | `creative_zxr_*` | `cards/z/zxr/zxr_*` |
-| module `snd-hda-codec-creative-ae9` | `snd-hda-codec-creative` |
+| module `snd-hda-codec-creative` | `snd-hda-codec-creative` |
 
 The AE-9-only split is the one non-mechanical part: identify the head-unit,
 ES9038, AE-9 mic amp, AE-9 CV and AE-9 DSP blocks and move them into
@@ -135,8 +135,8 @@ suite; never remove a flag that a config/udev file still writes.
 ```sh
 make -j4
 sudo make -C /lib/modules/$(uname -r)/build M=$PWD modules_install
-sudo modprobe -r snd-hda-codec-creative-ae9 2>/dev/null
-sudo modprobe snd-hda-codec-creative-ae9
+sudo modprobe -r snd-hda-codec-creative 2>/dev/null
+sudo modprobe snd-hda-codec-creative
 tests/zxr-acceptance.sh --with-hardware --release-pipewire
 cd ../sbc && python3 -m unittest discover -s tests -q
 ```

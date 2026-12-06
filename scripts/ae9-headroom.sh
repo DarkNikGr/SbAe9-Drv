@@ -50,7 +50,7 @@ try:
     best = None
     for o in json.load(sys.stdin):
         p = (o.get("info") or {}).get("props") or {}
-        if (p.get("alsa.driver_name") != "snd_hda_codec_creative_ae9"
+        if (p.get("alsa.driver_name") != "snd_hda_codec_creative"
                 or p.get("alsa.card_name") != "Sound Blaster AE-9"
                 or p.get("media.class") != "Audio/Sink"):
             continue

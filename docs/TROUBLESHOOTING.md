@@ -98,7 +98,7 @@ echo 0000:05:00.0 | sudo tee /sys/bus/pci/drivers_probe
 ```
 
 A `new_id` entry goes away when the driver is unloaded
-(`sudo modprobe -r snd-hda-codec-creative-ae9`). Before 0.12.16 the driver
+(`sudo modprobe -r snd-hda-codec-creative`). Before 0.12.16 the driver
 didn't check and ran its AE-9 start-up on such a card, writing to the wrong
 registers: if that happened, power off fully once (quick fix 2).
 
@@ -161,7 +161,7 @@ dB). It's harmless: an ordinary volume change, and the driver checks each
 level it sends to the DAC as it does for yours.
 
 **DKMS fails on a clang-built kernel** (XanMod, CachyOS...; the build log
-`/var/lib/dkms/snd-hda-codec-creative-ae9/<version>/build/make.log` says
+`/var/lib/dkms/snd-hda-codec-creative/<version>/build/make.log` says
 `clang: not found` or `clang: command not found`): DKMS builds the driver for
 such a kernel with `LLVM=1`, which runs a plain `clang`. Since 0.13.0, when
 there is none, the build uses the clang version the kernel was built with:
@@ -219,7 +219,7 @@ files to read in `~/ae9-dumps/ae9-report-<time>/` and one
 - Without `--report` (an older version), also include, if you can (each is
   one command):
   - `uname -r` and your distribution;
-  - `modinfo -F version snd-hda-codec-creative-ae9` and `dkms status`
+  - `modinfo -F version snd-hda-codec-creative` and `dkms status`
     (or which package you installed);
   - `ae9-get-firmware --check`;
   - `journalctl -k -b | grep -iE "ae9|AMD-Vi|DMAR|IO_PAGE_FAULT"` (the
@@ -254,7 +254,7 @@ two cards with a Tsi381 bridge (an AE-9 and an AE-7). Only add it if that's
 OK.
 
 For more detail in the kernel log:
-`echo 1 | sudo tee /sys/module/snd_hda_codec_creative_ae9/parameters/debug`
+`echo 1 | sudo tee /sys/module/snd_hda_codec_creative/parameters/debug`
 (see [OPTIONS.md](OPTIONS.md)).
 
 ## Known issues

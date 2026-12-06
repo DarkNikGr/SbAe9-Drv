@@ -293,12 +293,12 @@ Expected masks:
 ### 6.0 Preconditions and safety
 
 * Driver loaded and card registered: `cat /proc/asound/cards` shows `ZxR`;
-  `lsmod | grep creative` shows `snd_hda_codec_creative_ae9`.
+  `lsmod | grep creative` shows `snd_hda_codec_creative`.
 * The ZxR is auto-detected by its PCI/codec IDs; no `zxr=` option is needed on reload.
   Read the current slot with `lspci -D -d 1102:0012` (the address in
   `/etc/modprobe.d/ae0-zxr-override.conf` must match; after moving the card
   to another slot the old address makes the driver skip it). Confirm with
-  `cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr`.
+  `cat /sys/module/snd_hda_codec_creative/parameters/zxr`.
 * PipeWire normally keeps PCM 3 and PCM 6 open. An `arecord` attempt then
   fails with `-EBUSY`, not `-ENODEV`. Stop the user audio stack for the test
   (the script's `--release-pipewire` does this and restarts it) or use the
@@ -377,7 +377,7 @@ script). `rtcwake -m mem -s 5` needs root and is only a user-run command.
 
 The ZxR is opt-in: `ae9_board_lookup()` rejects it unless the module parameter
 `zxr` equals the card's PCI name (`creative_ae9_core.c:323-345`, `:5634-5635`).
-A plain `modprobe snd-hda-codec-creative-ae9` after unload would leave the
+A plain `modprobe snd-hda-codec-creative` after unload would leave the
 card unclaimed (and possibly let `snd_hda_intel` bind it). Always pass
 the PCI/codec IDs (auto-detected).
 
@@ -386,8 +386,8 @@ Stop the holders first (PipeWire keeps the card open), then:
 ```sh
 BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # also cat .../parameters/zxr
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
-sudo modprobe -r snd-hda-codec-creative-ae9
-sudo modprobe snd-hda-codec-creative-ae9
+sudo modprobe -r snd-hda-codec-creative
+sudo modprobe snd-hda-codec-creative
 systemctl --user start pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 ```
 
@@ -496,7 +496,7 @@ does not modify the driver or mixer.
 What it does:
 
 1. **Preflight**: finds the `ZxR` ALSA card under
-   `snd-hda-codec-creative-ae9`, resolves its PCI BDF, checks the module and
+   `snd-hda-codec-creative`, resolves its PCI BDF, checks the module and
    auto-detection, verifies PCI IDs `1102:0012`, and reports PCM 3/6 with
    their names and `subdevices_avail`.
 2. **State snapshot**: reads the debugfs `state` when permitted (root or a

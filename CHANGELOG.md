@@ -619,7 +619,7 @@ Works with SbAe9-SBC v0.22.1 (its DSD switch now writes `pcm_dsd=1` or
 - **Upgrading? If you turned DSD off with SbAe9-SBC v0.22.0,** turn it off
   once more: that version deleted `/etc/modprobe.d/ae9-dsd.conf` to turn it
   off, and with no file 0.12.15 has it on. Switch it off in SBC v0.22.1, or
-  write `options snd-hda-codec-creative-ae9 pcm_dsd=0` to that file. Never
+  write `options snd-hda-codec-creative pcm_dsd=0` to that file. Never
   touched it? Nothing to do, you get DSD.
 - **MPD on `hw:AE9,0` no longer crackles at 44.1 kHz.** With its default
   buffer (500 ms) a 44.1 kHz file got only 2 periods (2 x 11024 frames),
@@ -2064,7 +2064,7 @@ is exactly when you want them, plus a log you can actually read again.
   (Direct Mode, SBX, output switches, mutes) and anything that goes
   wrong. All the per-stream chatter, router details and every single
   volume step went behind a switch:
-  `echo 1 | sudo tee /sys/module/snd_hda_codec_creative_ae9/parameters/debug`
+  `echo 1 | sudo tee /sys/module/snd_hda_codec_creative/parameters/debug`
   brings it all back (2 adds the raw knob/button state), `echo 0` puts it
   away. No reboot needed.
 
@@ -2119,7 +2119,7 @@ and we caught it in the act.
 ### Added
 
 - `hu_debug=1` (can be flipped while running, under
-  `/sys/module/snd_hda_codec_creative_ae9/parameters/`): logs the head
+  `/sys/module/snd_hda_codec_creative/parameters/`): logs the head
   unit's raw button state. It's how this one got caught.
 - The driver now sends the same "output mode" frame Windows sends right
   before each SBX light change (`hu_sbx_mode`, on by default).
@@ -2367,7 +2367,7 @@ High-resolution playback: 96 and 192 kHz.
 
 - **New, opt-in:** playback at 96 kHz and 192 kHz (24-bit), alongside 48 kHz.
   Turn it on with `pcm_rates=1` (in `config/ae9-options.conf`, or at
-  runtime through `/sys/module/snd_hda_codec_creative_ae9/parameters/pcm_rates`),
+  runtime through `/sys/module/snd_hda_codec_creative/parameters/pcm_rates`),
   then let PipeWire use the rates, e.g.
   `pw-metadata -n settings 0 clock.allowed-rates '[ 48000 96000 192000 ]'`
   or `clock.force-rate 96000`. See README -> Using it.

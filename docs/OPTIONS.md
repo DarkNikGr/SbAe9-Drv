@@ -7,13 +7,13 @@ Set an option at load in `/etc/modprobe.d/` (the source tree has a commented
 example, `config/ae9-options.conf`):
 
 ```
-options snd-hda-codec-creative-ae9 hu_auto_switch=1
+options snd-hda-codec-creative hu_auto_switch=1
 ```
 
 Options marked "writable at runtime" can also be changed while the driver
 runs, for example:
-`echo 1 | sudo tee /sys/module/snd_hda_codec_creative_ae9/parameters/debug`.
-The others are read at load only. `modinfo -p snd-hda-codec-creative-ae9`
+`echo 1 | sudo tee /sys/module/snd_hda_codec_creative/parameters/debug`.
+The others are read at load only. `modinfo -p snd-hda-codec-creative`
 lists every option with a one-line description.
 
 The options fall into three groups: settings you may want, overrides for the

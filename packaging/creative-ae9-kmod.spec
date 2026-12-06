@@ -34,7 +34,7 @@ ASMedia).
 Sound Blaster AE-7 support (experimental, opt-in: ae9-ae7-enable in the
 creative-ae9 package).
 
-This package contains the kmod module (snd-hda-codec-creative-ae9).
+This package contains the kmod module (snd-hda-codec-creative).
 
 %prep
 %{?kmodtool_check}
@@ -51,8 +51,8 @@ done
 
 %install
 for kernel_version in %{?kernel_versions}; do
-	install -D -m 755 _kmod_build_${kernel_version%%___*}/snd-hda-codec-creative-ae9.ko \
-		%{buildroot}%{kmodinstdir_prefix}/${kernel_version%%___*}/%{kmodinstdir_postfix}/snd-hda-codec-creative-ae9.ko
+	install -D -m 755 _kmod_build_${kernel_version%%___*}/snd-hda-codec-creative.ko \
+		%{buildroot}%{kmodinstdir_prefix}/${kernel_version%%___*}/%{kmodinstdir_postfix}/snd-hda-codec-creative.ko
 done
 %{?akmod_install}
 

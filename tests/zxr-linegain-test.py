@@ -371,9 +371,9 @@ def main():
         print("FAIL: card id ZxR not found in /proc/asound/cards")
         return 2
     print("card: %d (%s)" % (idx, driver_name(idx) or "?"))
-    print("driver: snd-hda-codec-creative-ae9 loaded: %s" %
+    print("driver: snd-hda-codec-creative loaded: %s" %
           ("yes" if os.path.exists(
-              "/sys/module/snd_hda_codec_creative_ae9") else "no"))
+              "/sys/module/snd_hda_codec_creative") else "no"))
 
     sw_present = next((n for n in MUTE_CONTROLS if control_exists(n)), None)
     if not sw_present:

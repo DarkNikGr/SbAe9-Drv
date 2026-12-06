@@ -131,7 +131,7 @@ first. Unchanged.
 * `docs/ZXR.md`, `CHANGELOG.md` — user-facing notes.
 
 Build: `make -j$(nproc)` against `7.3.6-200.fc44.x86_64`. Module
-`snd-hda-codec-creative-ae9.ko`, 8,865,040 bytes,
+`snd-hda-codec-creative.ko`, 8,865,040 bytes,
 SHA-256 `266632754d0e6ce394cae4a329f477749a60284d0624b9b5fa69c21b5aa56460`.
 `checkpatch.pl` reports 0 errors / 0 warnings.
 

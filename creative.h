@@ -61,8 +61,8 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define writew(v, a)	ae9_writew((v), (a))
 #define writel(v, a)	ae9_writel((v), (a))
 
-#define CREATIVE_AE9_DRV_NAME		"snd-hda-codec-creative-ae9"
-#define CREATIVE_AE9_DRV_VERSION	"0.14.0-zxr"
+#define CREATIVE_AE9_DRV_NAME		"snd-hda-codec-creative"
+#define CREATIVE_DRV_VERSION	"0.14.0-zxr"
 #define CREATIVE_AE9_DRV_DESC		"Creative Sound Blaster AE-9 (and AE-7, experimental) HDA controller"
 
 #define ZXR_CAPTURE_TAG 2
@@ -998,7 +998,7 @@ u32 fx_f32(s32 num, u32 den);
  * debug=0 (default): startup, user actions and problems only. debug=1:
  * also the routine per-stream/per-step detail (command blocks, router,
  * volume steps). debug=2: plus the raw head-unit button state. Writable
- * at runtime: /sys/module/snd_hda_codec_creative_ae9/parameters/debug
+ * at runtime: /sys/module/snd_hda_codec_creative/parameters/debug
  */
 extern unsigned int ae9_debug;
 extern unsigned int ae9_surround;	/* 5.1 (default on) */
@@ -1012,9 +1012,9 @@ u32 creative_ae9_streams_running(struct creative_chip *chip);
 void creative_ae9_corb_scan_unsol(struct creative_chip *chip);
 int creative_dsp_scp_probe(struct creative_chip *chip, unsigned int mid,
 			   unsigned int req, unsigned int count, unsigned int wait_us);
-void creative_ae9_fx_init(struct creative_chip *chip);
-int creative_ae9_fx_controls_add(struct creative_chip *chip);
-void creative_ae9_fx_remove(struct creative_chip *chip);
+void creative_fx_init(struct creative_chip *chip);
+int creative_fx_controls_add(struct creative_chip *chip);
+void creative_fx_remove(struct creative_chip *chip);
 void creative_ae9_cv_apply(struct creative_chip *chip);
 void creative_ae9_cv_route(struct creative_chip *chip, bool on);
 void creative_ae9_cv_down(struct creative_chip *chip);
@@ -1027,16 +1027,16 @@ void creative_ae9_mic_monitor_apply(struct creative_chip *chip);
 #define CREATIVE_PCM_STREAM_TAG	1	/* playback stream tag (converter 0x02 bind) */
 #define AE9_CV_WANT(c)	((c)->cv.on && ((c)->cv.fx[0] || (c)->cv.fx[1] || \
 			 (c)->cv.fx[2] || (c)->cv.miceq || (c)->cv.voicefx))
-void creative_ae9_fx_restore(struct creative_chip *chip);
-void creative_ae9_fx_defer(struct creative_chip *chip);
-void creative_ae9_fx_dsp_reset(struct creative_chip *chip);
-void creative_ae9_fx_sbx_toggle(struct creative_chip *chip);
-void creative_ae9_fx_output_changed(struct creative_chip *chip);
-void creative_ae9_fx_unmute(struct creative_chip *chip);
+void creative_fx_restore(struct creative_chip *chip);
+void creative_fx_defer(struct creative_chip *chip);
+void creative_fx_dsp_reset(struct creative_chip *chip);
+void creative_fx_sbx_toggle(struct creative_chip *chip);
+void creative_fx_output_changed(struct creative_chip *chip);
+void creative_fx_unmute(struct creative_chip *chip);
 void creative_ae9_hu_reroute_request(struct creative_chip *chip);
-void creative_ae9_fx_hp_work(struct work_struct *w);
-void creative_ae9_fx_spk_follow(struct creative_chip *chip, unsigned int channels);
-void creative_ae9_fx_spk_follow_work(struct work_struct *w);
+void creative_fx_hp_work(struct work_struct *w);
+void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels);
+void creative_fx_spk_follow_work(struct work_struct *w);
 void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels);
 void creative_ae9_dsp_switch_kick(struct creative_chip *chip);
 void creative_ae9_dsp_mode(struct creative_chip *chip, bool dsp);

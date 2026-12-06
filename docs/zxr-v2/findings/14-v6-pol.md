@@ -159,7 +159,7 @@ make -j$(nproc)
 ```
 
 Against `7.3.6-200.fc44.x86_64`, GCC. Module
-`snd-hda-codec-creative-ae9.ko`, 8,927,056 bytes, SHA-256
+`snd-hda-codec-creative.ko`, 8,927,056 bytes, SHA-256
 `04495acce5d67276614c749fd169a5c094c12132d61c782b3321ab10de64f772`.
 `checkpatch.pl --strict` on the diff: 0 errors, 0 warnings, 0 checks.
 

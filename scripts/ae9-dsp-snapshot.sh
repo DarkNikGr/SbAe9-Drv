@@ -64,7 +64,7 @@ for s in $(seq 1 $SAMPLES); do
 	[ $s -lt $SAMPLES ] && sleep $GAP
 done
 
-echo "# AE-9 DSP snapshot $(date -Is), kernel $(uname -r), driver $(cat /sys/module/snd_hda_codec_creative_ae9/version 2>/dev/null)"
+echo "# AE-9 DSP snapshot $(date -Is), kernel $(uname -r), driver $(cat /sys/module/snd_hda_codec_creative/version 2>/dev/null)"
 echo "# $(dmesg | grep -oE 'Direct Mode (on|off), SBX (on|off)' | tail -1)"
 echo "# streams running: ${playing:-none}; router table: $([ "$router" = 1 ] && echo included || echo skipped)"
 # A register where one sample in the middle differs and all the others

@@ -64,8 +64,8 @@ if [ -n "$ROOT" ]; then
 fi
 
 ME=ae9-ae7-enable
-MOD=snd-hda-codec-creative-ae9
-SYSMOD=$ROOT/sys/module/snd_hda_codec_creative_ae9
+MOD=snd-hda-codec-creative
+SYSMOD=$ROOT/sys/module/snd_hda_codec_creative
 # the opt-in pair ("on", copied from the packaged copies) and the park pair
 # ("off" on an AE-7 the in-tree driver would hang, written by park_rules and
 # park_conf below)
@@ -225,7 +225,7 @@ park_head() {
 #
 # It keeps the AE-7 away from the kernel's snd_hda_intel, which has hung the
 # PC at boot on every AE-7 with an ASMedia PCIe bridge reported so far (most
-# cards from 2022 on). It marks the card for snd-hda-codec-creative-ae9,
+# cards from 2022 on). It marks the card for snd-hda-codec-creative,
 # which leaves an AE-7 alone without its ae7=1 option; with that driver
 # removed, nothing takes the card at all.
 #
@@ -240,7 +240,7 @@ EOF
 park_rules() {
 	park_head
 	cat <<'EOF'
-ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0010", ATTR{subsystem_device}=="0x0081", ATTR{driver_override}="snd-hda-codec-creative-ae9"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102", ATTR{device}=="0x0010", ATTR{subsystem_device}=="0x0081", ATTR{driver_override}="snd-hda-codec-creative"
 EOF
 }
 park_conf() {
@@ -257,7 +257,7 @@ park_conf() {
 # left alone. No "options": ae7 stays 0. An "install snd_hda_intel" line of
 # your own runs only from a file that sorts before this one (00-*.conf),
 # and then replaces this fallback (the udev rule still marks the AE-7).
-install snd_hda_intel ae9=none; for c in /etc /run /usr/local/lib /usr/lib /lib; do f=$c/modprobe.d/ae9-override.conf; [ -e $f ] || continue; while read -r k m x || [ -n "$k" ]; do [ "$k" = install ] && case $m in snd_hda_intel|snd-hda-intel) ae9=0x0071 ;; esac; done < $f; break; done 2>/dev/null; for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] && [ "$(cat $d/device)" = 0x0010 ] && case "$(cat $d/subsystem_device)" in 0x0081|$ae9) echo snd-hda-codec-creative-ae9 > $d/driver_override ;; esac; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
+install snd_hda_intel ae9=none; for c in /etc /run /usr/local/lib /usr/lib /lib; do f=$c/modprobe.d/ae9-override.conf; [ -e $f ] || continue; while read -r k m x || [ -n "$k" ]; do [ "$k" = install ] && case $m in snd_hda_intel|snd-hda-intel) ae9=0x0071 ;; esac; done < $f; break; done 2>/dev/null; for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] && [ "$(cat $d/device)" = 0x0010 ] && case "$(cat $d/subsystem_device)" in 0x0081|$ae9) echo snd-hda-codec-creative > $d/driver_override ;; esac; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
 EOF
 }
 

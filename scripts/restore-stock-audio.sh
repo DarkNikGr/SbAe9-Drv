@@ -6,7 +6,7 @@
 # Sound Blaster AE-7 handed to this driver, unless it is parked: below).
 #
 # Removes what docs/INSTALL-FROM-SOURCE.md installs:
-#   /lib/modules/<kernel>/extra/snd-hda-codec-creative-ae9.ko (and updates/)
+#   /lib/modules/<kernel>/extra/snd-hda-codec-creative.ko (and updates/)
 #   /etc/udev/rules.d/00-ae9-override.rules
 #   /etc/modprobe.d/ae9-override.conf, /etc/modprobe.d/ae9-options.conf
 #   /etc/dracut.conf.d/ae9-omit.conf
@@ -61,7 +61,7 @@ fi
 unset AE7_ENABLE_ROOT
 
 KERNEL=$(uname -r)
-MOD=snd-hda-codec-creative-ae9
+MOD=snd-hda-codec-creative
 echo "=== AE-9 driver rollback (kernel $KERNEL) ==="
 
 FILES=(
@@ -121,7 +121,7 @@ for f in "${FILES[@]}" ; do
 done
 
 echo "[2/4] Unloading the module if loaded..."
-if lsmod | grep -q "^snd_hda_codec_creative_ae9 "; then
+if lsmod | grep -q "^snd_hda_codec_creative "; then
     modprobe -r "$MOD" 2>/dev/null || echo "  could not unload (in use); it will be gone after reboot"
 fi
 # an AE-7 (PCI 1102:0010, subsystem 0x0081) marked for this driver: clear the

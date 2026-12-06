@@ -29,7 +29,7 @@ marked W14.
    `cthda.sys` is the function driver on the HDAUDIO codec, and
    `CtHdaSvc.exe` is an auto-start Win32 service that waits for audio
    endpoints and syncs speaker calibration. Linux has one driver bound to
-   the PCI function (`snd-hda-codec-creative-ae9`).
+   the PCI function (`snd-hda-codec-creative`).
 2. **Windows installs the INF, then the service, then waits and reboots**
    (`ctHda.ini` `[Install.Post]`: `CtHdaSvc.Exe -i`, `Wait,10,second`,
    reboot). The INF install itself only creates the kernel services
@@ -422,7 +422,7 @@ Retry/backoff visible in strings (values not extracted; only names):
 
 | Artifact | Installed by | Repo reference | In `dkms-install.sh`? |
 |---|---|---|---|
-| module (`snd-hda-codec-creative-ae9.ko`) | DKMS | `dkms.conf`, `scripts/dkms-install.sh` 149–204 | yes |
+| module (`snd-hda-codec-creative.ko`) | DKMS | `dkms.conf`, `scripts/dkms-install.sh` 149–204 | yes |
 | tools / extractors | `dkms-install.sh` 69–84, 200–201 | same | yes |
 | `/etc/modules-load.d/creative-ae9.conf` | `dkms-install.sh` 99–113, 202 | `config/ae9-modules-load.conf` | yes (no options) |
 | `/etc/udev/rules.d/00-ae9-override.rules` | **manual** | `config/00-ae9-override.rules` line 3 | **no** |
@@ -443,7 +443,7 @@ rest.
 
 ```
 systemd-modules-load
- └─ modprobe snd-hda-codec-creative-ae9
+ └─ modprobe snd-hda-codec-creative
       (options from /etc/modprobe.d: zxr=<BDF> for ZxR; none by default)
       └─ pci_register_driver -> probe
            ├─ zxr_pci_match + ae9_board_lookup
@@ -492,10 +492,10 @@ Key code facts:
 
 ```
 # config actually present
-/etc/modprobe.d/ae0-zxr-override.conf:8: options snd-hda-codec-creative-ae9 zxr=0000:2c:00.0
+/etc/modprobe.d/ae0-zxr-override.conf:8: options snd-hda-codec-creative zxr=0000:2c:00.0
 /etc/udev/rules.d/00-zxr-override.rules:11: ACTION=="add", ... ATTR{driver_override}="...", RUN+="... drivers_probe"
 /etc/udev/rules.d/89-zxr-pipewire.rules:11: ... ACP_PROFILE_SET="creative-zxr.conf"
-/etc/modules-load.d/creative-ae9.conf: snd-hda-codec-creative-ae9   # no options
+/etc/modules-load.d/creative-ae9.conf: snd-hda-codec-creative   # no options
 /lib/firmware/ctefx.bin (655436 bytes, sha256 dcf71cab…)
   # distinct from the AE-9 image: /lib/firmware/creative-ae9/ctefx-desktop.bin
   # is 655436 bytes, sha256 90ba1de2… (ae9-get-firmware.sh SHA_DESKTOP)
@@ -504,7 +504,7 @@ Key code facts:
 [ 8.606] ZxR: GCAP/STATESTS, main codec confirmed, DBpro confirmed
 [ 9.332] ZxR: DSP ready (ctefx.bin, 0x40004 = 1)
 [ 9.644] ZxR: ACM PCMs registered
-# card ids: 2 ZxR (driver snd-hda-codec-creative-ae9), 3 AE9
+# card ids: 2 ZxR (driver snd-hda-codec-creative), 3 AE9
 # PCMs: pcm0c/0p, 1p, 2c, 3c, 4p, 5p, 6c
 ```
 
@@ -579,13 +579,13 @@ and testable. No code was changed for this report.
 - new `config/00-zxr-override.rules` based on the live rule:
   `ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102",
   ATTR{device}=="0x0012", ATTR{subsystem_device}=="0x0033",
-  ATTR{driver_override}="snd-hda-codec-creative-ae9",
+  ATTR{driver_override}="snd-hda-codec-creative",
   RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"`
   (live file line 11).
 - `dkms-install.sh --zxr-bdf 0000:xx:xx.x` (or auto-detect with
   `lspci -D -d 1102:0012`) writes
   `/etc/modprobe.d/50-zxr.conf`:
-  `options snd-hda-codec-creative-ae9 zxr=<BDF>` (live file line 8).
+  `options snd-hda-codec-creative zxr=<BDF>` (live file line 8).
 - Extend the `snd_hda_intel` fallback (currently
   `config/ae9-override.conf:6`, only `0010/0071`) to also mark
   `0012/0033` (and, if AE-7 is opted in, `0010/0081`), or merge the live
@@ -608,7 +608,7 @@ modprobe -c | grep -E 'zxr=|creative-ae9'
 cat /sys/bus/pci/devices/<BDF>/driver_override
 udevadm test /sys/bus/pci/devices/<BDF>        # rule match (no RUN in test)
 lspci -nnk -d 1102:0012                        # driver in use
-cat /sys/module/snd_hda_codec_creative_ae9/parameters/zxr
+cat /sys/module/snd_hda_codec_creative/parameters/zxr
 ```
 
 ### R2 (H) — Make `dkms-install.sh` install the whole boot wiring
@@ -671,7 +671,7 @@ files are not interchangeable.
 
 **Verify.**
 ```sh
-modinfo -F firmware snd-hda-codec-creative-ae9       # ctefx.bin
+modinfo -F firmware snd-hda-codec-creative       # ctefx.bin
 ls -l /lib/firmware/ctefx.bin
 sha256sum /lib/firmware/ctefx.bin                    # this machine: dcf71cab…
 cmp -s /lib/firmware/ctefx.bin /lib/firmware/creative-ae9/ctefx-desktop.bin \
@@ -702,7 +702,7 @@ no driver and no obvious cause.
 sudo scripts/dkms-install.sh --remove
 ls -l /etc/udev/rules.d /etc/modprobe.d /etc/dracut.conf.d \
       /usr/share/alsa-card-profile/mixer/profile-sets | grep -Ei 'ae9|zxr' || echo clean
-find /lib/modules/$(uname -r) -name 'snd-hda-codec-creative-ae9.ko*'
+find /lib/modules/$(uname -r) -name 'snd-hda-codec-creative.ko*'
 cat /sys/bus/pci/devices/<BDF>/driver_override
 ```
 
@@ -718,9 +718,9 @@ depmod search; a stale copy there silently wins.
 
 **Verify.**
 ```sh
-find /lib/modules/$(uname -r) -name 'snd-hda-codec-creative-ae9.ko*'
-modinfo -n snd-hda-codec-creative-ae9
-dkms status -m snd-hda-codec-creative-ae9
+find /lib/modules/$(uname -r) -name 'snd-hda-codec-creative.ko*'
+modinfo -n snd-hda-codec-creative
+dkms status -m snd-hda-codec-creative
 ```
 
 ### R6 (M) — Close the state/profile start-up race
@@ -977,7 +977,7 @@ Live machine (read-only), the persistent recipe the repo lacks:
 
 ```
 /etc/modprobe.d/ae0-zxr-override.conf:8:
-  options snd-hda-codec-creative-ae9 zxr=0000:2c:00.0
+  options snd-hda-codec-creative zxr=0000:2c:00.0
 /etc/udev/rules.d/00-zxr-override.rules:11:
   ACTION=="add", SUBSYSTEM=="pci", ... ATTR{driver_override}="...",
   RUN+="/bin/sh -c 'echo $kernel > /sys/bus/pci/drivers_probe'"

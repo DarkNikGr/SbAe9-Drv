@@ -211,9 +211,9 @@ void creative_ae7_fx_direct(struct creative_chip *chip, bool direct)
 
 /*
  * The probe_done op (creative_ae9_probe(), before snd_card_register(),
- * after creative_ae9_fx_init()'s memset and the controls): the fx state
+ * after creative_fx_init()'s memset and the controls): the fx state
  * for the AE-7 (its path: DSP mode at load; Speaker Config 2.0; the DSP
- * as the start-up left it, as creative_ae9_fx_restore() without the AE-9's
+ * as the start-up left it, as creative_fx_restore() without the AE-9's
  * routing), then the first output block from the heartbeat (fx_pending).
  */
 void creative_ae7_probe_done(struct creative_chip *chip)

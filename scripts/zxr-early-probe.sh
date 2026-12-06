@@ -24,8 +24,8 @@ esac
 
 device=/sys/bus/pci/devices/$bdf
 override=$device/driver_override
-driver=snd-hda-codec-creative-ae9
-module=snd_hda_codec_creative_ae9
+driver=snd-hda-codec-creative
+module=snd_hda_codec_creative
 
 if [ ! -w "$override" ] || [ -L "$device/driver" ]; then
 	log "$bdf absent or already bound; skipping"

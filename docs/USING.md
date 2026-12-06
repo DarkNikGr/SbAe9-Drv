@@ -60,7 +60,7 @@ since 0.13.0) has its own page: [AE7.md](AE7.md).
   unit's 3.5 mm headphone jack switch outputs: plug in = headphones, unplug =
   speakers, about 1.5 s after the plug settles. Off, plugs change nothing.
   The 1/4" headphone jack isn't reported, so it can't auto switch. To start
-  with it on: `options snd-hda-codec-creative-ae9 hu_auto_switch=1`.
+  with it on: `options snd-hda-codec-creative hu_auto_switch=1`.
 - **Phantom power:** "Head Unit Phantom Power" shows and switches the head
   unit's 48 V phantom power for the XLR/TRS jack (its own 48V button works
   too). It always starts off, and switching it on is refused for 30 s after
@@ -121,11 +121,11 @@ CA0113's own I2S to the ES9038, bypassing the DSP). On by default since
 0.12.15 (0.12.14: opt-in with `pcm_dsd=1`). To turn it off:
 
 ```
-echo "options snd-hda-codec-creative-ae9 pcm_dsd=0" | sudo tee /etc/modprobe.d/ae9-dsd.conf
+echo "options snd-hda-codec-creative pcm_dsd=0" | sudo tee /etc/modprobe.d/ae9-dsd.conf
 ```
 
 then `ae9-reload` (or `echo 0 | sudo tee
-/sys/module/snd_hda_codec_creative_ae9/parameters/pcm_dsd` for this session).
+/sys/module/snd_hda_codec_creative/parameters/pcm_dsd` for this session).
 An `/etc/modprobe.d/ae9-dsd.conf` with `pcm_dsd=1` (from SbAe9-SBC's switch
 or 0.12.14's instructions) keeps it on, as before. **Turned it off with
 SbAe9-SBC v0.22.0?** That version deleted the file to turn DSD off, and

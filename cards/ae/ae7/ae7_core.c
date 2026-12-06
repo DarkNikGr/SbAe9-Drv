@@ -76,7 +76,7 @@ static int ae7_lanes_store(const char *val)
 
 	if (sscanf(val, "%hhx,%hhx,%hhx,%hhx,%hhx,%hhx %c", &p[0], &p[1], &p[2], &p[3], &p[4],
 		   &p[5], &junk) != 6 || !ae7_lanes_ok(p)) {
-		pr_warn("snd-hda-codec-creative-ae9: ae7_lanes=%s ignored: six DAC ports for lanes c0..c5, a permutation of e0..e5 with c0/c1 on e0/e1 (Windows': e0,e1,e4,e5,e2,e3)\n",
+		pr_warn("snd-hda-codec-creative: ae7_lanes=%s ignored: six DAC ports for lanes c0..c5, a permutation of e0..e5 with c0/c1 on e0/e1 (Windows': e0,e1,e4,e5,e2,e3)\n",
 			val);
 		return -EINVAL;
 	}

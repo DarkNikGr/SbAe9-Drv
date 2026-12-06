@@ -97,6 +97,21 @@ const struct z_fx_profile zxr_fx_profile = {
 	.outfx_xbass_hp = { 8, 1, 50 },
 };
 
+/* ZxR sequence hooks: the family descriptor row points here through
+ * Z_CARD_ROW_ZXR (zxr.h). The implementations are the card functions
+ * declared above; none of this is family code.
+ */
+static const struct z_seq_ops zxr_seq_ops = {
+	.pmr1 = zxr_pmr1,
+	.mute_pins = z_mute_pins,
+	.setup_output = z_setup_output,
+	.direct_route = zxr_direct_route,
+	.direct_clock = zxr_direct_clock,
+	.set_dsp_ref = z_set_dsp_playback_ref,
+	.start_streams = zxr_start_dsp_streams,
+	.gpio_command = z_gpio_command,
+};
+
 const struct z_pcm_profile zxr_pcm_profile = {
 	.direct_pcm = ZXR_DIRECT_PCM,
 	.optical_in_pcm = ZXR_OPTICAL_IN_PCM,

@@ -13,3 +13,4 @@
 #include "zxr/zxr_pcm.c"
 #include "zxr/zxr_core.c"
 #include "z/z_route.c"
+#include "z_bringup.c"

@@ -27,6 +27,7 @@ struct z_outfx;
 	.z_caps = Z_ZXR_Z_CAPS,						\
 	.fx = &zxr_fx_profile,						\
 	.pcm = &zxr_pcm_profile, .seq_hw = &zxr_seq_hw,			\
+	.seq_ops = &zxr_seq_ops,					\
 	.pincfg = zxr_pincfgs, .pincfg_count = ARRAY_SIZE(zxr_pincfgs),	\
 	.gpio = NULL, .optical = &zxr_optical,				\
 	.out_pins = { 2, 3, 5 }, .out_spk = { 1, 1, 0 },		\
@@ -132,4 +133,12 @@ struct zxr_state {
 struct creative_xcap;
 const struct creative_xcap *z_xcap_desc(unsigned int i);
 int zxr_send_dbpro_verbs(struct creative_chip *chip);
+int zxr_pmr1(struct creative_chip *chip);
+int z_mute_pins(struct creative_chip *chip);
+int z_setup_output(struct creative_chip *chip, bool speakers);
+int zxr_direct_route(struct creative_chip *chip, unsigned int rate);
+int zxr_direct_clock(struct creative_chip *chip, bool high_rate);
+int z_set_dsp_playback_ref(struct creative_chip *chip, bool on);
+int zxr_start_dsp_streams(struct creative_chip *chip);
+int z_gpio_command(struct creative_chip *chip, u16 command);
 #endif

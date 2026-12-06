@@ -4,7 +4,7 @@ The driver follows Windows' cold boot with no options needed; everything here
 is tuning and diagnostics. Back to the [README](../README.md).
 
 Set an option at load in `/etc/modprobe.d/` (the source tree has a commented
-example, `config/ae9-options.conf`):
+example, `config/ae/ae9/ae9-options.conf`):
 
 ```
 options snd-hda-codec-creative hu_auto_switch=1

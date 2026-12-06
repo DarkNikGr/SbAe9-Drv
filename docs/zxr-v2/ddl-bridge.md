@@ -57,7 +57,7 @@ inside it.
   `findings/11-wuh-6ch.md`). The endpoint accepts 2 or 6 channels at
   48 kHz, S32_LE with 24 valid bits.
 * FFmpeg with the `ac3` encoder, the `dca` encoder (DTS), and the `spdif`
-  muxer. Check with `scripts/zxr-ddl-bridge.sh --check`.
+  muxer. Check with `scripts/z/zxr/zxr-ddl-bridge.sh --check`.
 * `arecord` and `aplay` from alsa-utils.
 * For full 5.1 content, `Speaker Config` must be `5.1`. A running
   six-channel PCM 0 stream selects it after about 1.5 s
@@ -88,7 +88,7 @@ still be started and stopped by hand.
 ## Commands
 
 The examples use the installed `zxr-ddl-bridge`; from a source tree before
-installing, run `./scripts/zxr-ddl-bridge.sh` with the same options.
+installing, run `./scripts/z/zxr/zxr-ddl-bridge.sh` with the same options.
 
 ```sh
 # Read-only: tools, encoders, PCM nodes.  Does not open a PCM.
@@ -127,14 +127,14 @@ PCM is not `closed`; it does not suspend PipeWire by itself.
 
 ## Start at login (optional, systemd --user)
 
-`config/zxr-ddl-bridge.service` is a user-unit template. It is not installed
+`config/z/zxr/zxr-ddl-bridge.service` is a user-unit template. It is not installed
 or enabled by `dkms-install.sh`: that script runs as root, and writing into
 the invoking user's systemd manager from there is the wrong session. Copy it
 into your own `~/.config/systemd/user/` instead; no root is needed:
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp config/zxr-ddl-bridge.service ~/.config/systemd/user/
+cp config/z/zxr/zxr-ddl-bridge.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now zxr-ddl-bridge.service
 systemctl --user status zxr-ddl-bridge.service

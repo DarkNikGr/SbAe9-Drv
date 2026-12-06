@@ -6,7 +6,7 @@
 // Standard HDA output stream 0 (SDO0) at BAR0+0x100 with BDL DMA.
 // Creative extension registers at BAR2 enable stream routing.
 //
-// Reference: ae9_mmio_capture.txt lines 11030+, docs/history/Creative.md §5
+// Reference: creative_mmio_capture.txt lines 11030+, docs/history/Creative.md §5
 //
 
 #include <linux/bitfield.h>
@@ -60,7 +60,7 @@ MODULE_PARM_DESC(pcm_periods, "Most playback periods per buffer, 2-32 (default 8
 
 /* HD-Audio spec 3.3.35: after RUN is cleared, the DMA engine has stopped
  * only once RUN reads back 0. Wait up to 1 ms; log a stream that doesn't */
-static bool ae9_sd_wait_stopped(struct creative_chip *chip, unsigned int base, const char *why)
+static bool creative_sd_wait_stopped(struct creative_chip *chip, unsigned int base, const char *why)
 {
 	u32 c = 0;
 	int t;
@@ -80,7 +80,7 @@ static bool ae9_sd_wait_stopped(struct creative_chip *chip, unsigned int base, c
 		}
 		if (!(c & SD_CTL_DMA_START)) {
 			if (t)
-				ae9_dbg(chip, "dma: SD 0x%03x stopped after ~%d us (%s)\n",
+				creative_dbg(chip, "dma: SD 0x%03x stopped after ~%d us (%s)\n",
 					base, t * 10, why);
 			return true;
 		}
@@ -103,7 +103,7 @@ static bool ae9_sd_wait_stopped(struct creative_chip *chip, unsigned int base, c
  * during a resume must not wait on or touch that transfer.
  * Process context only.
  */
-static bool ae9_bdl_may_free(struct creative_chip *chip, unsigned int base,
+static bool creative_bdl_may_free(struct creative_chip *chip, unsigned int base,
 			     dma_addr_t bdl, const char *what)
 {
 	void __iomem *sd = chip->hda_regs + base;
@@ -122,7 +122,7 @@ static bool ae9_bdl_may_free(struct creative_chip *chip, unsigned int base,
 	} else if (hi != upper_32_bits(bdl) ||
 		   ((lo & ~0x7fU) != want && (lo & ~0x7fU) != want_al)) {
 		return true;	/* the descriptor doesn't use this BDL */
-	} else if (ae9_sd_wait_stopped(chip, base, what)) {
+	} else if (creative_sd_wait_stopped(chip, base, what)) {
 		return true;
 	}
 	dev_warn_ratelimited(chip->dev, "dma: SD 0x%03x didn't stop (%s): its BDL is kept, not freed (%d kept)\n",
@@ -138,13 +138,13 @@ static bool ae9_bdl_may_free(struct creative_chip *chip, unsigned int base,
  * first command timeout; the dma_trace option until 0.12.15). The stop
  * check above and the dump below run always.
  */
-static void ae9_dma_trace_prep(struct creative_chip *chip, const char *what, unsigned int base,
+static void creative_dma_trace_prep(struct creative_chip *chip, const char *what, unsigned int base,
 			       struct snd_pcm_substream *substream, dma_addr_t bdl)
 {
 	struct snd_pcm_runtime *rt = substream->runtime;
 	size_t n = snd_pcm_lib_buffer_bytes(substream);
 
-	if (!ae9_debug)
+	if (!creative_debug)
 		return;
 	dev_info(chip->dev, "dma: %s SD 0x%03x buffer 0x%llx-0x%llx (%zu bytes, %u ch, %u Hz), BDL 0x%llx\n",
 		 what, base, (unsigned long long)rt->dma_addr,
@@ -152,7 +152,7 @@ static void ae9_dma_trace_prep(struct creative_chip *chip, const char *what, uns
 		 (unsigned long long)bdl);
 }
 
-static void ae9_dma_dump_bdl(struct creative_chip *chip, const char *name, void *bdl, dma_addr_t dma)
+static void creative_dma_dump_bdl(struct creative_chip *chip, const char *name, void *bdl, dma_addr_t dma)
 {
 	if (!bdl)
 		return;
@@ -165,7 +165,7 @@ static void ae9_dma_dump_bdl(struct creative_chip *chip, const char *name, void 
 /* stream descriptors from GCAP (input + output + bidirectional), capped at
  * the 30 the register map has room for; 0 if the controller reads all-ones
  * (ultrareview 2, #8: dma_dump and dma_quiesce shared this) */
-static unsigned int ae9_sd_count(u16 g)
+static unsigned int creative_sd_count(u16 g)
 {
 	if (g == 0xffff)
 		return 0;
@@ -178,7 +178,7 @@ void creative_ae9_dma_dump(struct creative_chip *chip, const char *why)
 {
 	u16 g = readw(chip->hda_regs + AZX_REG_GCAP);
 	unsigned int n, i;
-	static const char * const xname[AE9_XCAP_SLOTS] = {
+	static const char * const xname[CREATIVE_XCAP_SLOTS] = {
 		"optical in", "What U Hear", "rear RCA in",
 		"ZxR optical in", "ZxR line in"
 	};
@@ -187,7 +187,7 @@ void creative_ae9_dma_dump(struct creative_chip *chip, const char *why)
 		dev_err(chip->dev, "dma dump (%s): the controller reads all ones\n", why);
 		return;
 	}
-	n = ae9_sd_count(g);
+	n = creative_sd_count(g);
 	dev_err(chip->dev, "dma dump (%s): GCAP 0x%04x, %u streams, DPLBASE 0x%08x, INTCTL 0x%08x, CORB 0x%llx, RIRB 0x%llx\n",
 		why, g, n, readl(chip->hda_regs + AZX_REG_DPLBASE),
 		readl(chip->hda_regs + AZX_REG_INTCTL),
@@ -207,11 +207,11 @@ void creative_ae9_dma_dump(struct creative_chip *chip, const char *why)
 			readl(chip->hda_regs + base + AZX_REG_SD_BDLPU), bdl,
 			ctl & SD_CTL_DMA_START ? " RUN" : "");
 	}
-	ae9_dma_dump_bdl(chip, "playback", chip->playback_bdl, chip->playback_bdl_dma);
-	ae9_dma_dump_bdl(chip, "optical out", chip->opt_bdl, chip->opt_bdl_dma);
-	ae9_dma_dump_bdl(chip, "mic", chip->cap_bdl, chip->cap_bdl_dma);
+	creative_dma_dump_bdl(chip, "playback", chip->playback_bdl, chip->playback_bdl_dma);
+	creative_dma_dump_bdl(chip, "optical out", chip->opt_bdl, chip->opt_bdl_dma);
+	creative_dma_dump_bdl(chip, "mic", chip->cap_bdl, chip->cap_bdl_dma);
 	for (i = 0; i < ARRAY_SIZE(chip->xcap); i++)
-		ae9_dma_dump_bdl(chip, xname[i], chip->xcap[i].bdl, chip->xcap[i].bdl_dma);
+		creative_dma_dump_bdl(chip, xname[i], chip->xcap[i].bdl, chip->xcap[i].bdl_dma);
 }
 
 /*
@@ -231,7 +231,7 @@ void creative_ae9_dma_quiesce(struct creative_chip *chip)
 
 	if (g == 0xffff)
 		return;
-	n = ae9_sd_count(g);
+	n = creative_sd_count(g);
 	for (i = 0; i < n; i++) {
 		unsigned int base = 0x80 + i * 0x20;
 
@@ -240,15 +240,15 @@ void creative_ae9_dma_quiesce(struct creative_chip *chip)
 		if (ctl == ~0U || !(ctl & SD_CTL_DMA_START))
 			continue;
 		/* RUN, IOCE, FEIE, DEIE off */
-		ae9_writel_flush(chip, ctl & SD_CTL_WMASK & ~(SD_CTL_DMA_START | 0x1c),
+		creative_writel_flush(chip, ctl & SD_CTL_WMASK & ~(SD_CTL_DMA_START | 0x1c),
 		       chip->hda_regs + base + AZX_REG_SD_CTL);
-		ae9_sd_wait_stopped(chip, base, "at the hang");
+		creative_sd_wait_stopped(chip, base, "at the hang");
 		stopped |= 1u << i;
 	}
 	/* no stream interrupts either (keep CIE/GIE for the controller);
 	 * chip->lock against a stream start's read-modify-write */
 	spin_lock_irqsave(&chip->lock, flags);
-	ae9_writel_flush(chip, readl(chip->hda_regs + AZX_REG_INTCTL) & 0xc0000000,
+	creative_writel_flush(chip, readl(chip->hda_regs + AZX_REG_INTCTL) & 0xc0000000,
 	       chip->hda_regs + AZX_REG_INTCTL);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	dev_err(chip->dev, "card stopped answering: stream DMA stopped (descriptors 0x%x)\n", stopped);
@@ -264,7 +264,7 @@ unsigned int creative_ae9_sd_stop_running(struct creative_chip *chip, const char
 	unsigned int n, i, stopped = 0;
 	u32 ctl;
 
-	n = ae9_sd_count(creative_hda_readw(chip, AZX_REG_GCAP));
+	n = creative_sd_count(creative_hda_readw(chip, AZX_REG_GCAP));
 	for (i = 0; i < n; i++) {
 		unsigned int base = 0x80 + i * 0x20;
 
@@ -274,7 +274,7 @@ unsigned int creative_ae9_sd_stop_running(struct creative_chip *chip, const char
 		/* RUN, IOCE, FEIE, DEIE off */
 		creative_hda_writel(chip, base + AZX_REG_SD_CTL,
 				    ctl & SD_CTL_WMASK & ~(SD_CTL_DMA_START | 0x1c));
-		ae9_sd_wait_stopped(chip, base, why);
+		creative_sd_wait_stopped(chip, base, why);
 		stopped |= BIT(i);
 	}
 	return stopped;
@@ -323,7 +323,7 @@ unsigned int creative_ae9_dma_stop_all(struct creative_chip *chip)
 	return stopped;
 }
 
-static void ae9_pcm_track(struct creative_chip *chip, struct snd_pcm *pcm)
+static void creative_pcm_track(struct creative_chip *chip, struct snd_pcm *pcm)
 {
 	if (chip->npcms < ARRAY_SIZE(chip->pcms))
 		chip->pcms[chip->npcms++] = pcm;
@@ -425,13 +425,13 @@ static void creative_ae9_stream_reset(struct creative_chip *chip,
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~SD_CTL_DMA_START;
 	ctl |= SD_CTL_STREAM_RESET;
-	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 
 	udelay(50);
 
 	ctl &= ~SD_CTL_STREAM_RESET;
-	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 
 	udelay(50);
@@ -459,22 +459,22 @@ static void creative_ae9_stream_start(struct creative_chip *chip,
 		spin_lock_irqsave(&chip->lock, flags);
 		intctl = readl(chip->hda_regs + AZX_REG_INTCTL);
 		intctl |= (1 << stream_idx);
-		ae9_writel_flush(chip, intctl, chip->hda_regs + AZX_REG_INTCTL);
+		creative_writel_flush(chip, intctl, chip->hda_regs + AZX_REG_INTCTL);
 		spin_unlock_irqrestore(&chip->lock, flags);
 	}
 
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~SD_CTL_STREAM_RESET;
 	ctl |= SD_CTL_DMA_START | 0x04;  /* DMA_START + IOCE (period interrupt) */
-	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 }
 
-static void ae9_sd_clear_run(struct creative_chip *chip, unsigned int base,
+static void creative_sd_clear_run(struct creative_chip *chip, unsigned int base,
 			     u32 ctl)
 {
 	ctl &= ~SD_CTL_DMA_START;
-	ae9_writel_flush(chip, ctl & SD_CTL_WMASK,
+	creative_writel_flush(chip, ctl & SD_CTL_WMASK,
 			 chip->hda_regs + base + AZX_REG_SD_CTL);
 	/* Order the stop write before subsequent descriptor writes. */
 	wmb();
@@ -485,8 +485,8 @@ static void creative_ae9_stream_stop(struct creative_chip *chip,
 {
 	u32 ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 
-	ae9_sd_clear_run(chip, base, ctl);
-	ae9_sd_wait_stopped(chip, base, "after stop");
+	creative_sd_clear_run(chip, base, ctl);
+	creative_sd_wait_stopped(chip, base, "after stop");
 }
 
 /* ------------------------------------------------------------------ */
@@ -519,20 +519,20 @@ MODULE_PARM_DESC(pcm_rates, "Playback sample rates: 0 = 48 kHz only, 1 = 48/96/1
  * 5.1: 6-channel playback in both modes (Windows' order FL FR FC LFE RL RR
  * -> card's RCA, C/Sub jack, Rear jack; checked by ear 2026-11-04) and
  * the 4.0/4.1/5.1 speaker configs. PipeWire offers it as a profile with
- * config/creative-ae9.conf. Takes effect at the next stream open.
+ * config/ae/ae9/creative-ae9.conf. Takes effect at the next stream open.
  */
-unsigned int ae9_surround = 1;
-module_param_named(surround, ae9_surround, uint, 0644);
+unsigned int creative_surround = 1;
+module_param_named(surround, creative_surround, uint, 0644);
 MODULE_PARM_DESC(surround, "Offer 6-channel (5.1) playback and the 4.0/4.1/5.1 speaker configs (1=on, default; 0 = stereo only)");
 
-static const unsigned int ae9_ch_list[] = { 2, 6 };
-static const struct snd_pcm_hw_constraint_list ae9_ch_constraint = {
-	.count = ARRAY_SIZE(ae9_ch_list),
-	.list = ae9_ch_list,
+static const unsigned int creative_ch_list[] = { 2, 6 };
+static const struct snd_pcm_hw_constraint_list creative_ch_constraint = {
+	.count = ARRAY_SIZE(creative_ch_list),
+	.list = creative_ch_list,
 };
 
 /* Windows' 5.1 order (WAVEFORMATEXTENSIBLE): FL FR FC LFE BL BR */
-static const struct snd_pcm_chmap_elem ae9_chmaps[] = {
+static const struct snd_pcm_chmap_elem creative_chmaps[] = {
 	{ .channels = 2, .map = { SNDRV_CHMAP_FL, SNDRV_CHMAP_FR } },
 	{ .channels = 6, .map = { SNDRV_CHMAP_FL, SNDRV_CHMAP_FR,
 				  SNDRV_CHMAP_FC, SNDRV_CHMAP_LFE,
@@ -555,25 +555,25 @@ static const struct snd_pcm_chmap_elem ae9_chmaps[] = {
  * no echo (2026-11-06). Options until 0.12.14 (surround_96k,
  * surround_192k, dsp_96k), always on.
  */
-#define AE9_SURROUND_RATE_MAX	192000
+#define CREATIVE_SURROUND_RATE_MAX	192000
 
 /*
- * 5.1 rates: the 48 kHz family up to AE9_SURROUND_RATE_MAX. 44.1/88.2 kHz
+ * 5.1 rates: the 48 kHz family up to CREATIVE_SURROUND_RATE_MAX. 44.1/88.2 kHz
  * go through the S/PDIF transmitter, which carries one stereo pair
  * (Windows offers them in stereo only, capture 2026-11-05 format probes).
  */
-static unsigned int ae9_surround_rates(unsigned int *list)
+static unsigned int creative_surround_rates(unsigned int *list)
 {
 	static const unsigned int r[] = { 48000, 96000, 192000 };
 	unsigned int i, n = 0;
 
 	for (i = 0; i < ARRAY_SIZE(r); i++)
-		if (r[i] <= AE9_SURROUND_RATE_MAX)
+		if (r[i] <= CREATIVE_SURROUND_RATE_MAX)
 			list[n++] = r[i];
 	return n;
 }
 
-static int ae9_rule_rate_by_ch(struct snd_pcm_hw_params *params,
+static int creative_rule_rate_by_ch(struct snd_pcm_hw_params *params,
 			       struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval *ch = hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS);
@@ -582,16 +582,16 @@ static int ae9_rule_rate_by_ch(struct snd_pcm_hw_params *params,
 
 	if (ch->min <= 2)
 		return 0;
-	return snd_interval_list(rate, ae9_surround_rates(list), list, 0);
+	return snd_interval_list(rate, creative_surround_rates(list), list, 0);
 }
 
-static int ae9_rule_ch_by_rate(struct snd_pcm_hw_params *params,
+static int creative_rule_ch_by_rate(struct snd_pcm_hw_params *params,
 			       struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval *ch = hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS);
 	struct snd_interval *rate = hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE);
 	struct snd_interval t;
-	unsigned int list[3], i, n = ae9_surround_rates(list);
+	unsigned int list[3], i, n = creative_surround_rates(list);
 
 	for (i = 0; i < n; i++)
 		if (snd_interval_test(rate, list[i]))
@@ -652,10 +652,10 @@ static const struct snd_kcontrol_new pcm_bits_control = {
 /* both up and enables them (DIGEN, keep-alive, pin out/in), so the	  */
 /* port sends a locked, silent signal until a converter gets a stream.	  */
 /* ------------------------------------------------------------------ */
-#define AE9_SPDIF_CAD		2
-#define AE9_SPDIF_OUT_NID	0x05
-#define AE9_SPDIF_IN_NID	0x09
-#define AE9_SPDIF_IN_PIN	0x0e
+#define CREATIVE_SPDIF_CAD		2
+#define CREATIVE_SPDIF_OUT_NID	0x05
+#define CREATIVE_SPDIF_IN_NID	0x09
+#define CREATIVE_SPDIF_IN_PIN	0x0e
 
 /*
  * The codec with the optical converter: codec 2 on the AE-9; on the AE-7
@@ -663,17 +663,17 @@ static const struct snd_kcontrol_new pcm_bits_control = {
  * optical out, its start-up already sets the converter's digital words and
  * the pin, creative_ae7_seq.c)
  */
-static unsigned int ae9_spdif_cad(const struct creative_chip *chip)
+static unsigned int creative_spdif_cad(const struct creative_chip *chip)
 {
-	return chip->board && chip->board->subsys == CREATIVE_SUBSYS_AE7 ? 1 : AE9_SPDIF_CAD;
+	return chip->board && chip->board->subsys == CREATIVE_SUBSYS_AE7 ? 1 : CREATIVE_SPDIF_CAD;
 }
 
 /* one verb to the optical codec: 12-bit verb + 8-bit payload, or (verb <
  * 0x10) a 4-bit verb + 16-bit payload (0x2 = converter format) */
-static int ae9_spdif_verb_resp(struct creative_chip *chip, unsigned int nid,
+static int creative_spdif_verb_resp(struct creative_chip *chip, unsigned int nid,
 			       unsigned int verb, unsigned int payload, u32 *resp)
 {
-	u32 v = (ae9_spdif_cad(chip) << 28) | (nid << 20);
+	u32 v = (creative_spdif_cad(chip) << 28) | (nid << 20);
 
 	v |= verb < 0x10 ? (verb << 16) | (payload & 0xffff) :
 			   (verb << 8) | (payload & 0xff);
@@ -682,14 +682,14 @@ static int ae9_spdif_verb_resp(struct creative_chip *chip, unsigned int nid,
 	return creative_ae9_icw_send_verb(chip, v, resp);
 }
 
-static int ae9_spdif_verb(struct creative_chip *chip, unsigned int nid,
+static int creative_spdif_verb(struct creative_chip *chip, unsigned int nid,
 			  unsigned int verb, unsigned int payload)
 {
 	u32 resp;
 	int err;
 
-	err = ae9_spdif_verb_resp(chip, nid, verb, payload, &resp);
-	return err ?: (ae9_is_zxr(chip) && resp == U32_MAX ? -EIO : 0);
+	err = creative_spdif_verb_resp(chip, nid, verb, payload, &resp);
+	return err ?: (creative_is_zxr(chip) && resp == U32_MAX ? -EIO : 0);
 }
 
 /*
@@ -721,17 +721,17 @@ MODULE_PARM_DESC(spdif_out, "Optical out on (1, default): the separate optical P
 
 /* 0x70d, digital converter 1: b0 DigEn, b2 VCFG, b4 COPY, b5 /AUDIO
  * (non-audio). The boot replay leaves 0x15 (Windows' PCM value). */
-#define AE9_SPDIF_DIG1_PCM	0x15
-#define AE9_SPDIF_DIG1_NONAUDIO	0x20
+#define CREATIVE_SPDIF_DIG1_PCM	0x15
+#define CREATIVE_SPDIF_DIG1_NONAUDIO	0x20
 
-static int ae9_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val)
+static int creative_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val)
 {
-	int err = ae9_spdif_verb(chip, AE9_SPDIF_OUT_NID, verb, val);
+	int err = creative_spdif_verb(chip, CREATIVE_SPDIF_OUT_NID, verb, val);
 
 	/* Preserve the AE-9's best-effort sequence. ZxR prepare must fail
 	 * if it could not confirm the requested stream type.
 	 */
-	return ae9_is_zxr(chip) ? err : 0;
+	return creative_is_zxr(chip) ? err : 0;
 }
 
 /*
@@ -741,14 +741,14 @@ static int ae9_spdif_out_verb(struct creative_chip *chip, u16 verb, u16 val)
  * the stream tag. The same binding again only re-sends format and tag: a
  * resume's boot replay resets 0x05 behind our back.
  */
-static int ae9_spdif_out_apply_locked(struct creative_chip *chip)
+static int creative_spdif_out_apply_locked(struct creative_chip *chip)
 {
 	bool opt = chip->opt_format != 0;
 	u16 fmt = opt ? chip->opt_format : chip->spdif_mirror ? chip->pb_format : 0;
 	unsigned int tag = opt ? CREATIVE_OPT_STREAM_TAG : CREATIVE_PCM_STREAM_TAG;
 	bool nonaudio = opt && ((chip->spdif_aes[0] & IEC958_AES0_NONAUDIO) ||
-			       (ae9_is_zxr(chip) && chip->zxr_optical_nonaudio));
-	u8 dig1 = AE9_SPDIF_DIG1_PCM | (nonaudio ? AE9_SPDIF_DIG1_NONAUDIO : 0);
+			       (creative_is_zxr(chip) && chip->zxr_optical_nonaudio));
+	u8 dig1 = CREATIVE_SPDIF_DIG1_PCM | (nonaudio ? CREATIVE_SPDIF_DIG1_NONAUDIO : 0);
 	u32 want = 0;
 	int err = 0;
 
@@ -763,31 +763,31 @@ static int ae9_spdif_out_apply_locked(struct creative_chip *chip)
 	 * converter 0x05 stays unbound (optical silent) until the path changes */
 	if (READ_ONCE(chip->ae7.spdif_hold))
 		want = 0;
-	if (want && (want != chip->spdif_out_sent || ae9_is_zxr(chip))) {
+	if (want && (want != chip->spdif_out_sent || creative_is_zxr(chip))) {
 		/* unbound first: Windows changes format and flag only on an
 		 * unbound converter. Switching from the mirror (tag 1, 24-bit)
 		 * straight to a 16-bit optical stream without it played the
 		 * left channel right and the right as full-scale noise
 		 * (2026-11-08) */
-		if (chip->spdif_out_sent || ae9_is_zxr(chip))
-			err = ae9_spdif_out_verb(chip, 0x706, 0);
-		err = err ?: ae9_spdif_out_verb(chip, 0x70d, dig1 & ~1);
-		err = err ?: ae9_spdif_out_verb(chip, 0x2, fmt);
-		err = err ?: ae9_spdif_out_verb(chip, 0x70d, dig1);
-		err = err ?: ae9_spdif_out_verb(chip, 0x706, tag << 4);
+		if (chip->spdif_out_sent || creative_is_zxr(chip))
+			err = creative_spdif_out_verb(chip, 0x706, 0);
+		err = err ?: creative_spdif_out_verb(chip, 0x70d, dig1 & ~1);
+		err = err ?: creative_spdif_out_verb(chip, 0x2, fmt);
+		err = err ?: creative_spdif_out_verb(chip, 0x70d, dig1);
+		err = err ?: creative_spdif_out_verb(chip, 0x706, tag << 4);
 	} else if (want) {
-		err = ae9_spdif_out_verb(chip, 0x2, fmt);
-		err = err ?: ae9_spdif_out_verb(chip, 0x706, tag << 4);
-	} else if (chip->spdif_out_sent || ae9_is_zxr(chip)) {
-		err = ae9_spdif_out_verb(chip, 0x706, 0);
-		if (chip->spdif_out_sent >> 24 || ae9_is_zxr(chip))
-			err = err ?: ae9_spdif_out_verb(chip, 0x70d,
-						       AE9_SPDIF_DIG1_PCM);
+		err = creative_spdif_out_verb(chip, 0x2, fmt);
+		err = err ?: creative_spdif_out_verb(chip, 0x706, tag << 4);
+	} else if (chip->spdif_out_sent || creative_is_zxr(chip)) {
+		err = creative_spdif_out_verb(chip, 0x706, 0);
+		if (chip->spdif_out_sent >> 24 || creative_is_zxr(chip))
+			err = err ?: creative_spdif_out_verb(chip, 0x70d,
+						       CREATIVE_SPDIF_DIG1_PCM);
 	}
 	if (err)
 		return err;
 	if (want != chip->spdif_out_sent)
-		ae9_dbg(chip, "optical out: %s (format 0x%04x%s)\n",
+		creative_dbg(chip, "optical out: %s (format 0x%04x%s)\n",
 			!want ? "no stream (silent)" : opt ? "separate stream" :
 			"following the main stream", (want >> 8) & 0xffff,
 			nonaudio ? ", non-audio" : "");
@@ -795,17 +795,17 @@ static int ae9_spdif_out_apply_locked(struct creative_chip *chip)
 	return 0;
 }
 
-static void ae9_spdif_out_apply(struct creative_chip *chip)
+static void creative_spdif_out_apply(struct creative_chip *chip)
 {
 	mutex_lock(&chip->spdif_mutex);
-	ae9_spdif_out_apply_locked(chip);
+	creative_spdif_out_apply_locked(chip);
 	mutex_unlock(&chip->spdif_mutex);
 }
 
 /* the same from another file (the AE-7's path switch, creative_ae7_core.c) */
 void creative_ae9_spdif_out_refresh(struct creative_chip *chip)
 {
-	ae9_spdif_out_apply(chip);
+	creative_spdif_out_apply(chip);
 }
 
 static int spdif_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
@@ -828,7 +828,7 @@ static int spdif_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 		return 0;
 	chip->spdif_out = on;
 	spdif_out = on;
-	ae9_spdif_out_apply(chip);	/* takes effect on a playing stream */
+	creative_spdif_out_apply(chip);	/* takes effect on a playing stream */
 	return 1;
 }
 
@@ -853,7 +853,7 @@ static int spdif_mirror_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *
 	mutex_lock(&chip->spdif_mutex);
 	chip->spdif_mirror = on;
 	optical_mirror = on;
-	ae9_spdif_out_apply_locked(chip);	/* takes effect on a playing stream */
+	creative_spdif_out_apply_locked(chip);	/* takes effect on a playing stream */
 	mutex_unlock(&chip->spdif_mutex);
 	return 1;
 }
@@ -914,29 +914,29 @@ int creative_ae9_spdif_add_controls(struct creative_chip *chip)
  * Here: playback device 0 also offers SNDRV_PCM_FORMAT_DSD_U32_BE, 2
  * channels at 88200 (ALSA's DSD64 rate for 32-bit words), in Direct Mode,
  * without mmap (each 8-byte ALSA frame becomes a 12-byte link frame: the
- * copy op below). Enter and leave follow Windows' order (ae9_dsd_enter(),
- * ae9_dsd_exit()). On by default since 0.12.15 (opt-in in 0.12.14, until
+ * copy op below). Enter and leave follow Windows' order (creative_dsd_enter(),
+ * creative_dsd_exit()). On by default since 0.12.15 (opt-in in 0.12.14, until
  * card-tested); pcm_dsd=0 turns it off. Read at stream open.
  */
 static bool pcm_dsd = true;
 module_param(pcm_dsd, bool, 0644);
 MODULE_PARM_DESC(pcm_dsd, "Native DSD64 on playback device 0 (DSD_U32_BE, 2 ch, rate 88200, no mmap; Direct Mode only, card RCA out and headphones); 1 = on (default), 0 = off (DSD_U32_BE not offered). Read at stream open");
 
-#define AE9_DSD_RATE		88200	/* ALSA's DSD64 rate for 32-bit DSD words */
-#define AE9_DSD_FMT		0x4815	/* SDnFMT: 44.1 kHz x 2, 16 bit, 6 channels */
-#define AE9_DSD_ALSA_FRAME	8	/* bytes: DSD_U32_BE, 2 channels */
-#define AE9_DSD_HW_FRAME	12	/* bytes: the link frame, 6 x 16 bit */
+#define CREATIVE_DSD_RATE		88200	/* ALSA's DSD64 rate for 32-bit DSD words */
+#define CREATIVE_DSD_FMT		0x4815	/* SDnFMT: 44.1 kHz x 2, 16 bit, 6 channels */
+#define CREATIVE_DSD_ALSA_FRAME	8	/* bytes: DSD_U32_BE, 2 channels */
+#define CREATIVE_DSD_HW_FRAME	12	/* bytes: the link frame, 6 x 16 bit */
 /* a period: whole steps of 32 frames, 384 bytes on the link (3 x 128: every
  * BDL entry starts on the 128-byte boundary the HD-Audio spec requires) */
-#define AE9_DSD_PERIOD_STEP	32
-#define AE9_DSD_SILENCE		0x69	/* ALSA's DSD silence byte (pcm_misc.c) */
-#define AE9_DSD_FILL		0x96	/* Windows' fill slots 4 and 5: 0x9696 */
+#define CREATIVE_DSD_PERIOD_STEP	32
+#define CREATIVE_DSD_SILENCE		0x69	/* ALSA's DSD silence byte (pcm_misc.c) */
+#define CREATIVE_DSD_FILL		0x96	/* Windows' fill slots 4 and 5: 0x9696 */
 /* after RUN and the I2S on: the DAC locks onto the DSD clock before the
  * unmute (ours; Windows unmutes without a wait) */
-#define AE9_DSD_UNMUTE_MS	150
+#define CREATIVE_DSD_UNMUTE_MS	150
 
 /* the front DAC, an ES9038Q2M (creative_ae9_seq_run.c has its other registers) */
-#define AE9_DSD_DAC		0x48
+#define CREATIVE_DSD_DAC		0x48
 #define ES9038_REG_INPUT	0x01	/* 0xc0 32-bit I2S, 0xc1 S/PDIF, 0xc3 DSD */
 #define ES9038_REG_MUTE		0x07	/* bit 0 mute (bits 7:5 the filter: dsp.c keeps the user's) */
 #define ES9038_REG_SYNC		0x0a
@@ -953,19 +953,19 @@ MODULE_PARM_DESC(pcm_dsd, "Native DSD64 on playback device 0 (DSD_U32_BE, 2 ch, 
  * 4). 0x104: byte n = the HDA stream tag << 4 | the stream's first channel
  * for I2S channel n (FUN_00015140).
  */
-#define AE9_I2S_CTL		0x100
-#define AE9_I2S_CTL_PINFN(pin)	BIT((pin) - 4)
-#define AE9_I2S_CTL_CH_A(ch)	BIT(4 + (ch))
-#define AE9_I2S_CTL_OUT		BIT(8)
-#define AE9_I2S_CTL_CH_B(ch)	BIT(12 + (ch))
-#define AE9_I2S_CTL_24BIT	BIT(28)
-#define AE9_I2S_CTL_RATE	GENMASK(31, 29)
-#define AE9_I2S_RATE_88K2	3
-#define AE9_I2S_MAP		0x104
-#define AE9_I2S_TFF(ch)		(0x454 + 0x40 * (ch))	/* DW_apb_i2s TFFn: transmit FIFO flush */
-#define AE9_DSD_CH_L		2	/* CBoard +0x79, +0x7a: the I2S channels DSD uses */
-#define AE9_DSD_CH_R		3
-#define AE9_DSD_PIN(ch)		((ch) + 4)	/* their data pins: GPIO 6, 7 */
+#define CREATIVE_I2S_CTL		0x100
+#define CREATIVE_I2S_CTL_PINFN(pin)	BIT((pin) - 4)
+#define CREATIVE_I2S_CTL_CH_A(ch)	BIT(4 + (ch))
+#define CREATIVE_I2S_CTL_OUT		BIT(8)
+#define CREATIVE_I2S_CTL_CH_B(ch)	BIT(12 + (ch))
+#define CREATIVE_I2S_CTL_24BIT	BIT(28)
+#define CREATIVE_I2S_CTL_RATE	GENMASK(31, 29)
+#define CREATIVE_I2S_RATE_88K2	3
+#define CREATIVE_I2S_MAP		0x104
+#define CREATIVE_I2S_TFF(ch)		(0x454 + 0x40 * (ch))	/* DW_apb_i2s TFFn: transmit FIFO flush */
+#define CREATIVE_DSD_CH_L		2	/* CBoard +0x79, +0x7a: the I2S channels DSD uses */
+#define CREATIVE_DSD_CH_R		3
+#define CREATIVE_DSD_PIN(ch)		((ch) + 4)	/* their data pins: GPIO 6, 7 */
 
 /*
  * The link frame (CtxDsd64.dll FUN_0040daa8, the DSD copy routine): six
@@ -982,9 +982,9 @@ MODULE_PARM_DESC(pcm_dsd, "Native DSD64 on playback device 0 (DSD_U32_BE, 2 ch, 
  * ALSA's DSD silence (0x69 bytes) gives 0x6969 in the data slots, the same
  * as the DLL's 0x96 prefill after its bit reverse.
  */
-static void ae9_dsd_pack(u8 *dst, const u8 *src, unsigned long frames)
+static void creative_dsd_pack(u8 *dst, const u8 *src, unsigned long frames)
 {
-	for (; frames; frames--, src += AE9_DSD_ALSA_FRAME, dst += AE9_DSD_HW_FRAME) {
+	for (; frames; frames--, src += CREATIVE_DSD_ALSA_FRAME, dst += CREATIVE_DSD_HW_FRAME) {
 		dst[0] = src[1];	/* L slot a: b0 << 8 | b1 */
 		dst[1] = src[0];
 		dst[2] = src[3];	/* L slot b: b2 << 8 | b3 */
@@ -993,19 +993,19 @@ static void ae9_dsd_pack(u8 *dst, const u8 *src, unsigned long frames)
 		dst[5] = src[4];
 		dst[6] = src[7];	/* R slot b */
 		dst[7] = src[6];
-		memset(dst + 8, AE9_DSD_FILL, 4);
+		memset(dst + 8, CREATIVE_DSD_FILL, 4);
 	}
 }
 
-static void ae9_dsd_silence(u8 *dst, unsigned long frames)
+static void creative_dsd_silence(u8 *dst, unsigned long frames)
 {
-	for (; frames; frames--, dst += AE9_DSD_HW_FRAME) {
-		memset(dst, AE9_DSD_SILENCE, 8);
-		memset(dst + 8, AE9_DSD_FILL, 4);
+	for (; frames; frames--, dst += CREATIVE_DSD_HW_FRAME) {
+		memset(dst, CREATIVE_DSD_SILENCE, 8);
+		memset(dst + 8, CREATIVE_DSD_FILL, 4);
 	}
 }
 
-static bool ae9_pcm_is_dsd(const struct snd_pcm_runtime *runtime)
+static bool creative_pcm_is_dsd(const struct snd_pcm_runtime *runtime)
 {
 	return runtime->format == SNDRV_PCM_FORMAT_DSD_U32_BE;
 }
@@ -1019,21 +1019,21 @@ static int creative_ae9_pcm_copy(struct snd_pcm_substream *substream, int channe
 				 unsigned long pos, struct iov_iter *iter, unsigned long bytes)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	u8 buf[32 * AE9_DSD_ALSA_FRAME];
+	u8 buf[32 * CREATIVE_DSD_ALSA_FRAME];
 	u8 *dst;
 
-	if (!ae9_pcm_is_dsd(runtime))
+	if (!creative_pcm_is_dsd(runtime))
 		return copy_from_iter(runtime->dma_area + pos, bytes, iter) == bytes ? 0 : -EFAULT;
-	if (pos % AE9_DSD_ALSA_FRAME || bytes % AE9_DSD_ALSA_FRAME)
+	if (pos % CREATIVE_DSD_ALSA_FRAME || bytes % CREATIVE_DSD_ALSA_FRAME)
 		return -EINVAL;
-	dst = runtime->dma_area + pos / AE9_DSD_ALSA_FRAME * AE9_DSD_HW_FRAME;
+	dst = runtime->dma_area + pos / CREATIVE_DSD_ALSA_FRAME * CREATIVE_DSD_HW_FRAME;
 	while (bytes) {
 		unsigned long n = min_t(unsigned long, bytes, sizeof(buf));
 
 		if (copy_from_iter(buf, n, iter) != n)
 			return -EFAULT;
-		ae9_dsd_pack(dst, buf, n / AE9_DSD_ALSA_FRAME);
-		dst += n / AE9_DSD_ALSA_FRAME * AE9_DSD_HW_FRAME;
+		creative_dsd_pack(dst, buf, n / CREATIVE_DSD_ALSA_FRAME);
+		dst += n / CREATIVE_DSD_ALSA_FRAME * CREATIVE_DSD_HW_FRAME;
 		bytes -= n;
 	}
 	return 0;
@@ -1044,16 +1044,16 @@ static int creative_ae9_pcm_fill_silence(struct snd_pcm_substream *substream, in
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 
-	if (!ae9_pcm_is_dsd(runtime))
+	if (!creative_pcm_is_dsd(runtime))
 		return snd_pcm_format_set_silence(runtime->format, runtime->dma_area + pos,
 						  bytes_to_samples(runtime, bytes));
-	ae9_dsd_silence(runtime->dma_area + pos / AE9_DSD_ALSA_FRAME * AE9_DSD_HW_FRAME,
-			bytes / AE9_DSD_ALSA_FRAME);
+	creative_dsd_silence(runtime->dma_area + pos / CREATIVE_DSD_ALSA_FRAME * CREATIVE_DSD_HW_FRAME,
+			bytes / CREATIVE_DSD_ALSA_FRAME);
 	return 0;
 }
 
 /* the format mask holds DSD and not PCM: the DSD rules apply */
-static bool ae9_dsd_only(const struct snd_pcm_hw_params *params)
+static bool creative_dsd_only(const struct snd_pcm_hw_params *params)
 {
 	const struct snd_mask *f = hw_param_mask_c(params, SNDRV_PCM_HW_PARAM_FORMAT);
 
@@ -1071,59 +1071,59 @@ static bool ae9_dsd_only(const struct snd_pcm_hw_params *params)
  * again when the format narrows; PCM and a mixed format mask keep the
  * constraint's value.
  */
-static int ae9_rule_dsd_msbits(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_dsd_msbits(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
-	if (ae9_dsd_only(params))
+	if (creative_dsd_only(params))
 		params->msbits = 0;
 	return 0;
 }
 
 /* DSD: no other rate or channel count (rule->private: 88200 or 2) */
-static int ae9_rule_dsd_fix(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_dsd_fix(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval t = { .integer = 1 };
 
-	if (!ae9_dsd_only(params))
+	if (!creative_dsd_only(params))
 		return 0;
 	t.min = t.max = (unsigned long)rule->private;
 	return snd_interval_refine(hw_param_interval(params, rule->var), &t);
 }
 
-/* DSD: periods in whole AE9_DSD_PERIOD_STEPs */
-static int ae9_rule_dsd_period(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+/* DSD: periods in whole CREATIVE_DSD_PERIOD_STEPs */
+static int creative_rule_dsd_period(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval *p = hw_param_interval(params, SNDRV_PCM_HW_PARAM_PERIOD_SIZE);
 	struct snd_interval t;
 	unsigned int lo, hi;
 
-	if (!ae9_dsd_only(params))
+	if (!creative_dsd_only(params))
 		return 0;
 	lo = p->min + (p->openmin ? 1 : 0);
 	hi = p->max - (p->openmax && p->max ? 1 : 0);
-	if (lo > UINT_MAX - AE9_DSD_PERIOD_STEP)
+	if (lo > UINT_MAX - CREATIVE_DSD_PERIOD_STEP)
 		return -EINVAL;
 	snd_interval_any(&t);
-	t.min = roundup(lo, AE9_DSD_PERIOD_STEP);
-	t.max = rounddown(hi, AE9_DSD_PERIOD_STEP);
+	t.min = roundup(lo, CREATIVE_DSD_PERIOD_STEP);
+	t.max = rounddown(hi, CREATIVE_DSD_PERIOD_STEP);
 	t.integer = 1;
 	return snd_interval_refine(p, &t);
 }
 
 /*
  * DSD: a buffer of 12-byte link frames that fits the preallocated one, in
- * whole AE9_DSD_PERIOD_STEPs at both ends: the buffer is a whole number of
+ * whole CREATIVE_DSD_PERIOD_STEPs at both ends: the buffer is a whole number of
  * periods, so any other size can't be met, and an end that can't be met
  * (21845 frames, from the size cap alone) made mpd's
  * snd_pcm_hw_params_set_buffer_time_near() fail with EINVAL when it asked
  * for more than the maximum (card test 2026-11-19).
  */
-static int ae9_rule_dsd_buffer(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_dsd_buffer(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval *b = hw_param_interval(params, SNDRV_PCM_HW_PARAM_BUFFER_SIZE);
 	struct snd_interval t;
 	unsigned int lo, hi;
 
-	if (!ae9_dsd_only(params))
+	if (!creative_dsd_only(params))
 		return 0;
 	/* the cap itself in 8 x 32 frames, so the largest buffer splits into
 	 * 2, 4 or 8 whole periods: 21824 (32 x 682) only made 2, and mpd, asking
@@ -1135,22 +1135,22 @@ static int ae9_rule_dsd_buffer(struct snd_pcm_hw_params *params, struct snd_pcm_
 	 * 21824 (2) (review 2026-11-20). */
 	lo = b->min + (b->openmin ? 1 : 0);
 	hi = min_t(unsigned int, b->max - (b->openmax && b->max ? 1 : 0),
-		   rounddown(CREATIVE_PCM_BUF_MAX / AE9_DSD_HW_FRAME, AE9_DSD_PERIOD_STEP * 8));
-	if (lo > UINT_MAX - AE9_DSD_PERIOD_STEP)
+		   rounddown(CREATIVE_PCM_BUF_MAX / CREATIVE_DSD_HW_FRAME, CREATIVE_DSD_PERIOD_STEP * 8));
+	if (lo > UINT_MAX - CREATIVE_DSD_PERIOD_STEP)
 		return -EINVAL;
 	snd_interval_any(&t);
-	t.min = roundup(lo, AE9_DSD_PERIOD_STEP);
-	t.max = rounddown(hi, AE9_DSD_PERIOD_STEP);
+	t.min = roundup(lo, CREATIVE_DSD_PERIOD_STEP);
+	t.max = rounddown(hi, CREATIVE_DSD_PERIOD_STEP);
 	t.integer = 1;
 	return snd_interval_refine(b, &t);
 }
 
 /* DSD: read/write access only (the copy op repacks every frame; no mmap) */
-static int ae9_rule_dsd_access(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_dsd_access(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_mask m;
 
-	if (!ae9_dsd_only(params))
+	if (!creative_dsd_only(params))
 		return 0;
 	snd_mask_none(&m);
 	snd_mask_set(&m, (__force unsigned int)SNDRV_PCM_ACCESS_RW_INTERLEAVED);
@@ -1158,7 +1158,7 @@ static int ae9_rule_dsd_access(struct snd_pcm_hw_params *params, struct snd_pcm_
 }
 
 /* no DSD where it can't be: another rate, more than 2 channels, mmap */
-static int ae9_rule_dsd_format(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_dsd_format(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_mask *f = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
 	const struct snd_interval *rate = hw_param_interval_c(params, SNDRV_PCM_HW_PARAM_RATE);
@@ -1168,7 +1168,7 @@ static int ae9_rule_dsd_format(struct snd_pcm_hw_params *params, struct snd_pcm_
 
 	if (!snd_mask_test_format(f, SNDRV_PCM_FORMAT_DSD_U32_BE))
 		return 0;
-	if (snd_interval_test(rate, AE9_DSD_RATE) && snd_interval_test(ch, 2) &&
+	if (snd_interval_test(rate, CREATIVE_DSD_RATE) && snd_interval_test(ch, 2) &&
 	    snd_mask_test(acc, (__force unsigned int)SNDRV_PCM_ACCESS_RW_INTERLEAVED))
 		return 0;
 	m = *f;
@@ -1205,10 +1205,10 @@ static int ae9_rule_dsd_format(struct snd_pcm_hw_params *params, struct snd_pcm_
  *
  * The period step in frames: the alignment over the frame size's largest
  * power-of-two factor (S32_LE 2 or 6 ch: 16 frames; S16_LE stereo: 32), and
- * AE9_DSD_PERIOD_STEP for DSD (powers of two, so the larger is a multiple
+ * CREATIVE_DSD_PERIOD_STEP for DSD (powers of two, so the larger is a multiple
  * of both). 1 while the frame size is still open: still correct, less tight.
  *
- * Playback (AE9_WP_PLAYBACK) also steers buffer-first clients to 4 periods.
+ * Playback (CREATIVE_WP_PLAYBACK) also steers buffer-first clients to 4 periods.
  * mpd asks for a buffer time, then a quarter of what it got as the period;
  * at 44.1 kHz its default 500 ms landed on 22048 frames, which only 2
  * periods make (22048 / 16 = 1378 = 2 x 13 x 53), so it got 2 of 250 ms,
@@ -1259,16 +1259,16 @@ static int ae9_rule_dsd_format(struct snd_pcm_hw_params *params, struct snd_pcm_
  * Captures keep the plain rule (the read-ahead is a playback matter).
  */
 
-/* rule->private of ae9_rule_whole_periods: the alignment in bytes (a power
- * of two, at most 128), plus AE9_WP_PLAYBACK on the playback streams */
-#define AE9_WP_ALIGN		0xffffUL
-#define AE9_WP_PLAYBACK		0x10000UL
-#define AE9_PLAY_PERIODS	4
+/* rule->private of creative_rule_whole_periods: the alignment in bytes (a power
+ * of two, at most 128), plus CREATIVE_WP_PLAYBACK on the playback streams */
+#define CREATIVE_WP_ALIGN		0xffffUL
+#define CREATIVE_WP_PLAYBACK		0x10000UL
+#define CREATIVE_PLAY_PERIODS	4
 
 /* the smallest buffer of at least b_lo and the largest of at most b_hi that
  * k_lo..k_hi whole periods of p_lo..p_hi frames (in @step steps) make; *lo
  * > *hi when there is none */
-static void ae9_split_ends(u64 b_lo, u64 b_hi, u64 p_lo, u64 p_hi, u64 step,
+static void creative_split_ends(u64 b_lo, u64 b_hi, u64 p_lo, u64 p_hi, u64 step,
 			   unsigned int k_lo, unsigned int k_hi, u64 *lo, u64 *hi)
 {
 	unsigned int k;
@@ -1292,21 +1292,21 @@ static void ae9_split_ends(u64 b_lo, u64 b_hi, u64 p_lo, u64 p_hi, u64 step,
  * @p frames, or the most it takes with periods of at least @p (0: no
  * limit), inside the current count limit @n: what ALSA's PERIODS =
  * BUFFER_SIZE / PERIOD_SIZE rule makes of a buffer range end */
-static unsigned int ae9_counts(u64 b, u64 p, unsigned int n, bool least)
+static unsigned int creative_counts(u64 b, u64 p, unsigned int n, bool least)
 {
 	if (least)
 		return max_t(u64, n, div_u64(b + p - 1, (u32)p));
 	return p ? min_t(u64, n, div_u64(b, (u32)p)) : n;
 }
 
-static int ae9_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
+static int creative_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_pcm_hw_rule *rule)
 {
 	struct snd_interval *b = hw_param_interval(params, SNDRV_PCM_HW_PARAM_BUFFER_SIZE);
 	const struct snd_interval *p = hw_param_interval_c(params, SNDRV_PCM_HW_PARAM_PERIOD_SIZE);
 	const struct snd_interval *n = hw_param_interval_c(params, SNDRV_PCM_HW_PARAM_PERIODS);
 	const struct snd_interval *fb = hw_param_interval_c(params, SNDRV_PCM_HW_PARAM_FRAME_BITS);
 	unsigned long how = (unsigned long)rule->private;
-	unsigned int align_bits = (how & AE9_WP_ALIGN) * 8;
+	unsigned int align_bits = (how & CREATIVE_WP_ALIGN) * 8;
 	unsigned int n_lo, n_hi;
 	u64 step = 1, p_lo, p_hi, b_lo, b_hi, lo, hi;
 	struct snd_interval t;
@@ -1316,8 +1316,8 @@ static int ae9_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_p
 
 		step = align_bits / min(bits & -bits, align_bits);
 	}
-	if (ae9_dsd_only(params))
-		step = max_t(u64, step, AE9_DSD_PERIOD_STEP);
+	if (creative_dsd_only(params))
+		step = max_t(u64, step, CREATIVE_DSD_PERIOD_STEP);
 
 	n_lo = max(n->min + n->openmin, 1U);
 	n_hi = n->max - (n->openmax && n->max ? 1 : 0);
@@ -1328,7 +1328,7 @@ static int ae9_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_p
 	b_lo = (u64)b->min + b->openmin;
 	b_hi = (u64)b->max - (b->openmax && b->max ? 1 : 0);
 
-	ae9_split_ends(b_lo, b_hi, p_lo, p_hi, step, n_lo, n_hi, &lo, &hi);
+	creative_split_ends(b_lo, b_hi, p_lo, p_hi, step, n_lo, n_hi, &lo, &hi);
 	if (lo > hi)
 		return -EINVAL;	/* no split at all */
 
@@ -1336,18 +1336,18 @@ static int ae9_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_p
 	 * buffer range's own bound sets moves on to the nearest size 4 periods
 	 * make, if it is less than one 4-period step away and leaves the
 	 * periods range as the plain end does (see above) */
-	if ((how & AE9_WP_PLAYBACK) && n_lo < AE9_PLAY_PERIODS && n_hi >= AE9_PLAY_PERIODS &&
+	if ((how & CREATIVE_WP_PLAYBACK) && n_lo < CREATIVE_PLAY_PERIODS && n_hi >= CREATIVE_PLAY_PERIODS &&
 	    p_hi) {
 		u64 lo4, hi4;
 
-		ae9_split_ends(b_lo, b_hi, p_lo, p_hi, step, AE9_PLAY_PERIODS,
-			       AE9_PLAY_PERIODS, &lo4, &hi4);
+		creative_split_ends(b_lo, b_hi, p_lo, p_hi, step, CREATIVE_PLAY_PERIODS,
+			       CREATIVE_PLAY_PERIODS, &lo4, &hi4);
 		if (lo4 <= hi4) {
-			if (b_lo > p_lo * n_lo && lo4 - lo < AE9_PLAY_PERIODS * step &&
-			    ae9_counts(lo4, p_hi, n_lo, true) == ae9_counts(lo, p_hi, n_lo, true))
+			if (b_lo > p_lo * n_lo && lo4 - lo < CREATIVE_PLAY_PERIODS * step &&
+			    creative_counts(lo4, p_hi, n_lo, true) == creative_counts(lo, p_hi, n_lo, true))
 				lo = lo4;
-			if (b_hi < p_hi * n_hi && hi - hi4 < AE9_PLAY_PERIODS * step &&
-			    ae9_counts(hi4, p_lo, n_hi, false) == ae9_counts(hi, p_lo, n_hi, false))
+			if (b_hi < p_hi * n_hi && hi - hi4 < CREATIVE_PLAY_PERIODS * step &&
+			    creative_counts(hi4, p_lo, n_hi, false) == creative_counts(hi, p_lo, n_hi, false))
 				hi = hi4;
 		}
 	}
@@ -1360,46 +1360,46 @@ static int ae9_rule_whole_periods(struct snd_pcm_hw_params *params, struct snd_p
 
 /* the rule above, for a stream whose periods are whole @align-byte steps
  * (@align a power of two); @playback: steer buffer-first clients to 4 */
-static int ae9_whole_periods(struct snd_pcm_runtime *runtime, unsigned int align, bool playback)
+static int creative_whole_periods(struct snd_pcm_runtime *runtime, unsigned int align, bool playback)
 {
-	unsigned long how = align | (playback ? AE9_WP_PLAYBACK : 0);
+	unsigned long how = align | (playback ? CREATIVE_WP_PLAYBACK : 0);
 
 	return snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_SIZE,
-				   ae9_rule_whole_periods, (void *)how,
+				   creative_rule_whole_periods, (void *)how,
 				   SNDRV_PCM_HW_PARAM_BUFFER_SIZE, SNDRV_PCM_HW_PARAM_PERIOD_SIZE,
 				   SNDRV_PCM_HW_PARAM_PERIODS, SNDRV_PCM_HW_PARAM_FRAME_BITS, -1);
 }
 
-static int ae9_dsd_rules(struct snd_pcm_runtime *runtime)
+static int creative_dsd_rules(struct snd_pcm_runtime *runtime)
 {
 	int err;
 
-	err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_FORMAT, ae9_rule_dsd_format, NULL,
+	err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_FORMAT, creative_rule_dsd_format, NULL,
 				  SNDRV_PCM_HW_PARAM_RATE, SNDRV_PCM_HW_PARAM_CHANNELS,
 				  SNDRV_PCM_HW_PARAM_ACCESS, -1);
 	if (!err)
-		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_RATE, ae9_rule_dsd_fix,
-					  (void *)(unsigned long)AE9_DSD_RATE,
+		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_RATE, creative_rule_dsd_fix,
+					  (void *)(unsigned long)CREATIVE_DSD_RATE,
 					  SNDRV_PCM_HW_PARAM_FORMAT, -1);
 	if (!err)
-		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_CHANNELS, ae9_rule_dsd_fix,
+		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_CHANNELS, creative_rule_dsd_fix,
 					  (void *)2UL, SNDRV_PCM_HW_PARAM_FORMAT, -1);
 	if (!err)
-		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_ACCESS, ae9_rule_dsd_access,
+		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_ACCESS, creative_rule_dsd_access,
 					  NULL, SNDRV_PCM_HW_PARAM_FORMAT, -1);
 	if (!err)
 		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_PERIOD_SIZE,
-					  ae9_rule_dsd_period, NULL, SNDRV_PCM_HW_PARAM_FORMAT,
+					  creative_rule_dsd_period, NULL, SNDRV_PCM_HW_PARAM_FORMAT,
 					  SNDRV_PCM_HW_PARAM_PERIOD_SIZE, -1);
 	if (!err)
 		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_SIZE,
-					  ae9_rule_dsd_buffer, NULL, SNDRV_PCM_HW_PARAM_FORMAT,
+					  creative_rule_dsd_buffer, NULL, SNDRV_PCM_HW_PARAM_FORMAT,
 					  SNDRV_PCM_HW_PARAM_BUFFER_SIZE, -1);
 	/* the whole-periods rule again when the format narrows to DSD (its
 	 * 32-frame step; the open's copy has no room for a fifth dependency) */
 	if (!err)
 		err = snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_SIZE,
-					  ae9_rule_whole_periods, (void *)(128UL | AE9_WP_PLAYBACK),
+					  creative_rule_whole_periods, (void *)(128UL | CREATIVE_WP_PLAYBACK),
 					  SNDRV_PCM_HW_PARAM_FORMAT, -1);
 	return err;
 }
@@ -1409,7 +1409,7 @@ static int ae9_dsd_rules(struct snd_pcm_runtime *runtime)
  * trigger (atomic) turns the I2S output (0x100 bit 8) on and off, process
  * context the rest
  */
-static u32 ae9_i2s_rmw(struct creative_chip *chip, unsigned int reg, u32 clear, u32 set)
+static u32 creative_i2s_rmw(struct creative_chip *chip, unsigned int reg, u32 clear, u32 set)
 {
 	unsigned long flags;
 	u32 v;
@@ -1426,33 +1426,33 @@ static u32 ae9_i2s_rmw(struct creative_chip *chip, unsigned int reg, u32 clear, 
  * its stream tag in 0x104 cleared around it (0x104 saved, the tag nibble
  * cleared, TFFn = 1, 0x104 back)
  */
-static void ae9_i2s_flush(struct creative_chip *chip, unsigned int ch)
+static void creative_i2s_flush(struct creative_chip *chip, unsigned int ch)
 {
 	unsigned long flags;
 	u32 map;
 
 	spin_lock_irqsave(&chip->lock, flags);
-	map = creative_ext_readl(chip, AE9_I2S_MAP);
-	creative_ext_writel(chip, AE9_I2S_MAP, map & ~(0xf0U << (8 * ch)));
-	creative_ext_writel(chip, AE9_I2S_TFF(ch),
-			    creative_ext_readl(chip, AE9_I2S_TFF(ch)) | 1);
-	creative_ext_writel(chip, AE9_I2S_MAP, map);
+	map = creative_ext_readl(chip, CREATIVE_I2S_MAP);
+	creative_ext_writel(chip, CREATIVE_I2S_MAP, map & ~(0xf0U << (8 * ch)));
+	creative_ext_writel(chip, CREATIVE_I2S_TFF(ch),
+			    creative_ext_readl(chip, CREATIVE_I2S_TFF(ch)) | 1);
+	creative_ext_writel(chip, CREATIVE_I2S_MAP, map);
 	spin_unlock_irqrestore(&chip->lock, flags);
 }
 
 /* CtxHdb FUN_00015140: I2S channel ch takes the stream with tag from its channel slot */
-static void ae9_i2s_map(struct creative_chip *chip, unsigned int ch, u8 tag, u8 slot)
+static void creative_i2s_map(struct creative_chip *chip, unsigned int ch, u8 tag, u8 slot)
 {
-	ae9_i2s_rmw(chip, AE9_I2S_MAP, 0xffU << (8 * ch), (u32)(tag << 4 | slot) << (8 * ch));
+	creative_i2s_rmw(chip, CREATIVE_I2S_MAP, 0xffU << (8 * ch), (u32)(tag << 4 | slot) << (8 * ch));
 }
 
 /*
  * one front-DAC command (dsp.c's list: ca0113_mutex, settle, a NACKed
  * command sent once more; clears dac_start_key): 0 = acknowledged
  */
-static int ae9_dsd_dac(struct creative_chip *chip, u8 reg, u8 val, const char *what)
+static int creative_dsd_dac(struct creative_chip *chip, u8 reg, u8 val, const char *what)
 {
-	const u8 cmd[1][3] = { { AE9_DSD_DAC, reg, val } };
+	const u8 cmd[1][3] = { { CREATIVE_DSD_DAC, reg, val } };
 
 	return creative_dsp_ca0113_list(chip, cmd, 1, what);
 }
@@ -1462,11 +1462,11 @@ static int ae9_dsd_dac(struct creative_chip *chip, u8 reg, u8 val, const char *w
  * also when dac48_07 already says so but the last 48/07 write wasn't
  * acknowledged (dac_i2c.d07_bad: the DAC may not have it)
  */
-static int ae9_dsd_dac_mute(struct creative_chip *chip, bool mute)
+static int creative_dsd_dac_mute(struct creative_chip *chip, bool mute)
 {
 	if (!!(chip->dac48_07 & 1) == mute && !chip->dac_i2c.d07_bad)
 		return 0;
-	return ae9_dsd_dac(chip, ES9038_REG_MUTE, (chip->dac48_07 & ~1) | mute,
+	return creative_dsd_dac(chip, ES9038_REG_MUTE, (chip->dac48_07 & ~1) | mute,
 			   mute ? "DSD64: DAC muted" : "DSD64: DAC unmuted");
 }
 
@@ -1477,7 +1477,7 @@ static int ae9_dsd_dac_mute(struct creative_chip *chip, bool mute)
  * a refused 48/01 = 0xc3 leaves the DAC on its PCM input, which would play
  * the DSD bit stream as noise). Then it stays muted, warned once per start.
  */
-static void ae9_dsd_mute_sync(struct creative_chip *chip)
+static void creative_dsd_mute_sync(struct creative_chip *chip)
 {
 	bool mute = !READ_ONCE(chip->dsd_running) || chip->dsd_dac_muted;
 
@@ -1488,7 +1488,7 @@ static void ae9_dsd_mute_sync(struct creative_chip *chip)
 			dev_warn(chip->dev, "DSD64: the DAC did not acknowledge its switch to DSD (I2C NACK): kept muted; stop and start playback to try again\n");
 		}
 	}
-	ae9_dsd_dac_mute(chip, mute);
+	creative_dsd_dac_mute(chip, mute);
 }
 
 /*
@@ -1498,12 +1498,12 @@ static void ae9_dsd_mute_sync(struct creative_chip *chip)
  * trigger (atomic); the DAC's unmute (after the lock-in wait) or mute
  * follows from the work below.
  */
-static void ae9_dsd_run(struct creative_chip *chip, bool on)
+static void creative_dsd_run(struct creative_chip *chip, bool on)
 {
 	WRITE_ONCE(chip->dsd_running, on);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, on ? 0 : AE9_I2S_CTL_OUT, on ? AE9_I2S_CTL_OUT : 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, on ? 0 : CREATIVE_I2S_CTL_OUT, on ? CREATIVE_I2S_CTL_OUT : 0);
 	mod_delayed_work(chip->wq, &chip->dsd_mute_work,
-			 on ? msecs_to_jiffies(AE9_DSD_UNMUTE_MS) : 0);
+			 on ? msecs_to_jiffies(CREATIVE_DSD_UNMUTE_MS) : 0);
 }
 
 void creative_ae9_dsd_mute_work(struct work_struct *w)
@@ -1513,7 +1513,7 @@ void creative_ae9_dsd_mute_work(struct work_struct *w)
 
 	mutex_lock(&chip->dsd_mutex);
 	if (chip->dsd_active && !creative_ae9_dead(chip) && !chip->suspended)
-		ae9_dsd_mute_sync(chip);
+		creative_dsd_mute_sync(chip);
 	mutex_unlock(&chip->dsd_mutex);
 }
 
@@ -1522,9 +1522,9 @@ void creative_ae9_dsd_mute_work(struct work_struct *w)
  * (CtxHda FUN_0012ff98) -> run prep FUN_0002d694 with isDSD = 1: board
  * SetFormat FUN_00032f3c, stage 2 FUN_0003354c; the converter's format and
  * bind (FUN_000206ec, FUN_000203a4), which runs stage 3 FUN_000336d8. RUN
- * itself and the I2S output come at the trigger (ae9_dsd_run()).
+ * itself and the I2S output come at the trigger (creative_dsd_run()).
  */
-static void ae9_dsd_enter(struct creative_chip *chip)
+static void creative_dsd_enter(struct creative_chip *chip)
 {
 	bool hp = chip->hu_output;
 	u8 tag = chip->playback_stream_tag;
@@ -1537,15 +1537,15 @@ static void ae9_dsd_enter(struct creative_chip *chip)
 		creative_ae9_playback_seq(chip, false, 0, 0);
 	chip->pcm_start_sent = 0;
 	/* the first Direct Mode start since the load: no DSP route may feed a
-	 * DAC port (as ae9_pb_start() does it) */
+	 * DAC port (as creative_pb_start() does it) */
 	if (!chip->rt_direct_swept) {
 		creative_ae9_rt_dsp_dac_off_all(chip, "first Direct Mode start");
 		chip->rt_direct_swept = true;
 	}
 
 	spin_lock_irqsave(&chip->lock, flags);
-	chip->dsd_bar2_100 = creative_ext_readl(chip, AE9_I2S_CTL);
-	chip->dsd_bar2_104 = creative_ext_readl(chip, AE9_I2S_MAP);
+	chip->dsd_bar2_100 = creative_ext_readl(chip, CREATIVE_I2S_CTL);
+	chip->dsd_bar2_104 = creative_ext_readl(chip, CREATIVE_I2S_MAP);
 	spin_unlock_irqrestore(&chip->lock, flags);
 	/*
 	 * Ours: the DAC muted across the switch (Windows only unmutes, at its
@@ -1555,25 +1555,25 @@ static void ae9_dsd_enter(struct creative_chip *chip)
 	 * on from CtxHdb's init.
 	 */
 	chip->dsd_dac_muted = chip->dac48_07 & 1;
-	bad = ae9_dsd_dac_mute(chip, true);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_OUT, 0);
+	bad = creative_dsd_dac_mute(chip, true);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_OUT, 0);
 
 	/* SetFormat, isDSD = 1: the ES9038 to DSD input (FUN_00032460 ->
 	 * FUN_000325c8(1, 0xc3)), GPIO pin 1 high (CtxHdb FUN_00013d10) */
-	bad += ae9_dsd_dac(chip, ES9038_REG_INPUT, 0xc3, "DSD64: DAC input DSD");
+	bad += creative_dsd_dac(chip, ES9038_REG_INPUT, 0xc3, "DSD64: DAC input DSD");
 	creative_ae9_gpio_set(chip, 1, true);
 
 	/* stage 2, the format and bind, stage 3's clocks */
-	creative_ae9_dsd_start_block(chip, AE9_DSD_FMT, hp);
+	creative_ae9_dsd_start_block(chip, CREATIVE_DSD_FMT, hp);
 
 	/* stage 3, FUN_000339ec at 88.2 kHz in DSD: no 48/01 = 0xc1 and no
 	 * 48/0b; 48/0a = 0x02 (FUN_00032260); the I2S block at 16-bit words
 	 * (FUN_0001506c) and rate code 88.2 kHz (FUN_000150b8). (Windows skips
 	 * these two when its last stream was 88.2 kHz PCM; here always.) */
-	bad += ae9_dsd_dac(chip, ES9038_REG_SYNC, 0x02, "DSD64: DAC sync");
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_24BIT, 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_RATE,
-		    FIELD_PREP(AE9_I2S_CTL_RATE, AE9_I2S_RATE_88K2));
+	bad += creative_dsd_dac(chip, ES9038_REG_SYNC, 0x02, "DSD64: DAC sync");
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_24BIT, 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_RATE,
+		    FIELD_PREP(CREATIVE_I2S_CTL_RATE, CREATIVE_I2S_RATE_88K2));
 	/* stage 3: the converter re-enabled (0x18a020 read, written back) */
 	creative_ae9_dsd_rearm_block(chip);
 
@@ -1582,34 +1582,34 @@ static void ae9_dsd_enter(struct creative_chip *chip)
 	 * word), both channels' FIFOs flushed, 0x104: channel 2 <- stream
 	 * channels 0-1, channel 3 <- 2-3, the channels on (0x100 bits 6/7,
 	 * then 14/15), the DAC's DSD input again */
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_PINFN(AE9_DSD_PIN(AE9_DSD_CH_L)));
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_PINFN(AE9_DSD_PIN(AE9_DSD_CH_R)));
-	ae9_i2s_flush(chip, AE9_DSD_CH_L);
-	ae9_i2s_flush(chip, AE9_DSD_CH_R);
-	ae9_i2s_map(chip, AE9_DSD_CH_L, tag, 0);
-	ae9_i2s_map(chip, AE9_DSD_CH_R, tag, 2);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_CH_A(AE9_DSD_CH_L));
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_CH_A(AE9_DSD_CH_R));
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_CH_B(AE9_DSD_CH_L));
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, 0, AE9_I2S_CTL_CH_B(AE9_DSD_CH_R));
-	bad += ae9_dsd_dac(chip, ES9038_REG_INPUT, 0xc3, "DSD64: DAC input DSD");
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_PINFN(CREATIVE_DSD_PIN(CREATIVE_DSD_CH_L)));
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_PINFN(CREATIVE_DSD_PIN(CREATIVE_DSD_CH_R)));
+	creative_i2s_flush(chip, CREATIVE_DSD_CH_L);
+	creative_i2s_flush(chip, CREATIVE_DSD_CH_R);
+	creative_i2s_map(chip, CREATIVE_DSD_CH_L, tag, 0);
+	creative_i2s_map(chip, CREATIVE_DSD_CH_R, tag, 2);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_CH_A(CREATIVE_DSD_CH_L));
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_CH_A(CREATIVE_DSD_CH_R));
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_CH_B(CREATIVE_DSD_CH_L));
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, 0, CREATIVE_I2S_CTL_CH_B(CREATIVE_DSD_CH_R));
+	bad += creative_dsd_dac(chip, ES9038_REG_INPUT, 0xc3, "DSD64: DAC input DSD");
 
 	/* stage 3's end: no stream 0x14 enable in DSD, ASI 0x0f */
 	creative_ae9_dsd_asi_block(chip);
 
 	/* any of the DAC's commands above not acknowledged: no unmute
-	 * (ae9_dsd_mute_sync()) */
+	 * (creative_dsd_mute_sync()) */
 	chip->dsd_dac_bad = bad > 0;
 	chip->dsd_dac_warned = false;
 	WRITE_ONCE(chip->dsd_active, true);	/* the trigger reads it */
 	chip->dsd_running = false;
 	chip->pcm_start_sent = 1;
 	chip->pcm_start_dsd = true;
-	chip->pcm_start_rate = AE9_DSD_RATE;
-	chip->pcm_start_fmt = AE9_DSD_FMT;
+	chip->pcm_start_rate = CREATIVE_DSD_RATE;
+	chip->pcm_start_fmt = CREATIVE_DSD_FMT;
 	dev_info(chip->dev, "DSD64: native DSD on (DSD_U32_BE 2 ch at %u Hz = 2.8224 MHz, link format 0x%04x, %s); BAR2 0x100=0x%08x 0x104=0x%08x\n",
-		 AE9_DSD_RATE, AE9_DSD_FMT, hp ? "headphones" : "speakers",
-		 creative_ext_readl(chip, AE9_I2S_CTL), creative_ext_readl(chip, AE9_I2S_MAP));
+		 CREATIVE_DSD_RATE, CREATIVE_DSD_FMT, hp ? "headphones" : "speakers",
+		 creative_ext_readl(chip, CREATIVE_I2S_CTL), creative_ext_readl(chip, CREATIVE_I2S_MAP));
 }
 
 /*
@@ -1621,17 +1621,17 @@ static void ae9_dsd_enter(struct creative_chip *chip)
  * map back to what they were before DSD (Windows leaves them; PCM has only
  * ever run with them so), the DAC's mute back.
  */
-static void ae9_dsd_exit(struct creative_chip *chip, const char *why)
+static void creative_dsd_exit(struct creative_chip *chip, const char *why)
 {
-	const u32 keep = AE9_I2S_CTL_OUT | AE9_I2S_CTL_24BIT | AE9_I2S_CTL_RATE;
+	const u32 keep = CREATIVE_I2S_CTL_OUT | CREATIVE_I2S_CTL_24BIT | CREATIVE_I2S_CTL_RATE;
 	/* the input after DSD: the clocks and pins DSD leaves are 88.2 kHz
 	 * PCM's (CA0132 pin 0 = the converter's S/PDIF output), so S/PDIF on
 	 * DATA2 as after an 88.2 kHz stream; 0xc0 there would read that bit
 	 * stream as I2S data. The next PCM start sends its own (these clear
 	 * dac_start_key). */
 	static const u8 dac_pcm[][3] = {
-		{ AE9_DSD_DAC, ES9038_REG_INPUT, 0xc1 },
-		{ AE9_DSD_DAC, ES9038_REG_SPDIF, 0x20 },
+		{ CREATIVE_DSD_DAC, ES9038_REG_INPUT, 0xc1 },
+		{ CREATIVE_DSD_DAC, ES9038_REG_SPDIF, 0x20 },
 	};
 
 	WRITE_ONCE(chip->dsd_active, false);
@@ -1642,41 +1642,41 @@ static void ae9_dsd_exit(struct creative_chip *chip, const char *why)
 		dev_info(chip->dev, "DSD64: native DSD off (%s; card not reachable, nothing sent)\n", why);
 		return;
 	}
-	ae9_dsd_dac_mute(chip, true);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_OUT, 0);	/* FUN_00035680(0) */
+	creative_dsd_dac_mute(chip, true);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_OUT, 0);	/* FUN_00035680(0) */
 	creative_ae9_dsd_stop_block(chip);
 
 	/* FUN_0003c62c: both FIFOs flushed, the channels off (bits 6/7, 14/15),
 	 * pins 6/7 back to GPIO (CtxHdb FUN_000138c0) and low (FUN_00013d10) */
-	ae9_i2s_flush(chip, AE9_DSD_CH_L);
-	ae9_i2s_flush(chip, AE9_DSD_CH_R);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_CH_A(AE9_DSD_CH_L), 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_CH_A(AE9_DSD_CH_R), 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_CH_B(AE9_DSD_CH_L), 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_CH_B(AE9_DSD_CH_R), 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_PINFN(AE9_DSD_PIN(AE9_DSD_CH_L)), 0);
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, AE9_I2S_CTL_PINFN(AE9_DSD_PIN(AE9_DSD_CH_R)), 0);
-	creative_ae9_gpio_set(chip, AE9_DSD_PIN(AE9_DSD_CH_L), false);
-	creative_ae9_gpio_set(chip, AE9_DSD_PIN(AE9_DSD_CH_R), false);
+	creative_i2s_flush(chip, CREATIVE_DSD_CH_L);
+	creative_i2s_flush(chip, CREATIVE_DSD_CH_R);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_CH_A(CREATIVE_DSD_CH_L), 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_CH_A(CREATIVE_DSD_CH_R), 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_CH_B(CREATIVE_DSD_CH_L), 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_CH_B(CREATIVE_DSD_CH_R), 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_PINFN(CREATIVE_DSD_PIN(CREATIVE_DSD_CH_L)), 0);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, CREATIVE_I2S_CTL_PINFN(CREATIVE_DSD_PIN(CREATIVE_DSD_CH_R)), 0);
+	creative_ae9_gpio_set(chip, CREATIVE_DSD_PIN(CREATIVE_DSD_CH_L), false);
+	creative_ae9_gpio_set(chip, CREATIVE_DSD_PIN(CREATIVE_DSD_CH_R), false);
 
 	/* ours: BAR2 as before DSD */
-	ae9_i2s_rmw(chip, AE9_I2S_CTL, keep, chip->dsd_bar2_100 & keep);
-	ae9_i2s_rmw(chip, AE9_I2S_MAP, 0xffff0000, chip->dsd_bar2_104 & 0xffff0000);
+	creative_i2s_rmw(chip, CREATIVE_I2S_CTL, keep, chip->dsd_bar2_100 & keep);
+	creative_i2s_rmw(chip, CREATIVE_I2S_MAP, 0xffff0000, chip->dsd_bar2_104 & 0xffff0000);
 
 	/* the next PCM SetFormat's (FUN_00032f3c, isDSD = 0): the DAC's
 	 * input (FUN_00032460 -> FUN_000321dc), then GPIO pin 1 low */
 	creative_dsp_ca0113_list(chip, dac_pcm, ARRAY_SIZE(dac_pcm), "DSD64: DAC input back to S/PDIF");
 	creative_ae9_gpio_set(chip, 1, false);
-	ae9_dsd_dac_mute(chip, chip->dsd_dac_muted);
+	creative_dsd_dac_mute(chip, chip->dsd_dac_muted);
 	dev_info(chip->dev, "DSD64: native DSD off (%s); BAR2 0x100=0x%08x 0x104=0x%08x\n",
-		 why, creative_ext_readl(chip, AE9_I2S_CTL), creative_ext_readl(chip, AE9_I2S_MAP));
+		 why, creative_ext_readl(chip, CREATIVE_I2S_CTL), creative_ext_readl(chip, CREATIVE_I2S_MAP));
 }
 
-static void ae9_dsd_leave(struct creative_chip *chip, const char *why)
+static void creative_dsd_leave(struct creative_chip *chip, const char *why)
 {
 	mutex_lock(&chip->dsd_mutex);
 	if (chip->dsd_active)
-		ae9_dsd_exit(chip, why);
+		creative_dsd_exit(chip, why);
 	mutex_unlock(&chip->dsd_mutex);
 }
 
@@ -1691,7 +1691,7 @@ static void ae9_dsd_leave(struct creative_chip *chip, const char *why)
  * disconnect takes open_mutex, then controls_rwsem (to remove the chmap
  * control). dsd_mutex is enough to keep the stream's runtime: DSD on means
  * a prepare of chip->playback_substream turned it on, and that runtime is
- * freed only after its hw_free, which takes dsd_mutex (ae9_dsd_leave())
+ * freed only after its hw_free, which takes dsd_mutex (creative_dsd_leave())
  * before DSD can go off. Lock order: open_mutex (release) -> dsd_mutex ->
  * the stream lock; nothing that holds dsd_mutex takes open_mutex or
  * controls_rwsem.
@@ -1711,7 +1711,7 @@ void creative_ae9_dsd_abort(struct creative_chip *chip, const char *why)
 		return;
 	}
 	ss = chip->playback_substream;
-	if (ss && ss->runtime && ae9_pcm_is_dsd(ss->runtime)) {
+	if (ss && ss->runtime && creative_pcm_is_dsd(ss->runtime)) {
 		/*
 		 * Running, draining (an app's end of playback), paused or only
 		 * prepared: all to XRUN (snd_pcm_stop_xrun() covers only the
@@ -1729,17 +1729,17 @@ void creative_ae9_dsd_abort(struct creative_chip *chip, const char *why)
 		WRITE_ONCE(chip->dsd_active, false);
 		snd_pcm_stream_unlock_irq(ss);
 	}
-	ae9_dsd_exit(chip, why);
+	creative_dsd_exit(chip, why);
 	mutex_unlock(&chip->dsd_mutex);
 }
 
 /* DSD prepare, after the stream descriptor: the buffer DSD silence, DSD on
  * once per open (as the PCM start block), no optical mirror */
-static int ae9_dsd_prepare(struct creative_chip *chip, struct snd_pcm_runtime *runtime)
+static int creative_dsd_prepare(struct creative_chip *chip, struct snd_pcm_runtime *runtime)
 {
 	unsigned long until = jiffies + msecs_to_jiffies(3000);
 
-	ae9_dsd_silence(runtime->dma_area, runtime->buffer_size);
+	creative_dsd_silence(runtime->dma_area, runtime->buffer_size);
 	wmb();
 	/*
 	 * An output switch stopped this stream: start again once it's done (it
@@ -1775,12 +1775,12 @@ static int ae9_dsd_prepare(struct creative_chip *chip, struct snd_pcm_runtime *r
 	/* on, but the start marked unsent since (a bring-up, a mode switch):
 	 * off first, so the enter saves the state from before DSD again */
 	if (chip->dsd_active && !(chip->pcm_start_sent && chip->pcm_start_dsd))
-		ae9_dsd_exit(chip, "start again");
+		creative_dsd_exit(chip, "start again");
 	if (!chip->dsd_active)
-		ae9_dsd_enter(chip);
+		creative_dsd_enter(chip);
 	mutex_unlock(&chip->dsd_mutex);
 	chip->pb_format = 0;
-	ae9_spdif_out_apply(chip);	/* a mirror of the previous PCM stream off */
+	creative_spdif_out_apply(chip);	/* a mirror of the previous PCM stream off */
 	return 0;
 }
 
@@ -1843,17 +1843,17 @@ static int creative_ae9_pcm_open(struct snd_pcm_substream *substream)
 	 * 5.1 (surround=1), both modes: Windows plays 6 channels in DSP mode
 	 * (captures 5, 6: format 0x35) and in Direct Mode with 5.1 speakers
 	 * (capture 6, 23:39:16). 6 channels up to 192 kHz (see
-	 * AE9_SURROUND_RATE_MAX).
+	 * CREATIVE_SURROUND_RATE_MAX).
 	 */
-	if (ae9_surround) {
+	if (creative_surround) {
 		runtime->hw.channels_max = 6;
 		snd_pcm_hw_constraint_list(runtime, 0, SNDRV_PCM_HW_PARAM_CHANNELS,
-					   &ae9_ch_constraint);
+					   &creative_ch_constraint);
 		snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_RATE,
-				    ae9_rule_rate_by_ch, NULL,
+				    creative_rule_rate_by_ch, NULL,
 				    SNDRV_PCM_HW_PARAM_CHANNELS, -1);
 		snd_pcm_hw_rule_add(runtime, 0, SNDRV_PCM_HW_PARAM_CHANNELS,
-				    ae9_rule_ch_by_rate, NULL,
+				    creative_rule_ch_by_rate, NULL,
 				    SNDRV_PCM_HW_PARAM_RATE, -1);
 	}
 	/* Room for PipeWire's default quantum at every rate: it scales 1024
@@ -1872,7 +1872,7 @@ static int creative_ae9_pcm_open(struct snd_pcm_substream *substream)
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_PERIOD_BYTES, 128);
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_BYTES, 128);
 	/* and the buffer range's ends only on sizes such a split makes */
-	err = ae9_whole_periods(runtime, 128, true);
+	err = creative_whole_periods(runtime, 128, true);
 	if (err < 0)
 		goto fail;
 	chip->pcm_bits = pcm_bits == 32 ? 32 : 24;
@@ -1887,14 +1887,14 @@ static int creative_ae9_pcm_open(struct snd_pcm_substream *substream)
 	if (dsd) {
 		substream->ops = &creative_ae9_pcm_dsd_ops;
 		runtime->hw.formats |= SNDRV_PCM_FMTBIT_DSD_U32_BE;
-		err = ae9_dsd_rules(runtime);
+		err = creative_dsd_rules(runtime);
 		if (err < 0)
 			goto fail;
-		err = snd_pcm_hw_rule_add(runtime, 0, -1, ae9_rule_dsd_msbits, NULL,
+		err = snd_pcm_hw_rule_add(runtime, 0, -1, creative_rule_dsd_msbits, NULL,
 					  SNDRV_PCM_HW_PARAM_FORMAT, SNDRV_PCM_HW_PARAM_SAMPLE_BITS, -1);
 		if (err < 0)
 			goto fail;
-		ae9_dbg(chip, "DSD64: playback open offers DSD_U32_BE (pcm_dsd on)\n");
+		creative_dbg(chip, "DSD64: playback open offers DSD_U32_BE (pcm_dsd on)\n");
 	} else {
 		substream->ops = &creative_ae9_pcm_ops;
 	}
@@ -1929,7 +1929,7 @@ static int creative_ae9_pcm_hw_params(struct snd_pcm_substream *substream,
 	int ret;
 
 	if (chip->playback_bdl_raw) {
-		if (ae9_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
+		if (creative_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
 				     "playback hw_params"))
 			dma_free_coherent(chip->dev, chip->playback_bdl_size,
 					  chip->playback_bdl_raw,
@@ -1941,7 +1941,7 @@ static int creative_ae9_pcm_hw_params(struct snd_pcm_substream *substream,
 	/* DSD: the buffer holds 12-byte link frames, not ALSA's 8-byte ones */
 	if (params_format(hw_params) == SNDRV_PCM_FORMAT_DSD_U32_BE)
 		ret = snd_pcm_lib_malloc_pages(substream,
-					       params_buffer_size(hw_params) * AE9_DSD_HW_FRAME);
+					       params_buffer_size(hw_params) * CREATIVE_DSD_HW_FRAME);
 	else
 		ret = snd_pcm_lib_malloc_pages(substream,
 					       params_buffer_bytes(hw_params));
@@ -1951,7 +1951,7 @@ static int creative_ae9_pcm_hw_params(struct snd_pcm_substream *substream,
 	 * (DSD silence for DSD; prepare fills it again) */
 	if (substream->ops->copy) {
 		if (params_format(hw_params) == SNDRV_PCM_FORMAT_DSD_U32_BE)
-			ae9_dsd_silence(substream->runtime->dma_area, params_buffer_size(hw_params));
+			creative_dsd_silence(substream->runtime->dma_area, params_buffer_size(hw_params));
 		else {
 			/* as snd_pcm_hw_params() does without a copy op: whole
 			 * pages for mmap, so a client sees no earlier stream's
@@ -1969,7 +1969,7 @@ static int creative_ae9_pcm_hw_params(struct snd_pcm_substream *substream,
 		}
 	}
 
-	alloc_size = ae9_dma_size(chip, CREATIVE_PCM_BDL_SIZE + 128);
+	alloc_size = creative_dma_size(chip, CREATIVE_PCM_BDL_SIZE + 128);
 	chip->playback_bdl_raw = dma_alloc_coherent(chip->dev, alloc_size,
 						    &chip->playback_bdl_dma,
 						    GFP_KERNEL);
@@ -2002,18 +2002,18 @@ static int creative_ae9_pcm_hw_free(struct snd_pcm_substream *substream)
 	 * stream is released, not at every trigger stop (an xrun stop +
 	 * re-prepare would otherwise leave node 0x02 unbound) */
 	chip->pb_format = 0;
-	ae9_spdif_out_apply(chip);	/* mirror off (unless optical has its own) */
+	creative_spdif_out_apply(chip);	/* mirror off (unless optical has its own) */
 	/* DSD64: its own stop (clears pcm_start_sent: no PCM stop block).
 	 * Always through dsd_mutex, also with DSD off: an abort in progress
 	 * uses this stream's runtime under it (creative_ae9_dsd_abort()) */
-	ae9_dsd_leave(chip, "stream released");
+	creative_dsd_leave(chip, "stream released");
 	if (chip->pcm_start_sent) {
 		creative_ae9_playback_seq(chip, false, 0, 0);
 		chip->pcm_start_sent = 0;
 	}
 
 	if (chip->playback_bdl_raw) {
-		if (ae9_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
+		if (creative_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
 				     "playback hw_free"))
 			dma_free_coherent(chip->dev, chip->playback_bdl_size,
 					  chip->playback_bdl_raw,
@@ -2052,7 +2052,7 @@ static int creative_ae9_pcm_hw_free(struct snd_pcm_substream *substream)
  */
 
 /* SDnFIFOS (16 bits at descriptor + 0x10); 0 = unreadable */
-static u16 ae9_fifo_read(struct creative_chip *chip, unsigned int base)
+static u16 creative_fifo_read(struct creative_chip *chip, unsigned int base)
 {
 	u16 v = creative_hda_readw(chip, base + AZX_REG_SD_FIFOSIZE);
 
@@ -2061,7 +2061,7 @@ static u16 ae9_fifo_read(struct creative_chip *chip, unsigned int base)
 
 /* prepare, after the format is set: what debugfs shows the reading for
  * (no card access: SDnFIFOS before RUN is the register's reset value) */
-static void ae9_fifo_prepare(struct ae9_fifo *f, u16 fmt, unsigned int frame_bytes,
+static void creative_fifo_prepare(struct creative_fifo *f, u16 fmt, unsigned int frame_bytes,
 			     unsigned int rate)
 {
 	f->fifos_run = 0;
@@ -2071,9 +2071,9 @@ static void ae9_fifo_prepare(struct ae9_fifo *f, u16 fmt, unsigned int frame_byt
 }
 
 /* trigger START, RUN just set: SDnFIFOS for the format (valid while RUN) */
-static void ae9_fifo_start(struct creative_chip *chip, struct ae9_fifo *f, unsigned int base)
+static void creative_fifo_start(struct creative_chip *chip, struct creative_fifo *f, unsigned int base)
 {
-	f->fifos_run = ae9_fifo_read(chip, base);
+	f->fifos_run = creative_fifo_read(chip, base);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2098,7 +2098,7 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 	unsigned int base = chip->playback_stream_base;
 	unsigned int buf_size = snd_pcm_lib_buffer_bytes(substream);
 	unsigned int period_size = snd_pcm_lib_period_bytes(substream);
-	bool dsd = ae9_pcm_is_dsd(runtime);
+	bool dsd = creative_pcm_is_dsd(runtime);
 	u16 format;
 	dma_addr_t addr;
 	int i;
@@ -2119,8 +2119,8 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 
 	/* DSD64: the link carries 12-byte frames (6 x 16 bit) */
 	if (dsd) {
-		buf_size = runtime->buffer_size * AE9_DSD_HW_FRAME;
-		period_size = runtime->period_size * AE9_DSD_HW_FRAME;
+		buf_size = runtime->buffer_size * CREATIVE_DSD_HW_FRAME;
+		period_size = runtime->period_size * CREATIVE_DSD_HW_FRAME;
 	}
 
 	/* Build BDL entries (keep as fallback) */
@@ -2156,7 +2156,7 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 
 		ctl &= ~(0xf << 20);
 		ctl |= ((CREATIVE_PCM_STREAM_TAG & 0xf) << 20);
-		ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+		creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 		wmb();
 	}
 
@@ -2166,26 +2166,26 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 	/* S32_LE container; 24-bit (0x31 at 48 kHz) or 32-bit (0x41); DSD64
 	 * as Windows sends it: 6 x 16 bit at 88.2 kHz (0x4815) */
 	if (dsd)
-		format = AE9_DSD_FMT;
+		format = CREATIVE_DSD_FMT;
 	else
 		format = creative_ae9_stream_format(runtime->channels, chip->pcm_bits,
 						    runtime->rate);
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
-	ae9_fifo_prepare(&chip->pb_fifo, format,
-			 dsd ? AE9_DSD_HW_FRAME : frames_to_bytes(runtime, 1), runtime->rate);
+	creative_fifo_prepare(&chip->pb_fifo, format,
+			 dsd ? CREATIVE_DSD_HW_FRAME : frames_to_bytes(runtime, 1), runtime->rate);
 
 	/* Write BDL pointer as fallback */
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL,
 			    lower_32_bits(chip->playback_bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU,
 			    upper_32_bits(chip->playback_bdl_dma));
-	ae9_dma_trace_prep(chip, "playback", base, substream, chip->playback_bdl_dma);
+	creative_dma_trace_prep(chip, "playback", base, substream, chip->playback_bdl_dma);
 
 	if (dsd)
-		return ae9_dsd_prepare(chip, runtime);
+		return creative_dsd_prepare(chip, runtime);
 	/* DSD64 on from this open's last stream: off before any PCM start */
 	if (chip->dsd_active)
-		ae9_dsd_leave(chip, "PCM stream");
+		creative_dsd_leave(chip, "PCM stream");
 
 	/* Windows' playback-start block sets format 0x31 and binds node
 	 * 0x02 to tag 1 itself. Once per open: xrun recovery re-prepares,
@@ -2200,7 +2200,7 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 		chip->pcm_start_rate = runtime->rate;
 		chip->pcm_start_fmt = format;
 		chip->pcm_start_dsd = false;
-		ae9_dbg(chip, "PCM prepare: SD_FMT=0x%04x, Windows start block sent\n",
+		creative_dbg(chip, "PCM prepare: SD_FMT=0x%04x, Windows start block sent\n",
 			 format);
 		/* Speaker Config follows the stream, but only one that's still
 		 * playing 1.5 s later: PipeWire's probe of the card profile
@@ -2211,7 +2211,7 @@ static int creative_ae9_pcm_prepare(struct snd_pcm_substream *substream)
 		mod_delayed_work(chip->wq, &chip->spk_follow_work, msecs_to_jiffies(1500));
 	}
 	chip->pb_format = format;
-	ae9_spdif_out_apply(chip);	/* after the start block: mirror */
+	creative_spdif_out_apply(chip);	/* after the start block: mirror */
 	return 0;
 }
 
@@ -2224,8 +2224,8 @@ static int creative_ae9_pcm_trigger(struct snd_pcm_substream *substream,
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 	unsigned int base = chip->playback_stream_base;
-	/* DSD64: the I2S output follows the stream (ae9_dsd_run()) */
-	bool dsd = ae9_pcm_is_dsd(substream->runtime) && READ_ONCE(chip->dsd_active);
+	/* DSD64: the I2S output follows the stream (creative_dsd_run()) */
+	bool dsd = creative_pcm_is_dsd(substream->runtime) && READ_ONCE(chip->dsd_active);
 
 	if (cmd == SNDRV_PCM_TRIGGER_START && creative_ae9_dead(chip))
 		return -ENODEV;
@@ -2233,7 +2233,7 @@ static int creative_ae9_pcm_trigger(struct snd_pcm_substream *substream,
 	 * it): an xrun, so the app prepares again, instead of silence */
 	if ((cmd == SNDRV_PCM_TRIGGER_START || cmd == SNDRV_PCM_TRIGGER_PAUSE_RELEASE ||
 	     cmd == SNDRV_PCM_TRIGGER_RESUME) &&
-	    ae9_pcm_is_dsd(substream->runtime) && !dsd)
+	    creative_pcm_is_dsd(substream->runtime) && !dsd)
 		return -EPIPE;
 
 	switch (cmd) {
@@ -2243,16 +2243,16 @@ static int creative_ae9_pcm_trigger(struct snd_pcm_substream *substream,
 		/* stream only; the start block went out at prepare */
 		creative_ae9_stream_start(chip, base);
 		if (cmd == SNDRV_PCM_TRIGGER_START)
-			ae9_fifo_start(chip, &chip->pb_fifo, base);
+			creative_fifo_start(chip, &chip->pb_fifo, base);
 		if (dsd)
-			ae9_dsd_run(chip, true);
+			creative_dsd_run(chip, true);
 		creative_ae9_dsp_switch_kick(chip);
 		break;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
 		if (dsd)
-			ae9_dsd_run(chip, false);
+			creative_dsd_run(chip, false);
 		creative_ae9_stream_stop(chip, base);	/* stop block at hw_free */
 		break;
 	default:
@@ -2271,7 +2271,7 @@ static int creative_ae9_pcm_trigger(struct snd_pcm_substream *substream,
  * 3.3.32, through the pcm_posbuf option, removed in 0.12.12), and at tiny
  * PipeWire quantums PipeWire wrote into audio the card had already fetched
  * (static, no xrun). The cure is PipeWire headroom (README,
- * scripts/ae9-headroom.sh). Reporting the DMA position as the pointer was
+ * scripts/ae/ae9/ae9-headroom.sh). Reporting the DMA position as the pointer was
  * tried (2026-11-05) and dropped: it moves in ~100-frame jumps, and with
  * headroom in place it only added underruns at 192/384 kHz.
  */
@@ -2286,10 +2286,10 @@ creative_ae9_pcm_pointer(struct snd_pcm_substream *substream)
 	pos = readl(chip->hda_regs + base + AZX_REG_SD_LPIB);
 	wmb();
 	/* DSD64: LPIB counts 12-byte link frames */
-	if (ae9_pcm_is_dsd(substream->runtime)) {
-		if (pos >= substream->runtime->buffer_size * AE9_DSD_HW_FRAME)
+	if (creative_pcm_is_dsd(substream->runtime)) {
+		if (pos >= substream->runtime->buffer_size * CREATIVE_DSD_HW_FRAME)
 			pos = 0;
-		return pos / AE9_DSD_HW_FRAME;
+		return pos / CREATIVE_DSD_HW_FRAME;
 	}
 	/* Mask to buffer size to prevent pos == buffer_size (invalid to ALSA) */
 	if (pos >= snd_pcm_lib_buffer_bytes(substream))
@@ -2328,7 +2328,7 @@ static const struct snd_pcm_ops creative_ae9_pcm_dsd_ops = {
 /* Separate optical playback: PCM device 4, stream base 0x140, tag 3,  */
 /* codec 2 converter 0x05; while it isn't prepared, 0x05 mirrors main.	  */
 /* ------------------------------------------------------------------ */
-static const struct snd_pcm_chmap_elem ae9_opt_chmaps[] = {
+static const struct snd_pcm_chmap_elem creative_opt_chmaps[] = {
 	{ .channels = 2, .map = { SNDRV_CHMAP_FL, SNDRV_CHMAP_FR } },
 	{ }
 };
@@ -2351,7 +2351,7 @@ static int creative_ae9_opt_open(struct snd_pcm_substream *substream)
 	runtime->hw.rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
 			    SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000;
 	runtime->hw.rate_max = 96000;
-	if (ae9_has(chip, AE9_CAP_CODEC2)) {
+	if (creative_has(chip, CREATIVE_CAP_CODEC2)) {
 		runtime->hw.rates |= SNDRV_PCM_RATE_192000;
 		runtime->hw.rate_max = 192000;
 	}
@@ -2365,7 +2365,7 @@ static int creative_ae9_opt_open(struct snd_pcm_substream *substream)
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_PERIOD_BYTES, 128);
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_BYTES, 128);
 	snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
-	err = ae9_whole_periods(runtime, 128, true);	/* as playback */
+	err = creative_whole_periods(runtime, 128, true);	/* as playback */
 	if (err < 0)
 		chip->opt_substream = NULL;
 	return err;
@@ -2379,11 +2379,11 @@ static int creative_ae9_opt_close(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static void ae9_opt_free_bdl(struct creative_chip *chip, const char *why)
+static void creative_opt_free_bdl(struct creative_chip *chip, const char *why)
 {
 	if (!chip->opt_bdl_raw)
 		return;
-	if (ae9_bdl_may_free(chip, CREATIVE_OPT_STREAM_BASE, chip->opt_bdl_dma,
+	if (creative_bdl_may_free(chip, CREATIVE_OPT_STREAM_BASE, chip->opt_bdl_dma,
 			     why))
 		dma_free_coherent(chip->dev, chip->opt_bdl_size,
 				  chip->opt_bdl_raw, chip->opt_bdl_dma);
@@ -2398,11 +2398,11 @@ static int creative_ae9_opt_hw_params(struct snd_pcm_substream *substream,
 	size_t alloc_size;
 	int ret;
 
-	ae9_opt_free_bdl(chip, "optical out hw_params");
+	creative_opt_free_bdl(chip, "optical out hw_params");
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
 		return ret;
-	alloc_size = ae9_dma_size(chip, CREATIVE_PCM_BDL_SIZE + 128);
+	alloc_size = creative_dma_size(chip, CREATIVE_PCM_BDL_SIZE + 128);
 	chip->opt_bdl_raw = dma_alloc_coherent(chip->dev, alloc_size,
 					       &chip->opt_bdl_dma, GFP_KERNEL);
 	if (!chip->opt_bdl_raw) {
@@ -2420,8 +2420,8 @@ static int creative_ae9_opt_hw_free(struct snd_pcm_substream *substream)
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 
 	chip->opt_format = 0;
-	ae9_spdif_out_apply(chip);
-	ae9_opt_free_bdl(chip, "optical out hw_free");
+	creative_spdif_out_apply(chip);
+	creative_opt_free_bdl(chip, "optical out hw_free");
 	return snd_pcm_lib_free_pages(substream);
 }
 
@@ -2459,7 +2459,7 @@ static int creative_ae9_opt_prepare(struct snd_pcm_substream *substream)
 
 		ctl &= ~(0xf << 20);
 		ctl |= ((CREATIVE_OPT_STREAM_TAG & 0xf) << 20);
-		ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+		creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 		wmb();
 	}
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, buf_size);
@@ -2468,14 +2468,14 @@ static int creative_ae9_opt_prepare(struct snd_pcm_substream *substream)
 			runtime->format == SNDRV_PCM_FORMAT_S16_LE ? 16 : 24,
 			runtime->rate);
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
-	ae9_fifo_prepare(&chip->opt_fifo, format, frames_to_bytes(runtime, 1), runtime->rate);
+	creative_fifo_prepare(&chip->opt_fifo, format, frames_to_bytes(runtime, 1), runtime->rate);
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL,
 			    lower_32_bits(bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU,
 			    upper_32_bits(bdl_dma));
-	ae9_dma_trace_prep(chip, "optical out", base, substream, chip->opt_bdl_dma);
+	creative_dma_trace_prep(chip, "optical out", base, substream, chip->opt_bdl_dma);
 	chip->opt_format = format;
-	ae9_spdif_out_apply(chip);
+	creative_spdif_out_apply(chip);
 	return 0;
 }
 
@@ -2493,7 +2493,7 @@ static int creative_ae9_opt_trigger(struct snd_pcm_substream *substream, int cmd
 	case SNDRV_PCM_TRIGGER_RESUME:
 		creative_ae9_stream_start(chip, base);
 		if (cmd == SNDRV_PCM_TRIGGER_START)
-			ae9_fifo_start(chip, &chip->opt_fifo, base);
+			creative_fifo_start(chip, &chip->opt_fifo, base);
 		break;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
@@ -2528,7 +2528,7 @@ void creative_ae9_opt_irq(struct creative_chip *chip)
 
 	if (!sts)
 		return;
-	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	creative_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
 	substream = READ_ONCE(chip->opt_substream);
 	if ((sts & SD_INT_COMPLETE) && substream)
 		snd_pcm_period_elapsed(substream);
@@ -2552,14 +2552,14 @@ static const struct snd_pcm_ops creative_ae9_opt_pcm_ops = {
  * once if the optical stream is bound. Off by default: on PCM data it
  * makes receivers mute or play noise.
  */
-static int ae9_iec958_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
+static int creative_iec958_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	ui->type = SNDRV_CTL_ELEM_TYPE_IEC958;
 	ui->count = 1;
 	return 0;
 }
 
-static int ae9_iec958_default_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+static int creative_iec958_default_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int i;
@@ -2571,7 +2571,7 @@ static int ae9_iec958_default_get(struct snd_kcontrol *kc, struct snd_ctl_elem_v
 	return 0;
 }
 
-static int ae9_iec958_default_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+static int creative_iec958_default_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int i;
@@ -2582,7 +2582,7 @@ static int ae9_iec958_default_put(struct snd_kcontrol *kc, struct snd_ctl_elem_v
 
 	mutex_lock(&chip->spdif_mutex);
 	/* Set the stream type before prepare. */
-	if (ae9_is_zxr(chip) && READ_ONCE(chip->opt_format) &&
+	if (creative_is_zxr(chip) && READ_ONCE(chip->opt_format) &&
 	    ((chip->spdif_aes[0] ^ uv->value.iec958.status[0]) &
 	     IEC958_AES0_NONAUDIO)) {
 		mutex_unlock(&chip->spdif_mutex);
@@ -2593,13 +2593,13 @@ static int ae9_iec958_default_put(struct snd_kcontrol *kc, struct snd_ctl_elem_v
 			changed = 1;
 		chip->spdif_aes[i] = uv->value.iec958.status[i];
 	}
-	if (changed && !ae9_is_zxr(chip))
-		ae9_spdif_out_apply_locked(chip);
+	if (changed && !creative_is_zxr(chip))
+		creative_spdif_out_apply_locked(chip);
 	mutex_unlock(&chip->spdif_mutex);
 	return changed;
 }
 
-static int ae9_iec958_mask_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+static int creative_iec958_mask_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	uv->value.iec958.status[0] = IEC958_AES0_NONAUDIO | IEC958_AES0_CON_NOT_COPYRIGHT;
 	return 0;
@@ -2610,12 +2610,12 @@ static int creative_ae9_opt_iec958_new(struct creative_chip *chip, int device)
 	struct snd_kcontrol_new kn[] = {
 		{ .iface = SNDRV_CTL_ELEM_IFACE_PCM, .device = device,
 		  .name = SNDRV_CTL_NAME_IEC958("", PLAYBACK, DEFAULT),
-		  .info = ae9_iec958_info, .get = ae9_iec958_default_get,
-		  .put = ae9_iec958_default_put },
+		  .info = creative_iec958_info, .get = creative_iec958_default_get,
+		  .put = creative_iec958_default_put },
 		{ .iface = SNDRV_CTL_ELEM_IFACE_PCM, .device = device,
 		  .access = SNDRV_CTL_ELEM_ACCESS_READ,
 		  .name = SNDRV_CTL_NAME_IEC958("", PLAYBACK, CON_MASK),
-		  .info = ae9_iec958_info, .get = ae9_iec958_mask_get },
+		  .info = creative_iec958_info, .get = creative_iec958_mask_get },
 	};
 	struct snd_kcontrol *added[ARRAY_SIZE(kn)];
 	unsigned int i;
@@ -2626,7 +2626,7 @@ static int creative_ae9_opt_iec958_new(struct creative_chip *chip, int device)
 
 		if (err < 0) {
 			dev_warn(chip->dev, "optical: %s not added\n", kn[i].name);
-			if (ae9_is_zxr(chip)) {
+			if (creative_is_zxr(chip)) {
 				while (i)
 					snd_ctl_remove(chip->card, added[--i]);
 				return err;
@@ -2651,16 +2651,16 @@ static void creative_ae9_opt_new(struct creative_chip *chip)
 		return;
 	}
 	pcm->private_data = chip;
-	ae9_pcm_track(chip, pcm);
+	creative_pcm_track(chip, pcm);
 	strscpy(pcm->name, name, sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK,
 			&creative_ae9_opt_pcm_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV,
 					      chip->dev,
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX),
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX));
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX),
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX));
 	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK,
-				     ae9_opt_chmaps, 2, 0, NULL);
+				     creative_opt_chmaps, 2, 0, NULL);
 	if (ret < 0)
 		dev_warn(chip->dev, "optical channel map not added (%d)\n", ret);
 	creative_ae9_opt_iec958_new(chip, pcm->device);
@@ -2739,7 +2739,7 @@ static int creative_ae9_cap_open(struct snd_pcm_substream *substream)
 	runtime->hw.rate_min = 48000;
 	runtime->hw.rate_max = 96000;
 	/* Voice Clarity: Windows records at 48 kHz (format 0x31) with it on */
-	if (AE9_CV_WANT(chip)) {
+	if (CREATIVE_CV_WANT(chip)) {
 		runtime->hw.rates = SNDRV_PCM_RATE_48000;
 		runtime->hw.rate_max = 48000;
 	}
@@ -2751,7 +2751,7 @@ static int creative_ae9_cap_open(struct snd_pcm_substream *substream)
 	snd_pcm_hw_constraint_msbits(runtime, 0, 32, cap_bits_now());
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	/* whole periods (any frame count here): buffer ends as playback */
-	err = ae9_whole_periods(runtime, 1, false);
+	err = creative_whole_periods(runtime, 1, false);
 	if (err < 0) {
 		chip->capture_substream = NULL;
 		return err;
@@ -2773,7 +2773,7 @@ static int creative_ae9_cap_close(struct snd_pcm_substream *substream)
 static void creative_ae9_cap_bdl_free(struct creative_chip *chip)
 {
 	if (chip->cap_bdl_raw) {
-		if (ae9_bdl_may_free(chip, CREATIVE_CAP_STREAM_BASE, chip->cap_bdl_dma, "mic BDL free"))
+		if (creative_bdl_may_free(chip, CREATIVE_CAP_STREAM_BASE, chip->cap_bdl_dma, "mic BDL free"))
 			dma_free_coherent(chip->dev, chip->cap_bdl_size,
 					  chip->cap_bdl_raw, chip->cap_bdl_dma);
 		chip->cap_bdl_raw = NULL;
@@ -2792,7 +2792,7 @@ static int creative_ae9_cap_hw_params(struct snd_pcm_substream *substream,
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
 		return ret;
-	chip->cap_bdl_size = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
+	chip->cap_bdl_size = creative_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
 	chip->cap_bdl_raw = dma_alloc_coherent(chip->dev, chip->cap_bdl_size,
 					       &dma, GFP_KERNEL);
 	if (!chip->cap_bdl_raw) {
@@ -2858,7 +2858,7 @@ static int creative_ae9_cap_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (CREATIVE_CAP_STREAM_TAG & 0xf) << 20;
-	ae9_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, (ctl) & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, period * periods);
 	creative_hda_writew(chip, base + AZX_REG_SD_LVI, periods - 1);
@@ -2867,7 +2867,7 @@ static int creative_ae9_cap_prepare(struct snd_pcm_substream *substream)
 						    runtime->rate));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL, lower_32_bits(bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(bdl_dma));
-	ae9_dma_trace_prep(chip, "mic", base, substream, bdl_dma);
+	creative_dma_trace_prep(chip, "mic", base, substream, bdl_dma);
 
 	/*
 	 * Windows' start block once per open (re-prepares after an xrun
@@ -2893,10 +2893,10 @@ static int creative_ae9_cap_prepare(struct snd_pcm_substream *substream)
 	 * format and before the bind, as Windows (creative_ae9_cap_start) */
 	/* (the AE-7's Line-In, ADC 0x08: no voice processor, cap_adc set) */
 	if (!chip->cap_start_sent) {
-		creative_ae9_cap_start(chip, AE9_CV_WANT(chip) && !chip->cv.route_on &&
+		creative_ae9_cap_start(chip, CREATIVE_CV_WANT(chip) && !chip->cv.route_on &&
 				       !chip->cap_adc);
 		chip->cap_start_sent = 1;
-		ae9_dbg(chip, "capture prepare: SD_FMT=0x%04x\n",
+		creative_dbg(chip, "capture prepare: SD_FMT=0x%04x\n",
 			 creative_hda_readw(chip, base + AZX_REG_SD_FORMAT));
 	}
 	return 0;
@@ -2956,7 +2956,7 @@ void creative_ae9_cap_irq(struct creative_chip *chip)
 
 	if (!sts)
 		return;
-	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	creative_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
 	if ((sts & SD_INT_COMPLETE) && chip->capture_substream)
 		snd_pcm_period_elapsed(chip->capture_substream);
 }
@@ -2979,7 +2979,7 @@ void creative_ae9_cap_irq(struct creative_chip *chip)
 /*     capture stream. Windows calls it "Aux" (codec 2 on MS hdaudio).  */
 /*     Pin config and pin control (0x22) come from the cold table.	  */
 /* ------------------------------------------------------------------ */
-struct ae9_xcap {
+struct creative_xcap {
 	const char	*name;
 	unsigned int	base, tag, cad, nid;
 	unsigned int	rates, rate_min, rate_max;
@@ -2988,14 +2988,14 @@ struct ae9_xcap {
 	bool		in_pin_amp;	/* unmute that pin's input amp */
 };
 
-static const struct ae9_xcap ae9_xcaps[3] = {
+static const struct creative_xcap creative_xcaps[3] = {
 	/* no 176.4 kHz: converter 0x09's rate list (param 0x0a = 0x000a05f0,
 	 * Windows' boot read, capture 2026-11-09) has 32/44.1/48/88.2/96/192 */
-	{ "AE-9 Optical", 0xa0, 2, AE9_SPDIF_CAD, AE9_SPDIF_IN_NID,
+	{ "AE-9 Optical", 0xa0, 2, CREATIVE_SPDIF_CAD, CREATIVE_SPDIF_IN_NID,
 	  SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 	  SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_192000,
-	  44100, 192000, AE9_SPDIF_IN_PIN },
-	{ "AE-9 What U Hear", 0x80 + 0x20 * AE9_WUH_STREAM_IDX, 3, 1, 0x0a,
+	  44100, 192000, CREATIVE_SPDIF_IN_PIN },
+	{ "AE-9 What U Hear", 0x80 + 0x20 * CREATIVE_WUH_STREAM_IDX, 3, 1, 0x0a,
 	  SNDRV_PCM_RATE_48000, 48000, 48000, 0 },
 	/* no 176.4 kHz: ADC 0x08's rate list (param 0x0a = 0x000a05e4, also in
 	 * Windows' boot read) has
@@ -3026,7 +3026,7 @@ static const struct ae9_xcap ae9_xcaps[3] = {
  * converter's SET_STREAM_FORMAT. tests/zxr-v8-dbpro-rates.sh validates
  * the advertised set and each rate with a guarded arecord.
  */
-static const struct ae9_xcap zxr_xcaps[2] = {
+static const struct creative_xcap zxr_xcaps[2] = {
 	{ .name = "Sound Blaster ZxR DBpro Optical In", .base = 0xa0, .tag = 4,
 	  .cad = ZXR_DBPRO_CAD, .nid = 0x09,
 	  .rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 |
@@ -3041,13 +3041,13 @@ static const struct ae9_xcap zxr_xcaps[2] = {
 	  .in_pin = 0x11, .in_pin_amp = true },
 };
 
-static const struct ae9_xcap *ae9_xcap_desc(const struct creative_chip *chip,
+static const struct creative_xcap *creative_xcap_desc(const struct creative_chip *chip,
 					    unsigned int i)
 {
-	if (ae9_is_zxr(chip) && i >= ZXR_XCAP_OPTICAL_IN &&
+	if (creative_is_zxr(chip) && i >= ZXR_XCAP_OPTICAL_IN &&
 	    i <= ZXR_XCAP_LINE_IN)
 		return &zxr_xcaps[i - ZXR_XCAP_OPTICAL_IN];
-	return &ae9_xcaps[i];
+	return &creative_xcaps[i];
 }
 
 /*
@@ -3063,26 +3063,26 @@ static const struct ae9_xcap *ae9_xcap_desc(const struct creative_chip *chip,
 
 
 /* AE-9 PCM devices 1..3 map to slots 0..2; the ZxR uses slots 3 and 4. */
-static unsigned int ae9_xcap_idx_for_device(const struct creative_chip *chip,
+static unsigned int creative_xcap_idx_for_device(const struct creative_chip *chip,
 					    unsigned int device)
 {
-	if (ae9_is_zxr(chip)) {
+	if (creative_is_zxr(chip)) {
 		if (device == ZXR_OPTICAL_IN_PCM)
 			return ZXR_XCAP_OPTICAL_IN;
 		if (device == ZXR_LINE_IN_PCM)
 			return ZXR_XCAP_LINE_IN;
-		if (device == AE9_XCAP_WUH + 1)
-			return AE9_XCAP_WUH;
-		return AE9_XCAP_WUH;
+		if (device == CREATIVE_XCAP_WUH + 1)
+			return CREATIVE_XCAP_WUH;
+		return CREATIVE_XCAP_WUH;
 	}
 	return device - 1;
 }
 
-static unsigned int ae9_xcap_idx(struct snd_pcm_substream *substream)
+static unsigned int creative_xcap_idx(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 
-	return ae9_xcap_idx_for_device(chip, substream->pcm->device);
+	return creative_xcap_idx_for_device(chip, substream->pcm->device);
 }
 
 /* One verb to a capture device's codec: 12-bit verb + 8-bit payload, or
@@ -3090,7 +3090,7 @@ static unsigned int ae9_xcap_idx(struct snd_pcm_substream *substream)
  * carry 16 bits in the low half, so keep the whole payload: its high byte
  * lands in the verb's upper bits, as creative_ae9_verb() does.
  */
-static int ae9_xcap_verb(struct creative_chip *chip, const struct ae9_xcap *x,
+static int creative_xcap_verb(struct creative_chip *chip, const struct creative_xcap *x,
 			 unsigned int nid, unsigned int verb, unsigned int payload,
 			 u32 *resp)
 {
@@ -3107,11 +3107,11 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
-	unsigned int i = ae9_xcap_idx(substream);
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
+	unsigned int i = creative_xcap_idx(substream);
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
 	int err;
 
-	if (ae9_is_zxr(chip)) {
+	if (creative_is_zxr(chip)) {
 		if (creative_ae9_dead(chip) || READ_ONCE(chip->unloading))
 			return -ENODEV;
 		if (READ_ONCE(chip->suspended) || !READ_ONCE(chip->dsp_done))
@@ -3127,11 +3127,11 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 	runtime->hw.rates = x->rates;
 	runtime->hw.rate_min = x->rate_min;
 	runtime->hw.rate_max = x->rate_max;
-	if (i == AE9_XCAP_WUH) {
+	if (i == CREATIVE_XCAP_WUH) {
 		runtime->hw.rates |= SNDRV_PCM_RATE_96000;
 		runtime->hw.rate_max = 96000;
 	}
-	if (i == AE9_XCAP_WUH) {
+	if (i == CREATIVE_XCAP_WUH) {
 		/* 2 or 6 channels: Windows records the card's mix as 48 kHz /
 		 * 24-bit / 6 ch from this converter for its PC-side encoder
 		 * loop (capture 6, memory optical-spdif); a software AC-3
@@ -3145,7 +3145,7 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 		snd_pcm_hw_constraint_list(runtime, 0, SNDRV_PCM_HW_PARAM_CHANNELS,
 					   &wuh_ch_list);
 	}
-	if (ae9_is_zxr(chip)) {
+	if (creative_is_zxr(chip)) {
 		/* CTHDA descriptors must not span a 4 KiB boundary; the ZxR
 		 * prepare splits a period into page entries. Same range as
 		 * the other ZxR PCMs: 256 bytes (64 S16 stereo frames) up to
@@ -3167,7 +3167,7 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	/* whole periods; BDL entries want 128-byte aligned addresses */
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_PERIOD_BYTES, 128);
-	err = ae9_whole_periods(runtime, 128, false);	/* buffer ends as playback */
+	err = creative_whole_periods(runtime, 128, false);	/* buffer ends as playback */
 	if (err < 0)
 		chip->xcap[i].substream = NULL;
 	return err;
@@ -3177,16 +3177,16 @@ static int creative_ae9_xcap_close(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 
-	chip->xcap[ae9_xcap_idx(substream)].substream = NULL;
+	chip->xcap[creative_xcap_idx(substream)].substream = NULL;
 	return 0;
 }
 
 static void creative_ae9_xcap_bdl_free(struct creative_chip *chip, unsigned int i)
 {
-	struct ae9_xcap_state *st = &chip->xcap[i];
+	struct creative_xcap_state *st = &chip->xcap[i];
 
 	if (st->bdl_raw) {
-		if (ae9_bdl_may_free(chip, ae9_xcap_desc(chip, i)->base, st->bdl_dma,
+		if (creative_bdl_may_free(chip, creative_xcap_desc(chip, i)->base, st->bdl_dma,
 				     "capture BDL free"))
 			dma_free_coherent(chip->dev, st->bdl_size, st->bdl_raw, st->bdl_dma);
 		st->bdl_raw = NULL;
@@ -3198,14 +3198,14 @@ static int creative_ae9_xcap_hw_params(struct snd_pcm_substream *substream,
 				       struct snd_pcm_hw_params *hw_params)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
-	unsigned int i = ae9_xcap_idx(substream);
-	struct ae9_xcap_state *st = &chip->xcap[i];
+	unsigned int i = creative_xcap_idx(substream);
+	struct creative_xcap_state *st = &chip->xcap[i];
 	int ret;
 
 	/* The ZxR DBpro captures use the page-splitting BDL filler; reject a
 	 * layout that would need more than the 8-entry ring before touching
 	 * DMA state. */
-	if (ae9_is_zxr(chip) &&
+	if (creative_is_zxr(chip) &&
 	    creative_zxr_bdl_fill(NULL, params_period_bytes(hw_params),
 				  params_periods(hw_params), 0,
 				  CREATIVE_CAP_BDL_MAX) < 0)
@@ -3214,7 +3214,7 @@ static int creative_ae9_xcap_hw_params(struct snd_pcm_substream *substream,
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
 		return ret;
-	st->bdl_size = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
+	st->bdl_size = creative_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
 	st->bdl_raw = dma_alloc_coherent(chip->dev, st->bdl_size, &st->bdl_dma,
 					 GFP_KERNEL);
 	if (!st->bdl_raw) {
@@ -3228,10 +3228,10 @@ static int creative_ae9_xcap_hw_params(struct snd_pcm_substream *substream,
 static int creative_ae9_xcap_hw_free(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
-	unsigned int i = ae9_xcap_idx(substream);
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
+	unsigned int i = creative_xcap_idx(substream);
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
 	/* A DBpro that was never identified has no codec to answer these. */
-	bool dbpro = !ae9_is_zxr(chip) ||
+	bool dbpro = !creative_is_zxr(chip) ||
 		     (READ_ONCE(chip->codec_mask) & BIT(ZXR_DBPRO_CAD));
 
 	if (x->signal_pin) {
@@ -3242,11 +3242,11 @@ static int creative_ae9_xcap_hw_free(struct snd_pcm_substream *substream)
 	/* Skip the verbs on an absent codec instead of timing out and
 	 * resetting the command ring. */
 	if (dbpro)
-		ae9_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
-	if (dbpro && ae9_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
+		creative_xcap_verb(chip, x, x->nid, 0x706, 0, NULL);	/* off the stream */
+	if (dbpro && creative_is_zxr(chip) && i == ZXR_XCAP_LINE_IN)
 		creative_zxr_line_in_restore(chip);
-	if (dbpro && ae9_is_zxr(chip) && x->in_pin && !creative_ae9_dead(chip))
-		ae9_xcap_verb(chip, x, x->in_pin,
+	if (dbpro && creative_is_zxr(chip) && x->in_pin && !creative_ae9_dead(chip))
+		creative_xcap_verb(chip, x, x->in_pin,
 			      AC_VERB_SET_PIN_WIDGET_CONTROL, 0, NULL);
 	creative_ae9_xcap_bdl_free(chip, i);
 	return snd_pcm_lib_free_pages(substream);
@@ -3258,19 +3258,19 @@ static int creative_ae9_xcap_hw_free(struct snd_pcm_substream *substream)
  * upstream initialise_input() for QUIRK_ZXR_DBPRO (pin 0x11/ADC 0x08 for
  * the RCA line-in, pin 0x0e/ADC 0x09 for TOSLINK in).
  */
-static bool ae9_xcap_has_input_amp(struct creative_chip *chip,
-				   const struct ae9_xcap *x, unsigned int nid)
+static bool creative_xcap_has_input_amp(struct creative_chip *chip,
+				   const struct creative_xcap *x, unsigned int nid)
 {
 	u32 caps = 0;
 
-	if (ae9_xcap_verb(chip, x, nid, AC_VERB_PARAMETERS,
+	if (creative_xcap_verb(chip, x, nid, AC_VERB_PARAMETERS,
 			  AC_PAR_AUDIO_WIDGET_CAP, &caps))
 		return false;
 	return caps != U32_MAX && (caps & AC_WCAP_IN_AMP);
 }
 
-static int ae9_xcap_zxr_setup(struct creative_chip *chip,
-			      const struct ae9_xcap *x)
+static int creative_xcap_zxr_setup(struct creative_chip *chip,
+			      const struct creative_xcap *x)
 {
 	ktime_t deadline = ktime_add_ms(ktime_get(), 2000);
 	bool pin_amp, adc_amp;
@@ -3299,21 +3299,21 @@ static int ae9_xcap_zxr_setup(struct creative_chip *chip,
 				     x->nid, err);
 		return err;
 	}
-	pin_amp = x->in_pin_amp && ae9_xcap_has_input_amp(chip, x, x->in_pin);
-	adc_amp = ae9_xcap_has_input_amp(chip, x, x->nid);
-	err = ae9_xcap_verb(chip, x, x->in_pin,
+	pin_amp = x->in_pin_amp && creative_xcap_has_input_amp(chip, x, x->in_pin);
+	adc_amp = creative_xcap_has_input_amp(chip, x, x->nid);
+	err = creative_xcap_verb(chip, x, x->in_pin,
 			    AC_VERB_SET_PIN_WIDGET_CONTROL,
 			    x->in_pin_amp ? (AC_PINCTL_IN_EN |
 					     AC_PINCTL_VREF_80) :
 					    AC_PINCTL_IN_EN, NULL);
 	if (pin_amp)
-		err = err ?: ae9_xcap_verb(chip, x, x->in_pin,
+		err = err ?: creative_xcap_verb(chip, x, x->in_pin,
 				AC_VERB_SET_AMP_GAIN_MUTE,
 				AC_AMP_SET_INPUT | AC_AMP_SET_LEFT |
 				AC_AMP_SET_RIGHT, NULL);
 	/* ADC input amp: 0 dB (step 0x5a) and unmuted, both channels. */
 	if (adc_amp)
-		err = err ?: ae9_xcap_verb(chip, x, x->nid,
+		err = err ?: creative_xcap_verb(chip, x, x->nid,
 					   AC_VERB_SET_AMP_GAIN_MUTE,
 					   AC_AMP_SET_INPUT | AC_AMP_SET_LEFT |
 					   AC_AMP_SET_RIGHT | 0x5a, NULL);
@@ -3324,9 +3324,9 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	unsigned int i = ae9_xcap_idx(substream);
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
-	struct ae9_xcap_state *st = &chip->xcap[i];
+	unsigned int i = creative_xcap_idx(substream);
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
+	struct creative_xcap_state *st = &chip->xcap[i];
 	unsigned int base = x->base;
 	unsigned int period = snd_pcm_lib_period_bytes(substream);
 	unsigned int periods = runtime->periods;
@@ -3342,8 +3342,8 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 
 	if (periods > CREATIVE_CAP_BDL_MAX)
 		return -EINVAL;
-	if (ae9_is_zxr(chip)) {
-		err = ae9_xcap_zxr_setup(chip, x);
+	if (creative_is_zxr(chip)) {
+		err = creative_xcap_zxr_setup(chip, x);
 		if (err)
 			return err;
 		if (i == ZXR_XCAP_LINE_IN) {
@@ -3363,7 +3363,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	if (x->signal_pin) {
 		u32 sense = 0;
 
-		st->no_signal = ae9_xcap_verb(chip, x, x->signal_pin, 0xf09, 0, &sense) == 0 &&
+		st->no_signal = creative_xcap_verb(chip, x, x->signal_pin, 0xf09, 0, &sense) == 0 &&
 				!(sense & 0x80000000);
 		if (st->no_signal) {
 			st->n_nosig++;
@@ -3377,7 +3377,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	creative_ae9_stream_reset(chip, base);
 
 	memset(st->bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
-	if (ae9_is_zxr(chip)) {
+	if (creative_is_zxr(chip)) {
 		int n = creative_zxr_bdl_fill(st->bdl, period, periods, addr,
 					      CREATIVE_CAP_BDL_MAX);
 
@@ -3402,7 +3402,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (x->tag & 0xf) << 20;
-	ae9_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	format = creative_ae9_stream_format(runtime->channels, 24, runtime->rate);
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, period * periods);
@@ -3410,21 +3410,21 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL, lower_32_bits(bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(bdl_dma));
-	ae9_dma_trace_prep(chip, x->name, base, substream, bdl_dma);
+	creative_dma_trace_prep(chip, x->name, base, substream, bdl_dma);
 
 	/* the converter onto the stream: same format, tag, channel 0 */
-	ae9_xcap_verb(chip, x, x->nid, 0x2, format, NULL);
-	ae9_xcap_verb(chip, x, x->nid, 0x706, x->tag << 4, NULL);
-	ae9_dbg(chip, "%s prepare: SD_FMT=0x%04x\n", x->name, format);
+	creative_xcap_verb(chip, x, x->nid, 0x2, format, NULL);
+	creative_xcap_verb(chip, x, x->nid, 0x706, x->tag << 4, NULL);
+	creative_dbg(chip, "%s prepare: SD_FMT=0x%04x\n", x->name, format);
 	return 0;
 }
 
 static int creative_ae9_xcap_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
-	unsigned int i = ae9_xcap_idx(substream);
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
-	struct ae9_xcap_state *st = &chip->xcap[i];
+	unsigned int i = creative_xcap_idx(substream);
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
+	struct creative_xcap_state *st = &chip->xcap[i];
 	unsigned int base = x->base;
 	bool sil = x->signal_pin && st->no_signal;
 
@@ -3468,9 +3468,9 @@ static int creative_ae9_xcap_trigger(struct snd_pcm_substream *substream, int cm
 }
 
 /* Silence clock: one period per tick, as the stream's interrupt would. */
-static enum hrtimer_restart ae9_sil_tick(struct hrtimer *t)
+static enum hrtimer_restart creative_sil_tick(struct hrtimer *t)
 {
-	struct ae9_xcap_state *st = container_of(t, struct ae9_xcap_state, sil_timer);
+	struct creative_xcap_state *st = container_of(t, struct creative_xcap_state, sil_timer);
 	struct snd_pcm_substream *ss = st->substream;
 
 	if (!ss || !st->sil_running)
@@ -3488,13 +3488,13 @@ static enum hrtimer_restart ae9_sil_tick(struct hrtimer *t)
  * recording -> an xrun; PipeWire (or the app) prepares again, and prepare
  * picks the mode. Process context: the sense read is one codec-2 verb.
  */
-static void ae9_sense_work(struct work_struct *w)
+static void creative_sense_work(struct work_struct *w)
 {
-	struct ae9_xcap_state *st = container_of(to_delayed_work(w),
-						 struct ae9_xcap_state, sense_work);
+	struct creative_xcap_state *st = container_of(to_delayed_work(w),
+						 struct creative_xcap_state, sense_work);
 	struct creative_chip *chip = st->chip;
 	struct snd_pcm_substream *ss = st->substream;
-	const struct ae9_xcap *x = st->cfg;
+	const struct creative_xcap *x = st->cfg;
 	u32 sense = 0, lpib;
 	bool sig, restart = false;
 
@@ -3503,7 +3503,7 @@ static void ae9_sense_work(struct work_struct *w)
 	if (!ss || !ss->runtime || ss->runtime->state != SNDRV_PCM_STATE_RUNNING)
 		return;		/* stopped: the next start queues this again */
 	if (chip->card_gone || chip->card_hung ||
-	    ae9_xcap_verb(chip, x, x->signal_pin, 0xf09, 0, &sense) < 0)
+	    creative_xcap_verb(chip, x, x->signal_pin, 0xf09, 0, &sense) < 0)
 		goto again;
 	sig = sense & 0x80000000;
 	if (st->no_signal && sig) {
@@ -3562,10 +3562,10 @@ static snd_pcm_uframes_t
 creative_ae9_xcap_pointer(struct snd_pcm_substream *substream)
 {
 	struct creative_chip *chip = snd_pcm_substream_chip(substream);
-	unsigned int i = ae9_xcap_idx(substream);
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
+	unsigned int i = creative_xcap_idx(substream);
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
 	unsigned int base = x->base;
-	struct ae9_xcap_state *st = &chip->xcap[i];
+	struct creative_xcap_state *st = &chip->xcap[i];
 	unsigned int pos;
 
 	if (x->signal_pin && st->no_signal) {
@@ -3597,12 +3597,12 @@ static const struct snd_pcm_ops creative_ae9_xcap_ops = {
 void creative_ae9_xcap_irq(struct creative_chip *chip, unsigned int i)
 {
 	struct snd_pcm_substream *substream;
-	unsigned int base = ae9_xcap_desc(chip, i)->base;
+	unsigned int base = creative_xcap_desc(chip, i)->base;
 	u8 sts = readb(chip->hda_regs + base + AZX_REG_SD_STS);
 
 	if (!sts)
 		return;
-	ae9_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
+	creative_writeb_flush(chip, sts & SD_INT_MASK, chip->hda_regs + base + AZX_REG_SD_STS);
 	substream = READ_ONCE(chip->xcap[i].substream);
 	if ((sts & SD_INT_COMPLETE) && substream) {
 		WRITE_ONCE(chip->xcap[i].irqs, chip->xcap[i].irqs + 1);
@@ -3615,7 +3615,7 @@ static void creative_ae9_xcap_pcm_free(struct snd_pcm *pcm)
 	struct creative_chip *chip = pcm->private_data;
 
 	creative_ae9_xcap_bdl_free(chip,
-		ae9_xcap_idx_for_device(chip, pcm->device));
+		creative_xcap_idx_for_device(chip, pcm->device));
 }
 
 /* PCM @device for descriptor slot @i. The AE-9 uses i+1; the ZxR passes
@@ -3623,8 +3623,8 @@ static void creative_ae9_xcap_pcm_free(struct snd_pcm *pcm)
 int creative_ae9_xcap_new_device(struct creative_chip *chip, unsigned int i,
 				 unsigned int device)
 {
-	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
-	size_t buf = ae9_is_zxr(chip) ?
+	const struct creative_xcap *x = creative_xcap_desc(chip, i);
+	size_t buf = creative_is_zxr(chip) ?
 		     CREATIVE_CAP_BDL_MAX * SZ_4K : CREATIVE_PCM_BUF_MAX;
 	struct snd_pcm *pcm;
 	int ret;
@@ -3635,29 +3635,29 @@ int creative_ae9_xcap_new_device(struct creative_chip *chip, unsigned int i,
 		return ret;
 	}
 	pcm->private_data = chip;
-	ae9_pcm_track(chip, pcm);
+	creative_pcm_track(chip, pcm);
 	pcm->private_free = creative_ae9_xcap_pcm_free;
 	chip->xcap[i].chip = chip;
 	chip->xcap[i].cfg = x;
 	if (x->signal_pin) {
-#ifdef AE9_HAVE_HRTIMER_SETUP	/* Makefile: from the kernel's header */
-		hrtimer_setup(&chip->xcap[i].sil_timer, ae9_sil_tick, CLOCK_MONOTONIC,
+#ifdef CREATIVE_HAVE_HRTIMER_SETUP	/* Makefile: from the kernel's header */
+		hrtimer_setup(&chip->xcap[i].sil_timer, creative_sil_tick, CLOCK_MONOTONIC,
 			      HRTIMER_MODE_REL_SOFT);
 #else		/* before 6.13 (Ubuntu 24.04: 6.8) */
 		hrtimer_init(&chip->xcap[i].sil_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_SOFT);
-		chip->xcap[i].sil_timer.function = ae9_sil_tick;
+		chip->xcap[i].sil_timer.function = creative_sil_tick;
 #endif
-		INIT_DELAYED_WORK(&chip->xcap[i].sense_work, ae9_sense_work);
+		INIT_DELAYED_WORK(&chip->xcap[i].sense_work, creative_sense_work);
 	}
 	strscpy(pcm->name, x->name, sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &creative_ae9_xcap_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
-					      ae9_dma_size(chip, buf),
-					      ae9_dma_size(chip, buf));
+					      creative_dma_size(chip, buf),
+					      creative_dma_size(chip, buf));
 	return 0;
 }
 
-/* PCM device i+1 for ae9_xcaps[i] */
+/* PCM device i+1 for creative_xcaps[i] */
 static void creative_ae9_xcap_new(struct creative_chip *chip, unsigned int i)
 {
 	creative_ae9_xcap_new_device(chip, i, i + 1);
@@ -3673,7 +3673,7 @@ static void creative_ae9_xcap_new(struct creative_chip *chip, unsigned int i)
 
 /* one stream for state's line: SDnFIFOS read at the last start (RUN set) in
  * bytes, frames and time (no card access) */
-static void ae9_fifo_show_one(struct seq_file *m, const char *name, const struct ae9_fifo *f)
+static void creative_fifo_show_one(struct seq_file *m, const char *name, const struct creative_fifo *f)
 {
 	unsigned int fb = f->frame_bytes, size = f->fifos_run + 1U;
 
@@ -3693,8 +3693,8 @@ static void ae9_fifo_show_one(struct seq_file *m, const char *name, const struct
 void creative_ae9_pcm_fifo_show(struct seq_file *m, struct creative_chip *chip)
 {
 	seq_puts(m, "DMA FIFO: ");
-	ae9_fifo_show_one(m, "playback", &chip->pb_fifo);
-	ae9_fifo_show_one(m, "; optical out", &chip->opt_fifo);
+	creative_fifo_show_one(m, "playback", &chip->pb_fifo);
+	creative_fifo_show_one(m, "; optical out", &chip->opt_fifo);
 	seq_putc(m, '\n');
 }
 
@@ -3711,18 +3711,18 @@ void creative_ae9_pcm_fifo_show(struct seq_file *m, struct creative_chip *chip)
  * DMA position counts reads requested, not data arrived (above), so this is
  * an upper bound of what's fetched.
  */
-#define AE9_RA_SAMPLES	4000
+#define CREATIVE_RA_SAMPLES	4000
 
-struct ae9_ra {
+struct creative_ra {
 	unsigned int base, cbl, idx, size;
-	const struct ae9_fifo *f;
+	const struct creative_fifo *f;
 	bool run;
 	unsigned int n, steady, above, moves;
 	u32 gmin, gmax, smin, smax, lmin, lmax, last_d, last_l;
 	u64 gsum;
 };
 
-static void ae9_ra_sample(struct creative_chip *chip, struct ae9_ra *r, const __le32 *posbuf)
+static void creative_ra_sample(struct creative_chip *chip, struct creative_ra *r, const __le32 *posbuf)
 {
 	u32 l1, l2, d, gap, step, lmove;
 
@@ -3754,7 +3754,7 @@ static void ae9_ra_sample(struct creative_chip *chip, struct ae9_ra *r, const __
 	r->last_l = l1;
 }
 
-static void ae9_ra_report(struct seq_file *m, const char *name, const struct ae9_ra *r)
+static void creative_ra_report(struct seq_file *m, const char *name, const struct creative_ra *r)
 {
 	unsigned int fb = r->f->frame_bytes ?: 1;
 
@@ -3781,15 +3781,15 @@ static void ae9_ra_report(struct seq_file *m, const char *name, const struct ae9
 		seq_printf(m, "  DMA position moved %u times\n", r->moves);
 }
 
-static int ae9_readahead_show(struct seq_file *m, void *v)
+static int creative_readahead_show(struct seq_file *m, void *v)
 {
 	static DEFINE_MUTEX(ra_mutex);	/* one reader at a time: DPLBASE is global */
 	struct creative_chip *chip = m->private;
-	struct ae9_ra r[2] = {
+	struct creative_ra r[2] = {
 		{ .base = chip->playback_stream_base, .f = &chip->pb_fifo },
 		{ .base = CREATIVE_OPT_STREAM_BASE, .f = &chip->opt_fifo },
 	};
-	size_t sz = ae9_dma_size(chip, PAGE_SIZE);
+	size_t sz = creative_dma_size(chip, PAGE_SIZE);
 	dma_addr_t dma;
 	__le32 *posbuf;
 	unsigned int i, k;
@@ -3805,7 +3805,7 @@ static int ae9_readahead_show(struct seq_file *m, void *v)
 		goto out;
 	}
 	for (k = 0; k < 2; k++) {
-		const struct ae9_fifo *f = r[k].f;
+		const struct creative_fifo *f = r[k].f;
 
 		r[k].run = readl(chip->hda_regs + r[k].base + AZX_REG_SD_CTL) & SD_CTL_DMA_START;
 		r[k].cbl = readl(chip->hda_regs + r[k].base + AZX_REG_SD_CBL);
@@ -3831,10 +3831,10 @@ static int ae9_readahead_show(struct seq_file *m, void *v)
 	creative_hda_writel(chip, AZX_REG_DPUBASE, upper_32_bits(dma));
 	creative_hda_writel(chip, AZX_REG_DPLBASE, lower_32_bits(dma) | AZX_DPLBASE_ENABLE);
 	usleep_range(2000, 3000);
-	for (i = 0; i < AE9_RA_SAMPLES; i++) {
+	for (i = 0; i < CREATIVE_RA_SAMPLES; i++) {
 		for (k = 0; k < 2; k++)
 			if (r[k].run)
-				ae9_ra_sample(chip, &r[k], posbuf);
+				creative_ra_sample(chip, &r[k], posbuf);
 		udelay(4);
 		if (!(i % 128))
 			cond_resched();
@@ -3846,17 +3846,17 @@ static int ae9_readahead_show(struct seq_file *m, void *v)
 	creative_hda_readl(chip, AZX_REG_DPLBASE);
 	usleep_range(1000, 2000);
 	dma_free_coherent(chip->dev, sz, posbuf, dma);
-	ae9_ra_report(m, "playback", &r[0]);
-	ae9_ra_report(m, "optical out", &r[1]);
+	creative_ra_report(m, "playback", &r[0]);
+	creative_ra_report(m, "optical out", &r[1]);
 out:
 	mutex_unlock(&ra_mutex);
 	return ret;
 }
-DEFINE_SHOW_ATTRIBUTE(ae9_readahead);
+DEFINE_SHOW_ATTRIBUTE(creative_readahead);
 
 void creative_ae9_pcm_debugfs(struct creative_chip *chip)
 {
-	debugfs_create_file("readahead", 0400, chip->dbg_dir, chip, &ae9_readahead_fops);
+	debugfs_create_file("readahead", 0400, chip->dbg_dir, chip, &creative_readahead_fops);
 }
 
 static void creative_ae9_pcm_free(struct snd_pcm *pcm);
@@ -3866,11 +3866,11 @@ int creative_ae9_pcm_init(struct creative_chip *chip)
 	struct snd_pcm *pcm;
 	int ret;
 
-	if (!ae9_is_zxr(chip)) {
+	if (!creative_is_zxr(chip)) {
 		chip->playback_stream_tag = CREATIVE_PCM_STREAM_TAG;
 		chip->playback_stream_base = CREATIVE_PCM_STREAM_BASE;
 	}
-	if (ae9_has_op(chip, pcm_init))
+	if (creative_has_op(chip, pcm_init))
 		return chip->board->ops->pcm_init(chip);
 
 	ret = snd_pcm_new(chip->card, "AE-9 Analog", 0, 1, 1, &pcm);
@@ -3880,7 +3880,7 @@ int creative_ae9_pcm_init(struct creative_chip *chip)
 	}
 
 	pcm->private_data = chip;
-	ae9_pcm_track(chip, pcm);
+	creative_pcm_track(chip, pcm);
 	strscpy(pcm->name, "AE-9 Analog", sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK,
 			&creative_ae9_pcm_ops);
@@ -3888,12 +3888,12 @@ int creative_ae9_pcm_init(struct creative_chip *chip)
 
 	snd_pcm_lib_preallocate_pages_for_all(pcm,
 		SNDRV_DMA_TYPE_DEV, chip->dev,
-		ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX),
-		ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX));
+		creative_dma_size(chip, CREATIVE_PCM_BUF_MAX),
+		creative_dma_size(chip, CREATIVE_PCM_BUF_MAX));
 
 	chip->pcm = pcm;
 	pcm->private_free = creative_ae9_pcm_free;
-	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK, ae9_chmaps,
+	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK, creative_chmaps,
 				     6, 0, NULL);
 	if (ret < 0)
 		dev_warn(chip->dev, "channel map control not added (%d)\n", ret);
@@ -3924,7 +3924,7 @@ static void creative_ae9_pcm_free(struct snd_pcm *pcm)
 	struct creative_chip *chip = pcm->private_data;
 
 	if (chip->playback_bdl_raw) {
-		if (ae9_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
+		if (creative_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
 				     "playback at card free"))
 			dma_free_coherent(chip->dev, chip->playback_bdl_size,
 					  chip->playback_bdl_raw,
@@ -3933,7 +3933,7 @@ static void creative_ae9_pcm_free(struct snd_pcm *pcm)
 		chip->playback_bdl = NULL;
 	}
 	if (chip->opt_bdl_raw) {
-		if (ae9_bdl_may_free(chip, CREATIVE_OPT_STREAM_BASE, chip->opt_bdl_dma,
+		if (creative_bdl_may_free(chip, CREATIVE_OPT_STREAM_BASE, chip->opt_bdl_dma,
 				     "optical out at card free"))
 			dma_free_coherent(chip->dev, chip->opt_bdl_size,
 					  chip->opt_bdl_raw, chip->opt_bdl_dma);

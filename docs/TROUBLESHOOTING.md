@@ -132,7 +132,7 @@ reported so far. To boot:
 3. Then, with this driver installed, either turn the AE-7 on
    (`sudo ae9-ae7-enable`) or park it with no driver
    (`sudo ae9-ae7-enable --disable`), and reboot normally. Without the
-   driver, `sudo bash scripts/ae9-ae7-enable --disable` from a copy of its
+   driver, `sudo bash scripts/ae/ae7/ae7-enable --disable` from a copy of its
    source parks it too
    ([AE7.md](AE7.md#the-asmedia-bridge-and-the-kernels-driver)).
 
@@ -181,7 +181,7 @@ clock.force-rate 48000` and play again (see [USING.md](USING.md#playback)).
 
 ## Reporting a problem
 
-`sudo ae9-full-dump` (from a source checkout: `sudo scripts/ae9-full-dump.sh`)
+`sudo ae9-full-dump` (from a source checkout: `sudo scripts/ae/ae9/ae9-full-dump.sh`)
 saves everything the driver can read about the card (streams, controls,
 PipeWire and the card's profile, registers, the DSP's router, the
 driver's recent log, a "Driver state" section, and the PCI path: link,

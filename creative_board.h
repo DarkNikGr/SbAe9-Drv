@@ -14,47 +14,47 @@
 #ifndef __CREATIVE_AE9_BOARD_H
 #define __CREATIVE_AE9_BOARD_H
 
-/* What a board has (ae9_has()): each gates AE-9 code an AE-7 must not reach */
-#define AE9_CAP_HEAD_UNIT	BIT(0)	/* the head unit on BAR2's UART, its controls and polls */
-#define AE9_CAP_CODEC2		BIT(1)	/* codec 2 (optical in/out, the head unit's rear RCA in) */
-#define AE9_CAP_AE9_DIAG	BIT(2)	/* the AE-9's own start-up reads (0x800000, 0x801c) */
-#define AE9_CAP_INPUTS		BIT(3)	/* recording: mic, What U Hear, their controls */
-#define AE9_CAP_SBX		BIT(4)	/* SBX and its controls (CrystalVoice: AE9_CAP_CV) */
-#define AE9_CAP_ES9038		BIT(5)	/* the ES9038Q2M's filters (DAC Filter, 7 items) */
+/* What a board has (creative_has()): each gates AE-9 code an AE-7 must not reach */
+#define CREATIVE_CAP_HEAD_UNIT	BIT(0)	/* the head unit on BAR2's UART, its controls and polls */
+#define CREATIVE_CAP_CODEC2		BIT(1)	/* codec 2 (optical in/out, the head unit's rear RCA in) */
+#define CREATIVE_CAP_AE9_DIAG	BIT(2)	/* the AE-9's own start-up reads (0x800000, 0x801c) */
+#define CREATIVE_CAP_INPUTS		BIT(3)	/* recording: mic, What U Hear, their controls */
+#define CREATIVE_CAP_SBX		BIT(4)	/* SBX and its controls (CrystalVoice: CREATIVE_CAP_CV) */
+#define CREATIVE_CAP_ES9038		BIT(5)	/* the ES9038Q2M's filters (DAC Filter, 7 items) */
 /* stubs for the AE-7's later phases (docs/dev/AE7.md): nothing checks them yet */
-#define AE9_CAP_DIRECT		BIT(6)	/* Direct Mode and its rates */
-#define AE9_CAP_DSD		BIT(7)	/* native DSD64 */
-#define AE9_CAP_OPTICAL		BIT(8)	/* optical out */
-#define AE9_CAP_SURROUND	BIT(9)	/* 5.1: the Rear and C/Sub outputs */
-/* kit 10: AE9_CAP_SBX alone no longer brings CrystalVoice */
-#define AE9_CAP_CV		BIT(10)	/* CrystalVoice (Voice Clarity, Voice Morphing, Mic EQ), its controls */
-#define AE9_CAP_SPK_SETUP	BIT(11)	/* Bass Redirect and the speakers' levels / distances */
-#define AE9_CAP_AE9_MIC		BIT(12)	/* the AE-9's mic amp: Mic Gain's +30 dB step (mic_boost_30) */
+#define CREATIVE_CAP_DIRECT		BIT(6)	/* Direct Mode and its rates */
+#define CREATIVE_CAP_DSD		BIT(7)	/* native DSD64 */
+#define CREATIVE_CAP_OPTICAL		BIT(8)	/* optical out */
+#define CREATIVE_CAP_SURROUND	BIT(9)	/* 5.1: the Rear and C/Sub outputs */
+/* kit 10: CREATIVE_CAP_SBX alone no longer brings CrystalVoice */
+#define CREATIVE_CAP_CV		BIT(10)	/* CrystalVoice (Voice Clarity, Voice Morphing, Mic EQ), its controls */
+#define CREATIVE_CAP_SPK_SETUP	BIT(11)	/* Bass Redirect and the speakers' levels / distances */
+#define CREATIVE_CAP_AE9_MIC		BIT(12)	/* the AE-9's mic amp: Mic Gain's +30 dB step (mic_boost_30) */
 /* kit 11: CrystalVoice on the AE-7 without the AE-9's DSP mic monitor (0x80/0x0d, uncaptured there) */
-#define AE9_CAP_MIC_MON		BIT(13)	/* the mic monitor (DSP 0x80/0x0d), its controls */
+#define CREATIVE_CAP_MIC_MON		BIT(13)	/* the mic monitor (DSP 0x80/0x0d), its controls */
 /* 0.13.0: Headphone Virtualization off on the headphones (the AE-9's speaker
  * block there); without it the switch stays on (the AE-7: Windows' headphone
  * block only, fx.c hp_virt_put()) */
-#define AE9_CAP_HP_VIRT_OFF	BIT(14)
+#define CREATIVE_CAP_HP_VIRT_OFF	BIT(14)
 /*
  * the EQ without SBX: in the path with Direct Mode off, SBX on or off (the
  * AE-9's DSP, measured 2026-11-30; the AE-7's 2026-12-02, s3boun3t, ASMedia)
  */
-#define AE9_CAP_EQ_ALONE	BIT(15)
-#define AE9_CAP_ALL		(AE9_CAP_HEAD_UNIT | AE9_CAP_CODEC2 | AE9_CAP_AE9_DIAG | \
-				 AE9_CAP_INPUTS | AE9_CAP_SBX | AE9_CAP_ES9038 | \
-				 AE9_CAP_DIRECT | AE9_CAP_DSD | AE9_CAP_OPTICAL | AE9_CAP_SURROUND | \
-				 AE9_CAP_CV | AE9_CAP_SPK_SETUP | AE9_CAP_AE9_MIC | AE9_CAP_MIC_MON | \
-				 AE9_CAP_HP_VIRT_OFF | AE9_CAP_EQ_ALONE)
+#define CREATIVE_CAP_EQ_ALONE	BIT(15)
+#define CREATIVE_CAP_ALL		(CREATIVE_CAP_HEAD_UNIT | CREATIVE_CAP_CODEC2 | CREATIVE_CAP_AE9_DIAG | \
+				 CREATIVE_CAP_INPUTS | CREATIVE_CAP_SBX | CREATIVE_CAP_ES9038 | \
+				 CREATIVE_CAP_DIRECT | CREATIVE_CAP_DSD | CREATIVE_CAP_OPTICAL | CREATIVE_CAP_SURROUND | \
+				 CREATIVE_CAP_CV | CREATIVE_CAP_SPK_SETUP | CREATIVE_CAP_AE9_MIC | CREATIVE_CAP_MIC_MON | \
+				 CREATIVE_CAP_HP_VIRT_OFF | CREATIVE_CAP_EQ_ALONE)
 /*
- * The AE-7 board's (ae9_board_ae7; tools/tablesc's glue the same): SBX and
+ * The AE-7 board's (creative_board_ae7; tools/tablesc's glue the same): SBX and
  * recording / What U Hear (kit 10), CrystalVoice (kit 11), the speaker
  * setup and optical out (kit 12, W7: the AE-9's messages; optical on codec
  * 1), the EQ with SBX off (s3boun3t, 2026-12-02); not the AE-9's mic
- * monitor (AE9_CAP_MIC_MON) or the rest
+ * monitor (CREATIVE_CAP_MIC_MON) or the rest
  */
-#define AE7_BOARD_CAPS		(AE9_CAP_SBX | AE9_CAP_INPUTS | AE9_CAP_CV | AE9_CAP_SPK_SETUP | \
-				 AE9_CAP_OPTICAL | AE9_CAP_EQ_ALONE)
+#define AE7_BOARD_CAPS		(CREATIVE_CAP_SBX | CREATIVE_CAP_INPUTS | CREATIVE_CAP_CV | CREATIVE_CAP_SPK_SETUP | \
+				 CREATIVE_CAP_OPTICAL | CREATIVE_CAP_EQ_ALONE)
 
 struct creative_chip;
 struct seq_file;
@@ -67,7 +67,7 @@ struct snd_kcontrol;
  * A board's ops: NULL (the table or a member) = the AE-9 code. Each hook
  * site names the AE-9 function it stands in for.
  */
-struct ae9_board_ops {
+struct creative_board_ops {
 	/* hw_bringup(), first: the board's ID checks; < 0 stops the bring-up */
 	int (*bringup_check)(struct creative_chip *chip, bool *bus_reset);
 	/* hw_bringup(), after the codec detect: < 0 stops the bring-up */
@@ -103,20 +103,20 @@ struct ae9_board_ops {
 	void (*unsol)(struct creative_chip *chip, u32 res, u32 fl);
 	/* the IRQ handler (hard IRQ): a RIRB response interrupt, after its status is cleared */
 	void (*rirb_irq)(struct creative_chip *chip);
-	/* ae9_cancel_timed_works(): the board's own works, after the AE-9's */
+	/* creative_cancel_timed_works(): the board's own works, after the AE-9's */
 	void (*cancel_works)(struct creative_chip *chip);
 };
 
-struct ae9_board {
+struct creative_board {
 	u16 subsys;
 	const char *name;		/* card shortname; ALSA makes the id from its last word */
-	u32 caps;			/* AE9_CAP_* */
+	u32 caps;			/* CREATIVE_CAP_* */
 	u16 bar2_id;			/* BAR2+0x4's high half (core.c ae9_bar2_alive(),
 					 * the AE-7's bringup_check): 0x7172 AE-9, 0x0081 AE-7 */
-	const struct ae9_board_ops *ops;
+	const struct creative_board_ops *ops;
 };
 
-extern const struct ae9_board ae9_board_ae9, ae9_board_ae7;
+extern const struct creative_board creative_board_ae9, creative_board_ae7;
 /*
  * creative_ae7_core.c: the AE-7's level it sets at the bring-up
  * (AE7_MODE_*, creative_ae7.h)
@@ -229,17 +229,17 @@ struct ae7_state {
 };
 
 /* a chip without a board (tools/tablesc's AE-9 tests) is an AE-9 */
-#define ae9_has_op(chip, op)	((chip)->board && (chip)->board->ops && (chip)->board->ops->op)
-#define AE9_HOOK(chip, op, ...) do {						\
-		if (unlikely(ae9_has_op(chip, op))) {				\
+#define creative_has_op(chip, op)	((chip)->board && (chip)->board->ops && (chip)->board->ops->op)
+#define CREATIVE_HOOK(chip, op, ...) do {						\
+		if (unlikely(creative_has_op(chip, op))) {				\
 			(chip)->board->ops->op(__VA_ARGS__);			\
 			return;							\
 		}								\
 	} while (0)
-#define AE9_CALL(chip, op, ...) do {						\
-		if (unlikely(ae9_has_op(chip, op)))				\
+#define CREATIVE_CALL(chip, op, ...) do {						\
+		if (unlikely(creative_has_op(chip, op)))				\
 			(chip)->board->ops->op(__VA_ARGS__);			\
 	} while (0)
-#define ae9_has(chip, cap)	(!(chip)->board || ((chip)->board->caps & (cap)) != 0)
+#define creative_has(chip, cap)	(!(chip)->board || ((chip)->board->caps & (cap)) != 0)
 
 #endif /* __CREATIVE_AE9_BOARD_H */

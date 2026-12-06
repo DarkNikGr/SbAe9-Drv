@@ -19,8 +19,6 @@ recommendation. `0444` = load-time only; `0644` = writable at runtime;
 | `hu_auto_switch` | bool 0444 | `0` | Start with `Head Unit Auto Switch` on (3.5 mm jack follows headphones/speakers). |
 | `mic_boost_30` | bool 0444 | `0` | Offer the mic amp's +30 dB step (Windows stops at +20 dB). |
 | `hp_custom` | string 0644 | empty | Up to four custom headphone profiles (`KEY=Name;...`). |
-| `zxr_winfw` | bool 0444 | `0` | ZxR: load the Windows `ctHda.sys` image + 432-byte overlay (opt-in). |
-| `zxr_winfw_abi` | bool 0444 | `1` | With `zxr_winfw=1`, run the Windows boot/stream ABI steps. |
 
 ## B. Platform / compatibility workarounds — keep
 
@@ -41,7 +39,6 @@ recommendation. `0444` = load-time only; `0644` = writable at runtime;
 | `debug` | uint 0644 | `0` | Log detail (0 normal, 1 verbose, 2 raw head-unit state). | **Keep** (main diagnostic switch). |
 | `verb_log` | uint 0444 | `0` | Number of verbs/responses kept in debugfs `verblog`. | **Keep**, debug-only. |
 | `mmio_log` | uint 0444 | `0` | Also log BAR0/BAR2 accesses (needs `verb_log`). | **Fold into `verb_log` level** or remove. |
-| `zxr_dsp_volume` | bool 0644 | `0` | Route Master through DSP `0x32` like Windows (A/B option). | **Decide**: keep as documented opt-in, or remove now that DAC/DSP paths are proven equivalent. |
 
 ## D. Test-only (`make AE9_TEST=1`) — keep out of release
 
@@ -68,8 +65,6 @@ These are already compiled out of a release build by `#ifdef AE9_TEST`.
 
 * **Keep** A + B.
 * **Keep** `debug` + `verb_log`; fold/remove `mmio_log`.
-* **Removed 2026-12-06:** `zxr_d0_wait`, `zxr_volume_debug`.
-* **Decide** `zxr_dsp_volume` (functional Windows-path option vs. closed A/B).
 * **Keep test-only** D under `AE9_TEST`; never in release.
 
 Removal is gated on `grep` proving no release reader and on the acceptance

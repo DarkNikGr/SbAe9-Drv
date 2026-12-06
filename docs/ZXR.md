@@ -605,7 +605,7 @@ stream; use the Encoder page or the passthrough script as the status.
 For a 5.1 software encode from the six-channel What U Hear, use
 `zxr-ddl-bridge` (installed by `dkms-install.sh` as
 `/usr/local/bin/zxr-ddl-bridge`; the source tree copy is
-`scripts/zxr-ddl-bridge.sh`). It captures PCM 2 (6 ch S32 48 kHz, Windows order
+`scripts/z/zxr/zxr-ddl-bridge.sh`). It captures PCM 2 (6 ch S32 48 kHz, Windows order
 FL FR FC LFE RL RR), encodes with the system FFmpeg AC-3 or DTS encoder, and
 writes the IEC 61937 bitstream to PCM 5. It is a user-space bridge, not
 Creative's licensed Dolby Digital Live/DTS Connect, and has no Dolby/DTS
@@ -835,16 +835,16 @@ subsystem `1102:0033`) and installs the persistent boot wiring:
 `/etc/modprobe.d/ae0-zxr-override.conf` (the `snd_hda_intel` hand-over and the
 `snd_hda_intel` fallback), `/etc/udev/rules.d/00-zxr-override.rules`,
 `/etc/udev/rules.d/89-zxr-pipewire.rules`, the profile set and path
-(`config/creative-zxr.conf`, `config/creative-zxr-output.conf`) and the
+(`config/z/zxr/creative-zxr.conf`, `config/z/zxr/creative-zxr-output.conf`) and the
 dracut omit. `--dry-run` prints the exact writes, `--check` verifies them
 and the firmware (exiting non-zero if one is missing or wrong), and
 `--remove` removes only what it installed; the
 persistent recipe replaces the manual copies. The manual fallback is to
-stage `config/creative-zxr.conf` in
+stage `config/z/zxr/creative-zxr.conf` in
 `/usr/share/alsa-card-profile/mixer/profile-sets/`,
-`config/creative-zxr-output.conf` in
+`config/z/zxr/creative-zxr-output.conf` in
 `/usr/share/alsa-card-profile/mixer/paths/`, and
-`config/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
+`config/z/zxr/89-zxr-pipewire.rules` in `/etc/udev/rules.d/` before booting the
 ZxR kit. The script is the supported path for the override and modprobe
 files; for a hand copy, take their exact content from `--dry-run`. The
 profile uses the ZxR-specific `creative-zxr-output` path,
@@ -875,10 +875,10 @@ WirePlumber alone keeps the card's old profile list until the card is
 re-created. With the profile loaded, the ZxR exposes the 5.1 output and
 `hw:ZxR,0` opens six channels for it.
 
-For WirePlumber 0.5, install `config/50-ae9-safe-volume.conf` in
+For WirePlumber 0.5, install `config/ae/ae9/50-ae9-safe-volume.conf` in
 `/etc/wireplumber/wireplumber.conf.d/` when setting up the ZxR from source.
 It starts new output routes at -36 dB. WirePlumber 0.4 uses
-`config/51-ae9-safe-volume.lua` in `/etc/wireplumber/main.lua.d/` for the
+`config/ae/ae9/51-ae9-safe-volume.lua` in `/etc/wireplumber/main.lua.d/` for the
 same default on all new output routes. WirePlumber can still restore a
 previously saved volume.
 
@@ -898,7 +898,7 @@ installed Linux `ctefx.bin` and the matching module dependencies locally.
 
 ```sh
 kernel=$(uname -r)
-scripts/zxr-initramfs-addon.sh "$kernel" "/boot/initrd.img-$kernel" \
+scripts/z/zxr/zxr-initramfs-addon.sh "$kernel" "/boot/initrd.img-$kernel" \
     ./snd-hda-codec-creative.ko /lib/firmware/ctefx.bin \
     /tmp/zxr-acm.cpio
 ```

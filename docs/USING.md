@@ -265,7 +265,7 @@ rear L/R out of its 3.5 mm Rear jack.
   you set them).
 - [SbAe9-SBC](https://github.com/3xHelix/SbAe9-SBC) switches the desktop
   profile from its Speaker Config and has a speaker test.
-  `scripts/ae9-surround-test.sh` speaks each channel's name (stops PipeWire
+  `scripts/ae/ae9/ae9-surround-test.sh` speaks each channel's name (stops PipeWire
   while it runs).
 
 ## Recording
@@ -296,7 +296,7 @@ In PipeWire each is its own source of the AE-9's card profile.
   Windows' recording setup uses), set the way Windows' Recording -> Levels
   slider does it; PipeWire uses it as the mic's hardware volume, so the
   desktop microphone slider moves it (100% = +9 dB). Mic Gain stays separate.
-- **Clearer desktop names:** copy `config/61-ae9-names.conf` to
+- **Clearer desktop names:** copy `config/ae/ae9/61-ae9-names.conf` to
   `~/.config/wireplumber/wireplumber.conf.d/` and run
   `systemctl --user restart wireplumber`: the sources show as "AE-9 Head Unit
   Mic / Aux", "AE-9 Rear RCA In" and so on (node names stay the same).
@@ -340,7 +340,7 @@ In PipeWire each is its own source of the AE-9's card profile.
   (read-only) always reads off now; it stays for older SbAe9-SBC versions.
 - **Clean mic (optional example):** Windows' cleaner-sounding mic is
   Microsoft's software noise suppression, not the card. The same idea on
-  Linux: `config/ae9-clean-mic.conf` (packages:
+  Linux: `config/ae/ae9/ae9-clean-mic.conf` (packages:
   `/usr/share/creative-ae9/examples/`) adds an input "AE-9 Mic (clean)", the
   AE-9 mic through PipeWire's built-in WebRTC noise suppression and low-cut,
   mono, no automatic gain. On the card: room hiss and hum 20-30 dB lower,
@@ -437,22 +437,22 @@ cures it. Values tested clean down to quantum 32-64:
 
 PipeWire takes one headroom per output. Two ways to set it:
 
-- **Per rate (recommended):** `scripts/ae9-headroom.sh` runs as a user
+- **Per rate (recommended):** `scripts/ae/ae9/ae9-headroom.sh` runs as a user
   service and sets the value from the table for the rate the card is running
   at. When the rate changes on its own it waits 2 s, sets the new value and
   reopens the output once (a short gap, like a pause).
 
   ```sh
-  cp scripts/ae9-headroom.sh ~/.local/bin/
-  cp config/ae9-headroom.service ~/.config/systemd/user/
+  cp scripts/ae/ae9/ae9-headroom.sh ~/.local/bin/
+  cp config/ae/ae9/ae9-headroom.service ~/.config/systemd/user/
   systemctl --user enable --now ae9-headroom
   ```
 
-- **Fixed:** `config/60-ae9-headroom.conf` sets 256, which covers every rate
+- **Fixed:** `config/ae/ae9/60-ae9-headroom.conf` sets 256, which covers every rate
   (edit the number for the rate you use most, e.g. 64 for 48 kHz).
 
   ```sh
-  cp config/60-ae9-headroom.conf ~/.config/wireplumber/wireplumber.conf.d/
+  cp config/ae/ae9/60-ae9-headroom.conf ~/.config/wireplumber/wireplumber.conf.d/
   systemctl --user restart wireplumber
   ```
 

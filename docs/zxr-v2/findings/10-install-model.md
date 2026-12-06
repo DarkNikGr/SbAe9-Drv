@@ -424,15 +424,15 @@ Retry/backoff visible in strings (values not extracted; only names):
 |---|---|---|---|
 | module (`snd-hda-codec-creative.ko`) | DKMS | `dkms.conf`, `scripts/dkms-install.sh` 149–204 | yes |
 | tools / extractors | `dkms-install.sh` 69–84, 200–201 | same | yes |
-| `/etc/modules-load.d/creative-ae9.conf` | `dkms-install.sh` 99–113, 202 | `config/ae9-modules-load.conf` | yes (no options) |
-| `/etc/udev/rules.d/00-ae9-override.rules` | **manual** | `config/00-ae9-override.rules` line 3 | **no** |
-| `/etc/modprobe.d/ae9-override.conf` | **manual** | `config/ae9-override.conf` line 6 | **no** |
-| `/etc/dracut.conf.d/ae9-omit.conf` | **manual** | `config/ae9-omit.conf` line 3 | **no** |
-| PipeWire rule + profile | **manual** | `config/89-zxr-pipewire.rules` line 11, `config/creative-zxr.conf`, `config/creative-zxr-output.conf` | **no** |
-| safe-volume config | packages / manual | `config/50-ae9-safe-volume.conf`, `51-ae9-safe-volume.lua` | **no** |
+| `/etc/modules-load.d/creative-ae9.conf` | `dkms-install.sh` 99–113, 202 | `config/ae/ae9/ae9-modules-load.conf` | yes (no options) |
+| `/etc/udev/rules.d/00-ae9-override.rules` | **manual** | `config/ae/ae9/00-ae9-override.rules` line 3 | **no** |
+| `/etc/modprobe.d/ae9-override.conf` | **manual** | `config/ae/ae9/ae9-override.conf` line 6 | **no** |
+| `/etc/dracut.conf.d/ae9-omit.conf` | **manual** | `config/ae/ae9/ae9-omit.conf` line 3 | **no** |
+| PipeWire rule + profile | **manual** | `config/z/zxr/89-zxr-pipewire.rules` line 11, `config/z/zxr/creative-zxr.conf`, `config/z/zxr/creative-zxr-output.conf` | **no** |
+| safe-volume config | packages / manual | `config/ae/ae9/50-ae9-safe-volume.conf`, `51-ae9-safe-volume.lua` | **no** |
 | ZxR persistent wiring | **not in repo** | live `/etc/modprobe.d/ae0-zxr-override.conf` line 8, `/etc/udev/rules.d/00-zxr-override.rules` line 11 | **no** |
 | ZxR firmware `ctefx.bin` | manual/linux-firmware | `creative_zxr_dsp.c:4`; `docs/ZXR.md` 754–759 | **no** |
-| ZxR one-shot initramfs addon | **manual, per boot** | `scripts/zxr-initramfs-addon.sh`, `scripts/zxr-early-probe.sh` | **no** |
+| ZxR one-shot initramfs addon | **manual, per boot** | `scripts/z/zxr/zxr-initramfs-addon.sh`, `scripts/z/zxr/zxr-early-probe.sh` | **no** |
 
 Manual instructions: `docs/INSTALL-FROM-SOURCE.md` 105–125 (copy four
 files + `dracut -f`) and 156–157 (PipeWire profile/rule). The script's own
@@ -483,7 +483,7 @@ Key code facts:
   The ZxR path calls `zxr_bringup()` once on resume and returns
   (`creative_ae9_core.c:6124–6132`); recovery is a reload or PSU cold boot.
   `ae9-reload` waits `WAIT=90` and notes "a bring-up with retries can take
-  ~70" (`scripts/ae9-reload.sh:36`).
+  ~70" (`scripts/ae/ae9/ae9-reload.sh:36`).
 - Router/8051 work queue: `ae9_8051_queue_depth` and a ~100 ms wait
   (`creative_ae9_core.c:1647–1684`); if still busy the driver logs and a
   route can fail, leaving outputs muted until retry/reload.
@@ -522,15 +522,15 @@ Severity: **H** = boot/install broken, **M** = degraded/confusing,
 
 | # | Race / failure | Trigger | Symptom | Evidence | Mitigation |
 |---|---|---|---|---|---|
-| R1 | `snd_hda_intel` claims the card before udev override | module/udev ordering; no override rule installed | card bound to `snd_hda_intel`/`ca0132`; our module sees nothing | `config/00-ae9-override.rules` line 3 only AE-9; `ae9-override.conf` line 6 only `0010/0071` | install override + fallback for all IDs; add `drivers_probe` |
+| R1 | `snd_hda_intel` claims the card before udev override | module/udev ordering; no override rule installed | card bound to `snd_hda_intel`/`ca0132`; our module sees nothing | `config/ae/ae9/00-ae9-override.rules` line 3 only AE-9; `ae9-override.conf` line 6 only `0010/0071` | install override + fallback for all IDs; add `drivers_probe` |
 | R2 | module loads early **without** `zxr=<BDF>` | `modules-load.d` has no options; repo has no `modprobe.d` ZxR file | `"this slot was not selected for ZxR support"`, no card | `creative_ae9_core.c:343–346`; live `ae0-zxr-override.conf:8` | write `options ... zxr=<BDF>` at install/detection |
 | R3 | udev sets `driver_override` after the driver is registered, with no re-probe | boot race described in the live rule's comment | device never offered to the driver; no card | live `00-zxr-override.rules:8–11` comment + `RUN+= drivers_probe` | include `drivers_probe` in the shipped rule |
 | R4 | PCI BDF changes (slot move) | `zxr=` is a literal BDF | no bind; generic driver may take it | `creative_ae9_core.c:344` (`strcmp(zxr, pci_name(pdev))`) | detect BDF at install; document re-run; never hardcode |
-| R5 | one-shot `zxr-early-probe.sh` clears override on exit | reload/rebind after addon boot | module reload does not rebind; `snd_hda_intel` may take it | `scripts/zxr-early-probe.sh:57–78` (`trap clear_override EXIT`) | persistent udev rule + `modprobe.d` (not one-shot) |
+| R5 | one-shot `zxr-early-probe.sh` clears override on exit | reload/rebind after addon boot | module reload does not rebind; `snd_hda_intel` may take it | `scripts/z/zxr/zxr-early-probe.sh:57–78` (`trap clear_override EXIT`) | persistent udev rule + `modprobe.d` (not one-shot) |
 | R6 | firmware absent / wrong path | `request_firmware_direct` no fallback; `/lib/firmware/ctefx.bin` missing | `"ZxR: ctefx.bin unavailable"`, no card | `creative_zxr_dsp.c:4,14`; `ae9-get-firmware.sh:22` installs the AE-9 image under `creative-ae9/` | install/verify `ctefx.bin`; keep AE-9 image separate |
 | R7 | DSP busy / queue full / DBpro asleep | cold boot, resume, DBpro not awake | no card ("DSP did not start ... not registering"), or PCM 3/6 missing | `creative_ae9_core.c:1647–1684, 5586`; `creative_zxr_pcm.c:878,911,924` | early load; retries; `zxr_d0_wait` diagnostic; power-cycle if wedged |
 | R8 | `alsa-state` restores before card ready | one-shot `alsactl restore` on Debian/Ubuntu; slow probe | state skipped or default volume/flat EQ | `ae9-reload.sh:35`; Fedora unit uses `rdaemon`, one-shot distros do not | wait for card id or use a udev `RUN+= alsactl restore`; document |
-| R9 | PipeWire reads generic profile before rule/profile exist | first boot after install, or rule installed late | stereo fallback only / no 5.1, no DBpro sources | `config/89-zxr-pipewire.rules:11` comment; `docs/ZXR.md` 730–738 | install before first boot; restart PipeWire after install |
+| R9 | PipeWire reads generic profile before rule/profile exist | first boot after install, or rule installed late | stereo fallback only / no 5.1, no DBpro sources | `config/z/zxr/89-zxr-pipewire.rules:11` comment; `docs/ZXR.md` 730–738 | install before first boot; restart PipeWire after install |
 | R10 | card number changes | PCI order/slot move | anything using `cardN` or `hw:2` breaks | tests deliberately use id (`tests/zxr-testsuite.sh:55`) | always use ALSA id / `%f`; never hardcode number |
 | R11 | stale module copy shadows DKMS | hand copy in `updates/`, old DKMS version | old code loads; confusing version | `dkms-install.sh:27` finds all; `:185` deletes only `extra/` | delete `updates/` too; compare `modinfo` |
 | R12 | `--remove` leaves config pointing at a missing module | DKMS-only uninstall | udev override/bind attempt to nonexistent driver; card has no driver | `dkms-install.sh:125–144` (only DKMS/tools/modules-load) | full uninstall or delegate to `restore-stock-audio.sh` |
@@ -576,7 +576,7 @@ and testable. No code was changed for this report.
 **Change.** Ship and install a ZxR udev rule (ID match, no BDF) plus a
 `modprobe.d` option generated from the detected BDF:
 
-- new `config/00-zxr-override.rules` based on the live rule:
+- new `config/z/zxr/00-zxr-override.rules` based on the live rule:
   `ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1102",
   ATTR{device}=="0x0012", ATTR{subsystem_device}=="0x0033",
   ATTR{driver_override}="snd-hda-codec-creative",
@@ -587,7 +587,7 @@ and testable. No code was changed for this report.
   `/etc/modprobe.d/50-zxr.conf`:
   `options snd-hda-codec-creative zxr=<BDF>` (live file line 8).
 - Extend the `snd_hda_intel` fallback (currently
-  `config/ae9-override.conf:6`, only `0010/0071`) to also mark
+  `config/ae/ae9/ae9-override.conf:6`, only `0010/0071`) to also mark
   `0012/0033` (and, if AE-7 is opted in, `0010/0081`), or merge the live
   `ae0-zxr-override.conf:14` into one file so only one `install` line is
   read.
@@ -617,12 +617,12 @@ cat /sys/module/snd_hda_codec_creative/parameters/zxr
 idempotently (skip if an identical file exists, never overwrite a user
 edit):
 
-- `config/00-ae9-override.rules` → `/etc/udev/rules.d/`
-- `config/ae9-override.conf` → `/etc/modprobe.d/`
-- `config/ae9-omit.conf` → `/etc/dracut.conf.d/`
-- `config/89-zxr-pipewire.rules` (or an AE-9/ZxR-neutral rule) →
+- `config/ae/ae9/00-ae9-override.rules` → `/etc/udev/rules.d/`
+- `config/ae/ae9/ae9-override.conf` → `/etc/modprobe.d/`
+- `config/ae/ae9/ae9-omit.conf` → `/etc/dracut.conf.d/`
+- `config/z/zxr/89-zxr-pipewire.rules` (or an AE-9/ZxR-neutral rule) →
   `/etc/udev/rules.d/`
-- `config/creative-zxr.conf` + `config/creative-zxr-output.conf` →
+- `config/z/zxr/creative-zxr.conf` + `config/z/zxr/creative-zxr-output.conf` →
   `/usr/share/alsa-card-profile/mixer/profile-sets/`
 - optional safe-volume config (packages already do this)
 - run the distro initramfs tool (`dracut -f` / `update-initramfs` /
@@ -737,7 +737,7 @@ dkms status -m snd-hda-codec-creative
   install run `systemctl --user restart pipewire pipewire-pulse wireplumber`;
   `docs/ZXR.md:735–738` already says to restart after profile changes.
 - Keep `ae9-reload` as the supported way to update while the desktop holds
-  the card (`scripts/ae9-reload.sh:34–36,188–193`).
+  the card (`scripts/ae/ae9/ae9-reload.sh:34–36,188–193`).
 
 **Why.** The card appears 1–10 s (or up to ~70 s) into boot; udev/PipeWire/
 alsa-state normally act earlier.
@@ -859,7 +859,7 @@ only the `zxr=` option is per-machine.
    observed. Linux handles codec 2 in the same driver.
 8. **Live timing** shows DSP ready at ~9.3 s and card at ~9.6 s on this
    machine; the "~70 s with retries" figure is from
-   `scripts/ae9-reload.sh:36`, not measured here. Debian/Ubuntu one-shot
+   `scripts/ae/ae9/ae9-reload.sh:36`, not measured here. Debian/Ubuntu one-shot
    `alsa-state` behavior was not tested.
 9. **ZxR `ctefx.bin` provenance.** `/lib/firmware/ctefx.bin` on this
    machine (655436 bytes, SHA-256 `dcf71cab…`) is the image the in-tree
@@ -997,9 +997,9 @@ Live machine (read-only), the persistent recipe the repo lacks:
 - MSI: `Audio/Sound Blaster ZxR.msi` (`!_StringData`, `!CustomAction`,
   `!InstallExecuteSequence`, `!Feature`, `!Property`, `!Upgrade`).
 - W14 extras: `Audio/extras/Audio/*/setup.ini`, `Version.ini`.
-- L: `scripts/dkms-install.sh`, `scripts/ae9-reload.sh`,
-  `scripts/zxr-early-probe.sh`, `scripts/zxr-initramfs-addon.sh`,
-  `scripts/ae9-get-firmware.sh`, `scripts/restore-stock-audio.sh`,
+- L: `scripts/dkms-install.sh`, `scripts/ae/ae9/ae9-reload.sh`,
+  `scripts/z/zxr/zxr-early-probe.sh`, `scripts/z/zxr/zxr-initramfs-addon.sh`,
+  `scripts/ae/ae9/ae9-get-firmware.sh`, `scripts/restore-stock-audio.sh`,
   `config/*`, `docs/INSTALL-FROM-SOURCE.md`, `docs/ZXR.md`,
   `docs/zxr-v2/00-primary-source.md`, `CHANGELOG.md`,
   `creative_ae9_core.c`, `creative_zxr_core.c`, `creative_zxr_dsp.c`,

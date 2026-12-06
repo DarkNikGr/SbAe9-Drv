@@ -127,9 +127,9 @@ static int zxr_program_voice(struct creative_chip *chip, const s16 *next,
 	 * following slots off (0x95/0b..12, captured in the factory reset).
 	 */
 	if (!old) {
-		err = zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0b, ae9_int_f32(400));
-		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0c, ae9_int_f32(1400));
-		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0d, ae9_int_f32(2000));
+		err = zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0b, creative_int_f32(400));
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0c, creative_int_f32(1400));
+		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0d, creative_int_f32(2000));
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0e, 0x3f800000);
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x0f, 0x3f800000);
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, 0x10, 0x3f800000);
@@ -160,7 +160,7 @@ static int zxr_program_voice(struct creative_chip *chip, const s16 *next,
 					   0x3d4ccccd); /* Windows' 0.05 */
 	if (zxr_voice_param_changed(old, next, ZXR_INFX_FOCUS, ZXR_INFX_FOCUS_WIDTH))
 		err = err ?: zxr_effect_scp(chip, ZXR_CV_MODULE, ZXR_CV_FOCUS_WIDTH,
-					   ae9_int_f32(next[ZXR_INFX_FOCUS_WIDTH]));
+					   creative_int_f32(next[ZXR_INFX_FOCUS_WIDTH]));
 	if (zxr_voice_changed(old, next, ZXR_INFX_FOCUS))
 		err = err ?: zxr_voice_switch(chip, ZXR_CV_FOCUS, next[ZXR_INFX_FOCUS]);
 	err = err ?: zxr_miceq_apply(chip, next, old);

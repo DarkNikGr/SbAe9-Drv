@@ -36,7 +36,7 @@
 // unmute) or off. The effect controls only act with both stages on; with
 // SBX off every effect is off in the DSP and the controls keep their values
 // for the next time SBX is turned on. The EQ needs only Direct Mode off
-// where the board has AE9_CAP_EQ_ALONE (both boards, as in Windows): see
+// where the board has CREATIVE_CAP_EQ_ALONE (both boards, as in Windows): see
 // fx_eq_path().
 
 #include <linux/ctype.h>
@@ -136,7 +136,7 @@ static const u8 spk_cfgs[] = { 1, 2, 5, 6, 8 };	/* MASTERCONTROL 0x04 value */
 #define SPK_STEREO	2
 static unsigned int spk_count(void)
 {
-	return ae9_surround ? ARRAY_SIZE(spk_names) : SPK_STEREO;
+	return creative_surround ? ARRAY_SIZE(spk_names) : SPK_STEREO;
 }
 
 /* the config in use: a saved 4.0+ falls back to 2.1 without surround */
@@ -460,7 +460,7 @@ static int __fx_send(struct creative_chip *chip, u8 mid, u8 req, u32 val,
 	if (ret < 0)
 		dev_info(chip->dev, "fx: 0x%02x/0x%02x = 0x%08x FAILED (%d)\n", mid, req, val, ret);
 	else if (log)
-		ae9_dbg(chip, "fx: 0x%02x/0x%02x = 0x%08x\n", mid, req, val);
+		creative_dbg(chip, "fx: 0x%02x/0x%02x = 0x%08x\n", mid, req, val);
 	if (ret >= 0) {
 		fx->fails = 0;
 	} else if (soft || ret == -EBUSY) {
@@ -552,7 +552,7 @@ static bool fx_eq_path(struct creative_chip *chip)
 
 	if (fx->direct)
 		return false;
-	return fx->sbx || (ae9_has(chip, AE9_CAP_EQ_ALONE) && !fx->scout);
+	return fx->sbx || (creative_has(chip, CREATIVE_CAP_EQ_ALONE) && !fx->scout);
 }
 
 /* and it is on */
@@ -798,7 +798,7 @@ static void fx_apply_all_locked(struct creative_chip *chip)
 
 	/* a board with its own output block (the AE-7's: its select's preset
 	 * and block in the same bracket), then the effects as here */
-	if (ae9_has_op(chip, fx_out_block)) {
+	if (creative_has_op(chip, fx_out_block)) {
 		fx_send(chip, FX_MID_OUT, 0x3a, fx_f32(1, 1), false);
 		chip->board->ops->fx_out_block(chip);
 		goto effects;
@@ -870,19 +870,19 @@ effects:
 	fx_send(chip, FX_MID_OUT, 0x09, fx_f32(on, 1), false);
 	fx->eq_dsp = on;
 	fx_unmute_verify(chip);
-	AE9_CALL(chip, fx_out_done, chip);
+	CREATIVE_CALL(chip, fx_out_done, chip);
 }
 
 static void fx_apply_all(struct creative_chip *chip)
 {
 	if (!fx_ready(chip))
 		return;
-	AE9_CALL(chip, fx_lock, chip, true);
+	CREATIVE_CALL(chip, fx_lock, chip, true);
 	mutex_lock(&chip->replay_mutex);
 	fx_apply_all_locked(chip);
 	creative_dsp_chipio_addr_invalidate();
 	mutex_unlock(&chip->replay_mutex);
-	AE9_CALL(chip, fx_lock, chip, false);
+	CREATIVE_CALL(chip, fx_lock, chip, false);
 	dev_info(chip->dev, "Direct Mode %s, SBX %s%s (Surround %d, Dialog+ %d, Smart Volume %d, Crystalizer %d, Bass %d, EQ %d%s)\n",
 		 chip->fx.direct ? "on" : "off", chip->fx.sbx ? "on" : "off",
 		 fx_hp_virt(chip) ? ", headphone virtualization" : "",
@@ -995,7 +995,7 @@ static void fx_apply_spk(struct creative_chip *chip)
 
 	if (!fx_ready(chip))
 		return;
-	AE9_CALL(chip, fx_lock, chip, true);
+	CREATIVE_CALL(chip, fx_lock, chip, true);
 	mutex_lock(&chip->replay_mutex);
 	if (!fx_hp_virt(chip)) {
 		fx_apply_all_locked(chip);
@@ -1003,7 +1003,7 @@ static void fx_apply_spk(struct creative_chip *chip)
 		sent = true;
 	}
 	mutex_unlock(&chip->replay_mutex);
-	AE9_CALL(chip, fx_lock, chip, false);
+	CREATIVE_CALL(chip, fx_lock, chip, false);
 	if (!sent)
 		dev_info(chip->dev, "Speaker Config stored; sent when the output is speakers\n");
 }
@@ -1561,14 +1561,14 @@ void creative_fx_spk_follow(struct creative_chip *chip, unsigned int channels)
 	struct creative_ae9_fx *fx = &chip->fx;
 	unsigned int want = fx->spk, i;
 
-	if (ae9_is_zxr(chip)) {
+	if (creative_is_zxr(chip)) {
 		creative_zxr_spk_follow(chip, channels);
 		return;
 	}
 
 	/* in headphone mode too: the value is stored (the DSP downmixes 5.1
 	 * itself there) and sent at the switch back to speakers */
-	if (!ae9_surround)
+	if (!creative_surround)
 		return;
 	if (channels == 6 && spk_idx(fx) <= 1)
 		want = 4;		/* 5.1 */
@@ -1614,7 +1614,7 @@ void creative_fx_sbx_toggle(struct creative_chip *chip)
 	unsigned int i;
 
 	if (fx->direct) {
-		ae9_dbg(chip, "SBX button ignored: Direct Mode is on\n");
+		creative_dbg(chip, "SBX button ignored: Direct Mode is on\n");
 		return;
 	}
 	fx->sbx = !fx->sbx;
@@ -1671,7 +1671,7 @@ static int hp_virt_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
-	uv->value.integer.value[0] = chip->fx.hp_virt || !ae9_has(chip, AE9_CAP_HP_VIRT_OFF);
+	uv->value.integer.value[0] = chip->fx.hp_virt || !creative_has(chip, CREATIVE_CAP_HP_VIRT_OFF);
 	return 0;
 }
 
@@ -1694,7 +1694,7 @@ static int hp_virt_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 	 * the 0.13.0 RC1 tester heard. Off: no change, and a notify so
 	 * mixers snap back (as SBX Switch under Direct Mode).
 	 */
-	if (!ae9_has(chip, AE9_CAP_HP_VIRT_OFF)) {
+	if (!creative_has(chip, CREATIVE_CAP_HP_VIRT_OFF)) {
 		if (!on)
 			snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &kc->id);
 		return 0;
@@ -1726,7 +1726,7 @@ int creative_fx_controls_add(struct creative_chip *chip)
 
 	/* a board without the AE-9's Direct Mode (the AE-7: its own switch,
 	 * level 4, or none) gets no such control from here */
-	err = ae9_has(chip, AE9_CAP_DIRECT) ? fx_add(chip, "Direct Mode Switch", K_DIRECT, 0) : 0;
+	err = creative_has(chip, CREATIVE_CAP_DIRECT) ? fx_add(chip, "Direct Mode Switch", K_DIRECT, 0) : 0;
 	if (!err)
 		err = fx_add(chip, "SBX Switch", K_SBX, 0);
 	if (!err)
@@ -1752,13 +1752,13 @@ int creative_fx_controls_add(struct creative_chip *chip)
 	if (!err)
 		err = fx_add(chip, "Scout Mode Switch", K_SCOUT, 0);
 	/* speaker setup; names stay clear of PipeWire's path elements */
-	if (!err && ae9_has(chip, AE9_CAP_SPK_SETUP))
+	if (!err && creative_has(chip, CREATIVE_CAP_SPK_SETUP))
 		err = fx_add(chip, "Bass Redirect Switch", K_REDIR, 0);
-	if (!err && ae9_has(chip, AE9_CAP_SPK_SETUP))
+	if (!err && creative_has(chip, CREATIVE_CAP_SPK_SETUP))
 		err = fx_add(chip, "Bass Redirect Crossover", K_XOVER, 0);
-	if (!err && ae9_has(chip, AE9_CAP_SPK_SETUP))
+	if (!err && creative_has(chip, CREATIVE_CAP_SPK_SETUP))
 		err = fx_add(chip, "Bass Redirect Sub Boost Switch", K_SUBGAIN, 0);
-	for (i = 0; !err && ae9_has(chip, AE9_CAP_SPK_SETUP) && i < ARRAY_SIZE(spk_ch_names); i++) {
+	for (i = 0; !err && creative_has(chip, CREATIVE_CAP_SPK_SETUP) && i < ARRAY_SIZE(spk_ch_names); i++) {
 		snprintf(name, sizeof(name), "Speaker Level %s Volume", spk_ch_names[i]);
 		err = fx_add(chip, name, K_SPKLVL, i);
 		if (err)
@@ -1772,5 +1772,3 @@ int creative_fx_controls_add(struct creative_chip *chip)
 	return err;
 }
 
-/* the AE-7 (experimental): SBX and the output block, on this file's helpers */
-#include "cards/ae/ae7/ae7_fx.c"

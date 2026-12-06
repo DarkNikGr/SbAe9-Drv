@@ -1130,7 +1130,7 @@ routing measurements).
 - New, optional: **Mic Gain up to +30 dB** with `mic_boost_30=1`. The mic
   preamp has a +30 dB step that Windows doesn't use. It's clean, but
   normal speech into a typical mic clips there: it's for quiet mics.
-- New, optional: **a "clean mic" example**, `config/ae9-clean-mic.conf`
+- New, optional: **a "clean mic" example**, `config/ae/ae9/ae9-clean-mic.conf`
   (packages: `/usr/share/creative-ae9/examples/`). It adds an input "AE-9
   Mic (clean)": the mic through PipeWire's built-in WebRTC noise
   suppression, like the software clean-up Windows applies. On the card:
@@ -1453,7 +1453,7 @@ Pairs with [SbAe9-SBC v0.14.0](https://github.com/3xHelix/SbAe9-SBC) and [SbAe9-
   a full power-off. With `--playing` the snapshot also skips the router
   table. See "Reporting a problem" in the README.
 - `ae9-full-dump` is the command to use for dumps (the README said
-  `scripts/ae9-full-dump.sh`); stop audio first for the full picture.
+  `scripts/ae/ae9/ae9-full-dump.sh`); stop audio first for the full picture.
 - No driver changes since 0.11.1.
 
 ## 0.11.1 (2026-11-08)
@@ -1510,7 +1510,7 @@ Pairs with [SbAe9-SBC v0.14.0](https://github.com/3xHelix/SbAe9-SBC) and [SbAe9-
   box**: the card profile opens them, nothing to copy. Upgrading: delete
   `ae9-what-u-hear.conf`, `ae9-rear-rca-in.conf` and `ae9-optical-in.conf`
   from `~/.config/pipewire/pipewire.conf.d/` if you copied them, or each
-  source shows up twice. `config/61-ae9-names.conf` (optional) names them.
+  source shows up twice. `config/ae/ae9/61-ae9-names.conf` (optional) names them.
 - **New: a safe start volume**. PipeWire's output volume is the head
   unit's volume (100% = 0.0 dB); the packages now make WirePlumber start
   the AE-9 at -36 dB, the driver's boot volume, whenever it has no saved
@@ -1533,7 +1533,7 @@ Pairs with [SbAe9-SBC v0.13.0](https://github.com/3xHelix/SbAe9-SBC) and [SbAe9-
   message, as Windows.
 - **New: "AE-9 Rear RCA In"** (`hw:AE9,3`): the head unit's rear RCA L/R
   input as its own recording device, 24-bit, 44.1-192 kHz, recording
-  alongside the XLR mic. `config/ae9-rear-rca-in.conf` adds it as a
+  alongside the XLR mic. `config/ae/ae9/ae9-rear-rca-in.conf` adds it as a
   PipeWire source. No level control yet.
 - **Fix: headphone profiles could kill DSP mode** (silence, one dead
   channel or static until a PSU power-off; Kaiba's report). The DSP's
@@ -1602,7 +1602,7 @@ Pairs with [SbAe9-SBC v0.11.2](https://github.com/3xHelix/SbAe9-SBC), as 0.9.8.
   (`sudo ae9-get-firmware /path/to/CtxHda.sys`; `--check` shows what's
   there). On Fedora Atomic it uses `/etc/firmware` and sets the kernel
   option that points there.
-- **The boot binding finds the card by its IDs**: `config/ae9-override.conf`
+- **The boot binding finds the card by its IDs**: `config/ae/ae9/ae9-override.conf`
   no longer has the PCI address written in, so it works in any slot with
   nothing to edit. Hand installs: copy the new file over the old one.
 - No driver code changes: the module is the same as 0.9.8.
@@ -1668,7 +1668,7 @@ Pairs with [SbAe9-SBC v0.11.0](https://github.com/3xHelix/SbAe9-SBC), as 0.9.5.
   sample-rate converter these rates use won't start. A 44.1/88.2 kHz start
   now sets the I2S to its 48 kHz clocks first, as Windows' driver does.
   `src_reclock=0` goes back to the old behaviour.
-- `scripts/ae9-full-dump.sh` reads a few more card registers (the I2S check
+- `scripts/ae/ae9/ae9-full-dump.sh` reads a few more card registers (the I2S check
   registers Windows' driver uses, and some power registers), to compare
   against the AE-9's usual values when something goes quiet.
 
@@ -1724,7 +1724,7 @@ released alongside: its rate picker offers each mode's rates.
 - **Fixed: a left/right echo in DSP mode** after a 5.1 (or 96 kHz+) stream
   in Direct Mode. Leftover direct routes played one channel twice; DSP mode
   now switches them off. The same leftovers caused the old 96 kHz echo.
-- `scripts/ae9-surround-test.sh` takes `RATE=96000` or `RATE=192000` with
+- `scripts/ae/ae9/ae9-surround-test.sh` takes `RATE=96000` or `RATE=192000` with
   `--direct`.
 
 -- 3xHelix
@@ -1747,17 +1747,17 @@ The head unit learns what's plugged into it. 🎧
   each). Scripts using `sset 'XLR Gain'` need the new name; a saved setting
   starts back at the default +10 dB.
 - Names say where each jack lives (head unit vs card): the optional desktop
-  name in `config/61-ae9-names.conf` is now "AE-9 Head Unit Mic / Aux",
+  name in `config/ae/ae9/61-ae9-names.conf` is now "AE-9 Head Unit Mic / Aux",
   the log says "3.5 mm mic plug", and the docs name the card's RCA, Rear and
   C/Sub jacks and the head unit's 3.5 mm and 1/4" headphone jacks.
-- `scripts/ae9-full-dump.sh` leaves an "ae9-full-dump: saved <file>" line
+- `scripts/ae/ae9/ae9-full-dump.sh` leaves an "ae9-full-dump: saved <file>" line
   in the kernel log, so a later log shows a dump was taken and where it went.
 
 ## 0.9.2 (2026-11-06)
 
 Tidy-ups, and a tool for anyone who hits a problem. 🧰
 
-- `scripts/ae9-full-dump.sh` ships with the driver: one command that saves
+- `scripts/ae/ae9/ae9-full-dump.sh` ships with the driver: one command that saves
   everything we can read about the card, for bug reports. It now also covers
   the optical, What U Hear and extra capture streams.
 - Debug interface tidy-ups: `chipiow` is serialised like `chipior`, the
@@ -1781,7 +1781,7 @@ The mic gets the same treatment as the speakers. 🎙️
   DSP); it sounds the same, the extra bits sit below the mic's noise floor.
 - "Aux" solved: Windows' Aux device is the head unit's 3.5 mm line-in,
   which shares the XLR/TRS input, so it already worked.
-  `config/61-ae9-names.conf` names that input "AE-9 Mic / Line In" in the
+  `config/ae/ae9/61-ae9-names.conf` names that input "AE-9 Mic / Line In" in the
   desktop.
 
 ## 0.9.0 (2026-11-06)
@@ -1790,7 +1790,7 @@ Now it can hear itself. 👂
 
 - What U Hear: a new recording device, `hw:AE9,2`, that records what the
   card plays, in Direct Mode and through the DSP. A test tone comes back
-  level-exact, both channels identical. `config/ae9-what-u-hear.conf`
+  level-exact, both channels identical. `config/ae/ae9/ae9-what-u-hear.conf`
   adds it to PipeWire as "AE-9 What U Hear". 48 kHz for now. Another
   pointer from DarkNikGr's notes: it's the loopback input the kernel's
   ca0132 driver already knows, on a node Windows switches on at boot.
@@ -1809,7 +1809,7 @@ The optical jacks wake up. 🔦
     Switch" turns it off. No SBX on it, and the knob doesn't change its
     level: your receiver does.
   - Optical in is a new recording device, `hw:AE9,1`, 44.1 to 192 kHz,
-    next to the XLR mic. `config/ae9-optical-in.conf` adds it to
+    next to the XLR mic. `config/ae/ae9/ae9-optical-in.conf` adds it to
     PipeWire as "AE-9 Optical In". Record at the sender's rate.
   Tested with a USB codec looped both ways, thanks to a tip from
   DarkNikGr's notes on where the optical port sits.
@@ -1854,7 +1854,7 @@ in its own way.
   PipeWire writes into audio the card already grabbed, and you get a
   tinny, metallic static with no error anywhere. A bit of PipeWire
   headroom fixes it: the README has a "Low latency" section with the
-  numbers per rate, and `config/60-ae9-headroom.conf` (256, covers every
+  numbers per rate, and `config/ae/ae9/60-ae9-headroom.conf` (256, covers every
   rate) if you want it. Nothing changes PipeWire's defaults. Here it runs
   384 kHz clean down to quantum 64, about 0.8 ms.
 - New module options: `pcm_periods` (8), `pcm_nowakeup` (0, lets PipeWire
@@ -1949,8 +1949,8 @@ from jack to jack about forty times today and I'd do it again.
   Center/Sub jack, rear L/R on the Rear jack. Works with Direct Mode on
   (straight to the DACs, like Windows) and off (through the DSP, effects
   and all). Played a real 5.1 FLAC in VLC: all six where they belong.
-- **PipeWire profiles for the card** (`config/creative-ae9.conf` +
-  `config/89-ae9-pipewire.rules`, setup step 4). Before this PipeWire only
+- **PipeWire profiles for the card** (`config/ae/ae9/creative-ae9.conf` +
+  `config/ae/ae9/89-ae9-pipewire.rules`, setup step 4). Before this PipeWire only
   ever gave the AE-9 its "fallback" stereo profile, so 5.1 couldn't even
   show up. Stereo is still the default.
 - **Speaker Config 4.0 / 4.1 / 5.1**, and it follows you: switch the
@@ -1964,7 +1964,7 @@ from jack to jack about forty times today and I'd do it again.
 - **A stuck-DSP warning.** If the DSP isn't running when DSP mode turns on,
   the log says so plainly: DSP mode will be silent, Direct Mode works,
   power off at the PSU. That's the sign I was hunting all week.
-- `scripts/ae9-surround-test.sh [--direct]`: speaks each channel's name
+- `scripts/ae/ae9/ae9-surround-test.sh [--direct]`: speaks each channel's name
   so you can check your jacks.
 
 ### Fixed
@@ -2155,7 +2155,7 @@ on the head unit finally doing its job. Awesome quality of life.
 - "DSP alive" lines in the log at boot and when DSP mode turns on, so
   the next time the card gets stuck it tells on itself.
 - Two helper scripts for chasing card weirdness:
-  `scripts/ae9-dsp-snapshot.sh` and `scripts/ae9-read-stress.sh`.
+  `scripts/ae/ae9/ae9-dsp-snapshot.sh` and `scripts/ae/ae9/ae9-read-stress.sh`.
 
 ### Fixed
 
@@ -2366,7 +2366,7 @@ Upgrading from 0.3.0: replace the module, `sudo depmod -a`, reboot. Your
 High-resolution playback: 96 and 192 kHz.
 
 - **New, opt-in:** playback at 96 kHz and 192 kHz (24-bit), alongside 48 kHz.
-  Turn it on with `pcm_rates=1` (in `config/ae9-options.conf`, or at
+  Turn it on with `pcm_rates=1` (in `config/ae/ae9/ae9-options.conf`, or at
   runtime through `/sys/module/snd_hda_codec_creative/parameters/pcm_rates`),
   then let PipeWire use the rates, e.g.
   `pw-metadata -n settings 0 clock.allowed-rates '[ 48000 96000 192000 ]'`

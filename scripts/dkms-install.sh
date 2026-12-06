@@ -186,10 +186,10 @@ PROFILE_SET=/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf
 PROFILE_PATH=/usr/share/alsa-card-profile/mixer/paths/creative-zxr-output.conf
 DRACUT=/etc/dracut.conf.d/ae9-omit.conf
 ML=/etc/modules-load.d/creative-ae9.conf
-MLSRC=$SRC/config/ae9-modules-load.conf
+MLSRC=$SRC/config/ae/ae9/ae9-modules-load.conf
 MANIFEST=/var/lib/creative-ae9/installed-files
 BIN=/usr/local/bin
-DDL_SRC=$SRC/scripts/zxr-ddl-bridge.sh
+DDL_SRC=$SRC/scripts/z/zxr/zxr-ddl-bridge.sh
 DDL_BRIDGE=$BIN/zxr-ddl-bridge
 CONFIG_FILES=("$MODPROBE" "$ZXR_UDEV" "$ZXR_PW_RULE" "$PROFILE_SET" "$PROFILE_PATH" "$DRACUT")
 MANAGED=("${CONFIG_FILES[@]}" "$ML" "$DDL_BRIDGE")
@@ -448,8 +448,8 @@ if [ "$DO_CHECK" = 1 ]; then
 		if [ -f "$f" ]; then
 			echo "  OK   $f"
 			case $f in
-			"$PROFILE_SET") src=$SRC/config/creative-zxr.conf ;;
-			"$PROFILE_PATH") src=$SRC/config/creative-zxr-output.conf ;;
+			"$PROFILE_SET") src=$SRC/config/z/zxr/creative-zxr.conf ;;
+			"$PROFILE_PATH") src=$SRC/config/z/zxr/creative-zxr-output.conf ;;
 			esac
 			if [ -n "${src:-}" ] && ! cmp -s "$src" "$f"; then
 				echo "  WARN $f differs from this tree (re-run without --check to update)"
@@ -493,8 +493,10 @@ fi
 
 # The command-line tools the packages put in /usr/bin (SbAe9-SBC looks for
 # ae9-hp-profile on the PATH); a source install puts them in /usr/local/bin.
-TOOLS=(ae9-get-firmware.sh ae9-full-dump.sh ae9-dsp-snapshot.sh ae9-read-stress.sh
-       ae9-optical-passthrough ae9-hp-profile ae9-reload.sh ae9-ae7-enable)
+TOOLS=(ae/ae9/ae9-get-firmware.sh ae/ae9/ae9-full-dump.sh
+       ae/ae9/ae9-dsp-snapshot.sh ae/ae9/ae9-read-stress.sh
+       ae/ae9/ae9-optical-passthrough ae/ae9/ae9-hp-profile
+       ae/ae9/ae9-reload.sh ae/ae7/ae7-enable)
 # the Sound Blaster AE-7's opt-in pair (experimental), where ae9-ae7-enable
 # in /usr/local/bin finds it (the packages: /usr/share/creative-ae9/ae7)
 AE7SHARE=/usr/local/share/creative-ae9/ae7
@@ -504,16 +506,16 @@ SHARE=/usr/local/share/creative-ae9
 tools_install() {
 	local t
 	if is_dry; then
-		for t in "${TOOLS[@]}"; do echo "  install -Dm755 $SRC/scripts/$t $BIN/${t%.sh}"; done
+		for t in "${TOOLS[@]}"; do echo "  install -Dm755 $SRC/scripts/$t $BIN/$(basename "${t%.sh}")"; done
 		for t in "${EXTRACTORS[@]}"; do echo "  install -Dm644 $SRC/$t $SHARE/$t"; done
-		echo "  install -Dm644 $SRC/config/ae7/00-ae7-override.rules $AE7SHARE/00-ae7-override.rules"
-		echo "  install -Dm644 $SRC/config/ae7/ae7-override.conf $AE7SHARE/ae7-override.conf"
+		echo "  install -Dm644 $SRC/config/ae/ae7/00-ae7-override.rules $AE7SHARE/00-ae7-override.rules"
+		echo "  install -Dm644 $SRC/config/ae/ae7/ae7-override.conf $AE7SHARE/ae7-override.conf"
 		return 0
 	fi
-	for t in "${TOOLS[@]}"; do install -Dm755 "$SRC/scripts/$t" "$BIN/${t%.sh}"; done
+	for t in "${TOOLS[@]}"; do install -Dm755 "$SRC/scripts/$t" "$BIN/$(basename "${t%.sh}")"; done
 	for t in "${EXTRACTORS[@]}"; do install -Dm644 "$SRC/$t" "$SHARE/$t"; done
-	install -Dm644 "$SRC/config/ae7/00-ae7-override.rules" "$AE7SHARE/00-ae7-override.rules"
-	install -Dm644 "$SRC/config/ae7/ae7-override.conf" "$AE7SHARE/ae7-override.conf"
+	install -Dm644 "$SRC/config/ae/ae7/00-ae7-override.rules" "$AE7SHARE/00-ae7-override.rules"
+	install -Dm644 "$SRC/config/ae/ae7/ae7-override.conf" "$AE7SHARE/ae7-override.conf"
 }
 tools_remove() {
 	local t
@@ -595,15 +597,15 @@ EOF
 zxr_config_install() {
 	echo "ZxR boot wiring for $ZXR_BDF:"
 	write_zxr_modprobe
-	install_copy "$SRC/config/00-zxr-override.rules" "$ZXR_UDEV" 644
-	install_copy "$SRC/config/89-zxr-pipewire.rules" "$ZXR_PW_RULE" 644
-	install_copy "$SRC/config/creative-zxr.conf" "$PROFILE_SET" 644
-	install_copy "$SRC/config/creative-zxr-output.conf" "$PROFILE_PATH" 644
+	install_copy "$SRC/config/z/zxr/00-zxr-override.rules" "$ZXR_UDEV" 644
+	install_copy "$SRC/config/z/zxr/89-zxr-pipewire.rules" "$ZXR_PW_RULE" 644
+	install_copy "$SRC/config/z/zxr/creative-zxr.conf" "$PROFILE_SET" 644
+	install_copy "$SRC/config/z/zxr/creative-zxr-output.conf" "$PROFILE_PATH" 644
 }
 
 shared_config_install() {
 	echo "initramfs/early-load wiring:"
-	install_copy "$SRC/config/ae9-omit.conf" "$DRACUT" 644
+	install_copy "$SRC/config/ae/ae9/ae9-omit.conf" "$DRACUT" 644
 }
 
 config_remove() {
@@ -739,7 +741,7 @@ if [ "$DO_REMOVE" = 1 ]; then
 		if is_dry; then
 			echo "  would: ae9-ae7-enable --disable"
 		else
-			bash "$SRC/scripts/ae9-ae7-enable" --disable ||
+			bash "$SRC/scripts/ae/ae7/ae7-enable" --disable ||
 				echo "warning: ae9-ae7-enable --disable failed: the AE-7's files in /etc are left as they are (the card stays without a driver); see docs/AE7.md" >&2
 		fi
 	fi

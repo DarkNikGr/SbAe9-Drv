@@ -36,36 +36,36 @@ sed "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$VER\"/" "$SRC/dkms.conf" > "$D/dkm
 
 # boot setup: hand the card to this driver instead of snd_hda_intel; keep it
 # out of a dracut initramfs (initramfs-tools adds no sound modules anyway)
-install -Dm644 "$SRC/config/00-ae9-override.rules" "$R/usr/lib/udev/rules.d/00-ae9-override.rules"
-install -Dm644 "$SRC/config/ae9-override.conf" "$R/usr/lib/modprobe.d/ae9-override.conf"
-install -Dm644 "$SRC/config/ae9-omit.conf" "$R/usr/lib/dracut/dracut.conf.d/ae9-omit.conf"
-install -Dm644 "$SRC/config/ae9-modules-load.conf" "$R/usr/lib/modules-load.d/creative-ae9.conf"
+install -Dm644 "$SRC/config/ae/ae9/00-ae9-override.rules" "$R/usr/lib/udev/rules.d/00-ae9-override.rules"
+install -Dm644 "$SRC/config/ae/ae9/ae9-override.conf" "$R/usr/lib/modprobe.d/ae9-override.conf"
+install -Dm644 "$SRC/config/ae/ae9/ae9-omit.conf" "$R/usr/lib/dracut/dracut.conf.d/ae9-omit.conf"
+install -Dm644 "$SRC/config/ae/ae9/ae9-modules-load.conf" "$R/usr/lib/modules-load.d/creative-ae9.conf"
 # PipeWire profile set (stereo duplex + 5.1)
-install -Dm644 "$SRC/config/89-ae9-pipewire.rules" "$R/usr/lib/udev/rules.d/89-ae9-pipewire.rules"
-install -Dm644 "$SRC/config/creative-ae9.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae9.conf"
+install -Dm644 "$SRC/config/ae/ae9/89-ae9-pipewire.rules" "$R/usr/lib/udev/rules.d/89-ae9-pipewire.rules"
+install -Dm644 "$SRC/config/ae/ae9/creative-ae9.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae9.conf"
 # the Sound Blaster AE-7 (experimental): its profile set, active for an AE-7
 # this driver runs; the opt-in pair inactive until ae9-ae7-enable
-install -Dm644 "$SRC/config/89-ae7-pipewire.rules" "$R/usr/lib/udev/rules.d/89-ae7-pipewire.rules"
-install -Dm644 "$SRC/config/creative-ae7.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf"
-install -Dm644 "$SRC/config/ae7/00-ae7-override.rules" "$R/usr/share/creative-ae9/ae7/00-ae7-override.rules"
-install -Dm644 "$SRC/config/ae7/ae7-override.conf" "$R/usr/share/creative-ae9/ae7/ae7-override.conf"
-install -Dm644 "$SRC/config/50-ae9-safe-volume.conf" "$R/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf"
+install -Dm644 "$SRC/config/ae/ae7/89-ae7-pipewire.rules" "$R/usr/lib/udev/rules.d/89-ae7-pipewire.rules"
+install -Dm644 "$SRC/config/ae/ae7/creative-ae7.conf" "$R/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf"
+install -Dm644 "$SRC/config/ae/ae7/00-ae7-override.rules" "$R/usr/share/creative-ae9/ae7/00-ae7-override.rules"
+install -Dm644 "$SRC/config/ae/ae7/ae7-override.conf" "$R/usr/share/creative-ae9/ae7/ae7-override.conf"
+install -Dm644 "$SRC/config/ae/ae9/50-ae9-safe-volume.conf" "$R/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf"
 # WirePlumber 0.4 (Ubuntu 24.04, Debian 12) reads Lua, not the .conf; 0.5
 # warns about a .lua: the postinst links it into main.lua.d for 0.4 only
-install -Dm644 "$SRC/config/51-ae9-safe-volume.lua" "$R/usr/share/creative-ae9/wireplumber-0.4/51-ae9-safe-volume.lua"
+install -Dm644 "$SRC/config/ae/ae9/51-ae9-safe-volume.lua" "$R/usr/share/creative-ae9/wireplumber-0.4/51-ae9-safe-volume.lua"
 # tools
-install -Dm755 "$SRC/scripts/ae9-get-firmware.sh" "$R/usr/bin/ae9-get-firmware"
-install -Dm755 "$SRC/scripts/ae9-full-dump.sh" "$R/usr/bin/ae9-full-dump"
-install -Dm755 "$SRC/scripts/ae9-dsp-snapshot.sh" "$R/usr/bin/ae9-dsp-snapshot"
-install -Dm755 "$SRC/scripts/ae9-read-stress.sh" "$R/usr/bin/ae9-read-stress"
-install -Dm755 "$SRC/scripts/ae9-optical-passthrough" "$R/usr/bin/ae9-optical-passthrough"
-install -Dm755 "$SRC/scripts/ae9-reload.sh" "$R/usr/bin/ae9-reload"
-install -Dm755 "$SRC/scripts/ae9-hp-profile" "$R/usr/bin/ae9-hp-profile"
-install -Dm755 "$SRC/scripts/ae9-ae7-enable" "$R/usr/bin/ae9-ae7-enable"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-get-firmware.sh" "$R/usr/bin/ae9-get-firmware"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-full-dump.sh" "$R/usr/bin/ae9-full-dump"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-dsp-snapshot.sh" "$R/usr/bin/ae9-dsp-snapshot"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-read-stress.sh" "$R/usr/bin/ae9-read-stress"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-optical-passthrough" "$R/usr/bin/ae9-optical-passthrough"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-reload.sh" "$R/usr/bin/ae9-reload"
+install -Dm755 "$SRC/scripts/ae/ae9/ae9-hp-profile" "$R/usr/bin/ae9-hp-profile"
+install -Dm755 "$SRC/scripts/ae/ae7/ae7-enable" "$R/usr/bin/ae9-ae7-enable"
 install -d "$R/usr/share/creative-ae9/examples"
 install -m 644 "$SRC"/extract_firmware.py "$SRC"/extract_overlay.py "$SRC"/extract_hpeq.py "$R/usr/share/creative-ae9/"
 for f in ae9-options.conf 60-ae9-headroom.conf 61-ae9-names.conf ae9-optical-in.conf ae9-what-u-hear.conf ae9-rear-rca-in.conf ae9-clean-mic.conf; do
-	install -m 644 "$SRC/config/$f" "$R/usr/share/creative-ae9/examples/"
+	install -m 644 "$SRC/config/ae/ae9/$f" "$R/usr/share/creative-ae9/examples/"
 done
 install -d "$R/usr/share/doc/$PKG"
 install -m 644 "$SRC/README.md" "$R/usr/share/doc/$PKG/"

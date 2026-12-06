@@ -2,7 +2,7 @@
 # Copyright (c) 2026 3xHelix
 # Creative Sound Blaster AE-9 HDA controller module
 
-snd-hda-codec-creative-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o creative_fx.o creative_seq.o creative_seq_run.o
+snd-hda-codec-creative-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o cards/ae/ae_family.o creative_seq.o creative_seq_run.o
 # Card sources live under cards/: the AE-7 (cards/ae/ae7) and the ZxR
 # (cards/z/zxr) are included by the generic objects they extend (the unity
 # build), and kbuild tracks them as dependencies through the card includes.
@@ -17,14 +17,14 @@ ccflags-y += -I$(src)
 # hrtimer_setup() replaced hrtimer_init() in 6.13; some distro kernels
 # (RHEL 10's 6.12) have it backported, Ubuntu 24.04's 6.8 doesn't: check
 # the kernel's own header instead of its version
-ccflags-y += $(shell grep -qs 'void hrtimer_setup\b' $(srctree)/include/linux/hrtimer.h && echo -DAE9_HAVE_HRTIMER_SETUP)
+ccflags-y += $(shell grep -qs 'void hrtimer_setup\b' $(srctree)/include/linux/hrtimer.h && echo -DCREATIVE_HAVE_HRTIMER_SETUP)
 
-# make AE9_TEST=1: a test build, with the fault-injection hooks
+# make CREATIVE_TEST=1: a test build, with the fault-injection hooks
 # rirb_inject, rirb_inject_us, hung_inject, dsp_fail_inject and
 # scp_full_inject (docs/OPTIONS.md), and the AE-7's ae7_test and ae7_lanes.
 # Release builds leave them out.
-ifeq ($(AE9_TEST),1)
-ccflags-y += -DAE9_TEST
+ifeq ($(CREATIVE_TEST),1)
+ccflags-y += -DCREATIVE_TEST
 endif
 
 KDIR := /lib/modules/$(shell uname -r)/build

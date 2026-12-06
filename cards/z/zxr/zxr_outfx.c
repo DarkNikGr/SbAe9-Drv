@@ -349,7 +349,7 @@ static int zxr_headphone_config(struct creative_chip *chip)
 	const struct zxr_outfx_state *fx = &chip->zxr_outfx->settings;
 	bool virt = fx->value[ZXR_SBX_MASTER];
 
-	if (!ae9_is_zxr(chip))
+	if (!creative_is_zxr(chip))
 		return -ENODEV;
 	return zxr_scp(chip, 0x80, 0x04, fx_f32(virt ? 1 : 0, 1));
 }
@@ -402,7 +402,7 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	unsigned int i;
 	int err, soft;
 
-	if (!ae9_is_zxr(chip))
+	if (!creative_is_zxr(chip))
 		return -ENODEV;
 	if (cfg >= ZXR_SPK_COUNT)
 		cfg = ZXR_SPK_2_0;
@@ -878,7 +878,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 	u8 old_cfg;
 	int err;
 
-	if (!ae9_is_zxr(chip))
+	if (!creative_is_zxr(chip))
 		return -ENODEV;
 	if (value < zxr_outfx_ranges[type].min || value > zxr_outfx_ranges[type].max)
 		return -EINVAL;

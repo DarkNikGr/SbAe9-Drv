@@ -4,8 +4,8 @@
 // (sound/hda/codecs/ca0132.c, sound/pci/hda/patch_ca0132.c in older kernels):
 //   Copyright (c) 2011, Creative Technology Ltd.
 //   Based on patch_ca0110.c, Copyright (c) 2008 Takashi Iwai <tiwai@suse.de>
-// and from s3boun3t/ae9_build (driver/ca0132/ca0132.c, GPL-2.0-or-later):
-//   the AE-9 init sequence (ca0132_mmio_init_ae9, ae9_acm_init).
+// and from s3boun3t/creative_build (driver/ca0132/ca0132.c, GPL-2.0-or-later):
+//   the AE-9 init sequence (ca0132_mmio_init_ae9, creative_acm_init).
 //
 // Creative AE-9 ACM (Audio Control Module, the head unit) communication
 //
@@ -33,7 +33,7 @@
 //                                                    our DSP_REG_STS
 //   0x320 = card GPIO (not part of the UART)
 //
-// Reference: ae9_mmio_capture.txt lines 68-108, 63986-64059+;
+// Reference: creative_mmio_capture.txt lines 68-108, 63986-64059+;
 // DarkNikGr/sb-ae9 docs/reverse-engineering/ctxhda-acm-analysis.md §3.2.
 //
 
@@ -60,9 +60,9 @@
 #define DSP_REG_STS		0xC7C
 #define DSP_REG_STREAM_PARAM	0x320
 
-#define AE9_UART_USR_BUSY	0x01	/* DSP_REG_STS bit 0: busy (sending, or bytes received) */
-#define AE9_UART_USR_TFNF	0x02	/* DSP_REG_STS bit 1: transmit FIFO not full */
-#define AE9_UART_LSR_DR		0x01	/* DSP_REG_RESP bit 0: a received byte waits */
+#define CREATIVE_UART_USR_BUSY	0x01	/* DSP_REG_STS bit 0: busy (sending, or bytes received) */
+#define CREATIVE_UART_USR_TFNF	0x02	/* DSP_REG_STS bit 1: transmit FIFO not full */
+#define CREATIVE_UART_LSR_DR		0x01	/* DSP_REG_RESP bit 0: a received byte waits */
 
 /* Sysex frame start / end bytes (historical names) */
 #define I2C_START	0xf0
@@ -73,7 +73,7 @@
 
 /* ------------------------------------------------------------------ */
 /* Send a complete I2C transaction (array of bytes)			  */
-/* ae9_mmio_capture.txt:64004-64059					  */
+/* creative_mmio_capture.txt:64004-64059					  */
 /* ------------------------------------------------------------------ */
 static int creative_i2c_send_tx(struct creative_chip *chip,
 				 const u8 *bytes, int count,
@@ -126,7 +126,7 @@ static int creative_i2c_send_tx(struct creative_chip *chip,
 
 		/*
 		 * Mirror the capture's EXACT post-STOP response-frame protocol
-		 * (ae9_mmio_capture.txt L70411-70579). The MCU returns a
+		 * (creative_mmio_capture.txt L70411-70579). The MCU returns a
 		 * response frame "0xf0 <reg> <data...> 0xf7" through C00, and
 		 * EACH byte must be read out, gated on the RESP (C14)
 		 * oscillation: RESP rises to 0x40, then 0x41 (byte ready) —
@@ -245,7 +245,7 @@ int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
 
 /* ------------------------------------------------------------------ */
 /* Send the DSP FIFO init sequence (from first I2C transaction)	  */
-/* ae9_mmio_capture.txt:68-107					  */
+/* creative_mmio_capture.txt:68-107					  */
 /* ------------------------------------------------------------------ */
 
 int creative_i2c_dsp_init(struct creative_chip *chip)
@@ -389,13 +389,13 @@ void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok)
 
 	if (usr == 0xffffffff)
 		return;
-	while (usr & AE9_UART_USR_BUSY) {
+	while (usr & CREATIVE_UART_USR_BUSY) {
 		while (rx_ok && drained < 64) {
 			u32 lsr = creative_ext_readl(chip, DSP_REG_RESP);
 
 			if (lsr == 0xffffffff)
 				return;		/* the card left the bus */
-			if (!(lsr & AE9_UART_LSR_DR))
+			if (!(lsr & CREATIVE_UART_LSR_DR))
 				break;
 			creative_ext_readl(chip, DSP_REG_CMD);
 			drained++;
@@ -433,7 +433,7 @@ static int creative_uart_wait_tfnf(struct creative_chip *chip, u32 *usr)
 		else
 			usleep_range(20, 40);
 		*usr = creative_ext_readl(chip, DSP_REG_STS);
-		if (*usr & AE9_UART_USR_TFNF)
+		if (*usr & CREATIVE_UART_USR_TFNF)
 			return 0;
 		if (ktime_after(ktime_get(), deadline))
 			return -ETIMEDOUT;
@@ -472,12 +472,12 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 		 * overrun the FIFO (Windows gives up after 1000 polls).
 		 * Since 0.12.13.
 		 */
-		if (!(usr & AE9_UART_USR_TFNF) &&
+		if (!(usr & CREATIVE_UART_USR_TFNF) &&
 		    creative_uart_wait_tfnf(chip, &usr) < 0) {
 			dev_warn_ratelimited(chip->dev,
 					     "head unit: UART transmit FIFO stayed full (status 0x%02x): frame %02x dropped after %d of %d bytes\n",
 					     usr & 0xff, tx_len > 1 ? tx[1] : 0, i, tx_len);
-			creative_ae9_hu_frame_note(chip, -ETIMEDOUT, cmd, AE9_HU_MISS_TXFULL,
+			creative_ae9_hu_frame_note(chip, -ETIMEDOUT, cmd, CREATIVE_HU_MISS_TXFULL,
 						   i, usr & 0xff);
 			return -ETIMEDOUT;
 		}
@@ -538,8 +538,8 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 			/* a: n | skipped bytes << 8 | the first << 16 | the echo
 			 * after the f7 << 24; b: USR after the f7 | odd LSR << 8 */
 			creative_ae9_hu_frame_note(chip, -ETIMEDOUT, cmd,
-						   n ? AE9_HU_MISS_SHORT :
-						   nskip ? AE9_HU_MISS_NOF0 : AE9_HU_MISS_NONE,
+						   n ? CREATIVE_HU_MISS_SHORT :
+						   nskip ? CREATIVE_HU_MISS_NOF0 : CREATIVE_HU_MISS_NONE,
 						   min_t(u32, n, 255) | min_t(u32, nskip, 255) << 8 |
 						   (u32)skip0 << 16 | (echo & 0xff) << 24,
 						   (usr & 0xff) | odd << 8);

@@ -34,21 +34,21 @@ adapted, with the original copyright notices.
 | `extract_hpeq.py` | Extracts the headphone profiles from Creative's installer (`AE9HPEQ/*.reg`) |
 | `dkms.conf`, `scripts/dkms-install.sh` | DKMS build and the source install |
 | `config/` | Boot binding (udev rule, modprobe hook, dracut omit, early load), PipeWire profiles and optional extras |
-| `config/60-ae9-headroom.conf` | Optional fixed PipeWire headroom for small quantums (see [Low latency](USING.md#low-latency)) |
-| `scripts/ae9-headroom.sh`, `config/ae9-headroom.service` | Optional per-rate PipeWire headroom, as a user service |
-| `config/61-ae9-names.conf` | Optional desktop names: "AE-9 Head Unit Mic / Aux", "AE-9 Rear RCA In", "AE-9 What U Hear" (stereo and 5.1), "AE-9 Optical In", "AE-9 Optical Out", "AE-9 Analog Out"; on an AE-7 "AE-7 Mic-in", "AE-7 What U Hear", "AE-7 Analog Out" |
-| `config/ae9-clean-mic.conf` | Optional "AE-9 Mic (clean)" input: the mic through PipeWire's WebRTC noise suppression |
-| `config/50-ae9-safe-volume.conf`, `config/51-ae9-safe-volume.lua` | The packaged rules start AE-9, AE-7 and ZxR outputs at -36 dB when WirePlumber has no saved volume. The Lua version for WirePlumber 0.4 applies to all outputs without a saved volume. The .deb links it into `main.lua.d` for 0.4, and the RPMs ship it for openSUSE Leap 15. |
-| `config/ae9-optical-in.conf`, `config/ae9-what-u-hear.conf`, `config/ae9-rear-rca-in.conf` | 0.10.x only: hand-copied PipeWire sources. Since 0.11.0 the card profile opens them; don't copy these any more |
-| `scripts/ae9-reload.sh` | `ae9-reload`: reloads the driver in one go |
-| `scripts/ae9-hp-profile` | Makes and installs your own headphone profiles |
-| `scripts/ae9-get-firmware.sh` | `ae9-get-firmware`: installs the firmware and headphone profiles from Creative's installer |
-| `scripts/ae9-full-dump.sh`, `scripts/ae9-dsp-snapshot.sh`, `scripts/ae9-read-stress.sh` | Read-only reports (see [Troubleshooting](TROUBLESHOOTING.md#reporting-a-problem)) |
-| `scripts/ae9-optical-passthrough` | Dolby Digital / DTS passthrough to a receiver |
-| `scripts/ae9-surround-test.sh` | Speaks each 5.1 channel's name |
+| `config/ae/ae9/60-ae9-headroom.conf` | Optional fixed PipeWire headroom for small quantums (see [Low latency](USING.md#low-latency)) |
+| `scripts/ae/ae9/ae9-headroom.sh`, `config/ae/ae9/ae9-headroom.service` | Optional per-rate PipeWire headroom, as a user service |
+| `config/ae/ae9/61-ae9-names.conf` | Optional desktop names: "AE-9 Head Unit Mic / Aux", "AE-9 Rear RCA In", "AE-9 What U Hear" (stereo and 5.1), "AE-9 Optical In", "AE-9 Optical Out", "AE-9 Analog Out"; on an AE-7 "AE-7 Mic-in", "AE-7 What U Hear", "AE-7 Analog Out" |
+| `config/ae/ae9/ae9-clean-mic.conf` | Optional "AE-9 Mic (clean)" input: the mic through PipeWire's WebRTC noise suppression |
+| `config/ae/ae9/50-ae9-safe-volume.conf`, `config/ae/ae9/51-ae9-safe-volume.lua` | The packaged rules start AE-9, AE-7 and ZxR outputs at -36 dB when WirePlumber has no saved volume. The Lua version for WirePlumber 0.4 applies to all outputs without a saved volume. The .deb links it into `main.lua.d` for 0.4, and the RPMs ship it for openSUSE Leap 15. |
+| `config/ae/ae9/ae9-optical-in.conf`, `config/ae/ae9/ae9-what-u-hear.conf`, `config/ae/ae9/ae9-rear-rca-in.conf` | 0.10.x only: hand-copied PipeWire sources. Since 0.11.0 the card profile opens them; don't copy these any more |
+| `scripts/ae/ae9/ae9-reload.sh` | `ae9-reload`: reloads the driver in one go |
+| `scripts/ae/ae9/ae9-hp-profile` | Makes and installs your own headphone profiles |
+| `scripts/ae/ae9/ae9-get-firmware.sh` | `ae9-get-firmware`: installs the firmware and headphone profiles from Creative's installer |
+| `scripts/ae/ae9/ae9-full-dump.sh`, `scripts/ae/ae9/ae9-dsp-snapshot.sh`, `scripts/ae/ae9/ae9-read-stress.sh` | Read-only reports (see [Troubleshooting](TROUBLESHOOTING.md#reporting-a-problem)) |
+| `scripts/ae/ae9/ae9-optical-passthrough` | Dolby Digital / DTS passthrough to a receiver |
+| `scripts/ae/ae9/ae9-surround-test.sh` | Speaks each 5.1 channel's name |
 | `scripts/restore-stock-audio.sh` | Removes the driver and restores stock `snd_hda_intel` (an AE-7 not behind a Tsi381 is parked; `--stock` hands it over) |
-| `scripts/ae9-ae7-enable`, `config/ae7/00-ae7-override.rules`, `config/ae7/ae7-override.conf` | `ae9-ae7-enable`: turns the AE-7 support on or off: the two files hand an AE-7 to this driver (auto-selected); shipped inactive. Off parks an AE-7 not behind a Tsi381 bridge (no driver: `snd_hda_intel` hangs ASMedia AE-7s at boot); the script writes the park pair, `00-ae7-park.rules` and `ae7-park.conf`, itself |
-| `config/creative-ae7.conf`, `config/89-ae7-pipewire.rules` | The AE-7's PipeWire profile set and its udev rule (act only on an AE-7 this driver runs) |
+| `scripts/ae/ae7/ae7-enable`, `config/ae/ae7/00-ae7-override.rules`, `config/ae/ae7/ae7-override.conf` | `ae9-ae7-enable`: turns the AE-7 support on or off: the two files hand an AE-7 to this driver (auto-selected); shipped inactive. Off parks an AE-7 not behind a Tsi381 bridge (no driver: `snd_hda_intel` hangs ASMedia AE-7s at boot); the script writes the park pair, `00-ae7-park.rules` and `ae7-park.conf`, itself |
+| `config/ae/ae7/creative-ae7.conf`, `config/ae/ae7/89-ae7-pipewire.rules` | The AE-7's PipeWire profile set and its udev rule (act only on an AE-7 this driver runs) |
 | `packaging/` | Fedora/COPR specs (akmod, DKMS), the Debian package builder |
 
 ## Test builds

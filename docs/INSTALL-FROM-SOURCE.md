@@ -16,7 +16,7 @@ Reboot after setup. A full power-off (PSU off) is the safest first start.
 
 ## 1. Firmware
 
-Same as with the packages: `sudo scripts/ae9-get-firmware.sh
+Same as with the packages: `sudo scripts/ae/ae9/ae9-get-firmware.sh
 ~/Downloads/AECMDMasterInstaller_3.4.92.00.exe` from this repository (see the
 [README](../README.md#firmware)).
 
@@ -117,8 +117,8 @@ clang-built kernel"). The kernel's own make needs `LLVM=1` added (or
 `LLVM=-21` for a clang only installed as `clang-21`).
 
 Redo both after every code change and kernel update. For the tools:
-`sudo install -m755 scripts/ae9-hp-profile /usr/local/bin/` (and the same for
-`scripts/ae9-reload.sh` as `ae9-reload`).
+`sudo install -m755 scripts/ae/ae9/ae9-hp-profile /usr/local/bin/` (and the same for
+`scripts/ae/ae9/ae9-reload.sh` as `ae9-reload`).
 
 ### One install method per machine
 
@@ -145,11 +145,11 @@ files below; the script does the modules-load and dracut-omit steps for both
 cards:
 
 ```sh
-sudo cp config/00-ae9-override.rules /etc/udev/rules.d/   # driver_override at device add
-sudo cp config/ae9-override.conf /etc/modprobe.d/         # same, if snd_hda_intel loads first
-sudo cp config/ae9-omit.conf /etc/dracut.conf.d/          # keep our module out of the initramfs
-sudo cp config/ae9-options.conf /etc/modprobe.d/          # optional: debug/tuning options (all commented out)
-sudo cp config/ae9-modules-load.conf /etc/modules-load.d/creative-ae9.conf  # load early at boot (dkms-install.sh does this one)
+sudo cp config/ae/ae9/00-ae9-override.rules /etc/udev/rules.d/   # driver_override at device add
+sudo cp config/ae/ae9/ae9-override.conf /etc/modprobe.d/         # same, if snd_hda_intel loads first
+sudo cp config/ae/ae9/ae9-omit.conf /etc/dracut.conf.d/          # keep our module out of the initramfs
+sudo cp config/ae/ae9/ae9-options.conf /etc/modprobe.d/          # optional: debug/tuning options (all commented out)
+sudo cp config/ae/ae9/ae9-modules-load.conf /etc/modules-load.d/creative-ae9.conf  # load early at boot (dkms-install.sh does this one)
 sudo dracut -f
 ```
 
@@ -203,16 +203,16 @@ profile set adds "Analog Stereo Duplex" (the default) and "Analog Surround
 for an AE-9/AE-7 or when you skipped the script.
 
 ```sh
-sudo cp config/creative-ae9.conf /usr/share/alsa-card-profile/mixer/profile-sets/
-sudo cp config/89-ae9-pipewire.rules /etc/udev/rules.d/
+sudo cp config/ae/ae9/creative-ae9.conf /usr/share/alsa-card-profile/mixer/profile-sets/
+sudo cp config/ae/ae9/89-ae9-pipewire.rules /etc/udev/rules.d/
 ```
 
 For a ZxR by hand:
 
 ```sh
-sudo cp config/creative-zxr.conf /usr/share/alsa-card-profile/mixer/profile-sets/
-sudo cp config/creative-zxr-output.conf /usr/share/alsa-card-profile/mixer/paths/
-sudo cp config/89-zxr-pipewire.rules /etc/udev/rules.d/
+sudo cp config/z/zxr/creative-zxr.conf /usr/share/alsa-card-profile/mixer/profile-sets/
+sudo cp config/z/zxr/creative-zxr-output.conf /usr/share/alsa-card-profile/mixer/paths/
+sudo cp config/z/zxr/89-zxr-pipewire.rules /etc/udev/rules.d/
 ```
 
 The AE-7 has its own pair, `creative-ae7.conf` and `89-ae7-pipewire.rules`
@@ -221,9 +221,9 @@ same way; the rule only acts on an AE-7 this driver runs, so it's safe to
 install on any PC.
 
 The packages also start the AE-9, AE-7 and experimental ZxR outputs at
--36 dB when WirePlumber has no saved volume for them: `config/50-ae9-safe-volume.conf` (WirePlumber 0.5,
+-36 dB when WirePlumber has no saved volume for them: `config/ae/ae9/50-ae9-safe-volume.conf` (WirePlumber 0.5,
 into `/usr/share/wireplumber/wireplumber.conf.d/`) or
-`config/51-ae9-safe-volume.lua` (WirePlumber 0.4's `main.lua.d`).
+`config/ae/ae9/51-ae9-safe-volume.lua` (WirePlumber 0.4's `main.lua.d`).
 
 `scripts/restore-stock-audio.sh` removes the driver and restores stock
 `snd_hda_intel` (and removes these files too, the AE-7's opt-in included;
@@ -257,13 +257,13 @@ start while either PCM is busy, and never stops PipeWire or desktop audio.
 
 ### Start it at login (opt-in, no root)
 
-`config/zxr-ddl-bridge.service` is a `systemd --user` unit template. The
+`config/z/zxr/zxr-ddl-bridge.service` is a `systemd --user` unit template. The
 installer does not copy or enable it: run from `sudo`, it would target the
 wrong user manager. Install it in your own session:
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp config/zxr-ddl-bridge.service ~/.config/systemd/user/
+cp config/z/zxr/zxr-ddl-bridge.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now zxr-ddl-bridge.service
 systemctl --user status zxr-ddl-bridge.service

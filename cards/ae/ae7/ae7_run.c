@@ -29,45 +29,45 @@ void creative_ae7_bar2_init(struct creative_chip *chip)
 {
 	unsigned int ch;
 
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_IER, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_IER, 1);
 	for (ch = 0; ch < 4; ch++)
-		bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_TER(ch), 0);
+		bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_TER(ch), 0);
 	for (ch = 0; ch < 4; ch++)
-		bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_IMR(ch), 0);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_ITER, 1);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x600);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_CCR, 0x14);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_CER, 1);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x60f);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x70f);
+		bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_IMR(ch), 0);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_ITER, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x600);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_CCR, 0x14);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_CER, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x60f);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x70f);
 
-	bar2_init_w(chip, AE9_BAR2_I2C_INTR_MASK, 0xaff);
-	bar2_init_w(chip, AE9_BAR2_I2C_ENABLE, 0);
-	bar2_init_w(chip, AE9_BAR2_I2C_CON, 0x6b);
-	bar2_init_w(chip, AE9_BAR2_I2C_ENABLE, 1);
-	bar2_init_w(chip, AE9_BAR2_I2C_CON, 0x6b);
-	bar2_init_w(chip, AE9_BAR2_I2C_TAR, 0x57);
-	bar2_init_w(chip, AE9_BAR2_CA0113_CMD, 0x00800000);
-	bar2_init_w(chip, AE9_BAR2_CTL, AE7_BAR2_CTL_1C);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_INTR_MASK, 0xaff);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_ENABLE, 0);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_CON, 0x6b);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_ENABLE, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_CON, 0x6b);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_TAR, 0x57);
+	bar2_init_w(chip, CREATIVE_BAR2_CA0113_CMD, 0x00800000);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, AE7_BAR2_CTL_1C);
 
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x80);
-	bar2_init_w(chip, AE9_BAR2_UART_DATA, 0x30);
-	bar2_init_w(chip, AE9_BAR2_UART_IER, 0x00);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x00);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0x01);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xf1);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0x01);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xc7);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xc1);
-	bar2_init_w(chip, AE9_BAR2_UART_IER, 0x80);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x80);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_DATA, 0x30);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_IER, 0x00);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x00);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0x01);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xf1);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0x01);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xc7);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xc1);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_IER, 0x80);
 
-	bar2_init_w(chip, AE9_BAR2_CTL, AE7_BAR2_CTL_1C & 0xffff);
-	bar2_init_w(chip, AE9_BAR2_CTL, AE7_BAR2_CTL_1C);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, AE7_BAR2_CTL_1C & 0xffff);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, AE7_BAR2_CTL_1C);
 	dev_info(chip->dev, "AE-7: BAR2 init done, BAR2+0x4=0x%08x (Windows: 0x00810009), 0x1c=0x%08x (Windows: 0x00880680)\n",
-		 creative_ext_readl(chip, AE9_BAR2_ID), creative_ext_readl(chip, AE9_BAR2_CTL));
+		 creative_ext_readl(chip, CREATIVE_BAR2_ID), creative_ext_readl(chip, CREATIVE_BAR2_CTL));
 }
 
 /* ------------------------------------------------------------------ */
@@ -133,17 +133,17 @@ static void ae7_gpio(struct creative_chip *chip, u8 pin, bool on)
  * the same verbs and log line either way. locked is passed down, never
  * kept in the chip: a shutdown running beside a bracket takes the mutex.
  */
-static void ae7_blk_begin(struct ae9_blk *b, struct creative_chip *chip, bool locked)
+static void ae7_blk_begin(struct creative_blk *b, struct creative_chip *chip, bool locked)
 {
 	if (!locked) {
 		blk_begin(b, chip);
 		return;
 	}
 	lockdep_assert_held(&chip->replay_mutex);
-	*b = (struct ae9_blk){ .chip = chip };
+	*b = (struct creative_blk){ .chip = chip };
 }
 
-static void ae7_blk_end(struct ae9_blk *b, const char *what, bool locked)
+static void ae7_blk_end(struct creative_blk *b, const char *what, bool locked)
 {
 	struct creative_chip *chip = b->chip;
 
@@ -156,12 +156,12 @@ static void ae7_blk_end(struct ae9_blk *b, const char *what, bool locked)
 		dev_info(chip->dev, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
 			 what, b->verbs, b->errs, b->msgs, b->msg_err);
 	else
-		ae9_dbg(chip, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
+		creative_dbg(chip, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
 			what, b->verbs, b->errs, b->msgs, b->msg_err);
 }
 
 /* a pin's control read (Windows reads it before each write: answer not used), then written */
-static void ae7_blk_pin(struct ae9_blk *b, u8 nid, u8 ctl)
+static void ae7_blk_pin(struct creative_blk *b, u8 nid, u8 ctl)
 {
 	blk_send(b, nid, AC_VERB_GET_PIN_WIDGET_CONTROL, 0);
 	blk_send(b, nid, AC_VERB_SET_PIN_WIDGET_CONTROL, ctl);
@@ -182,7 +182,7 @@ static void ae7_blk_pin(struct ae9_blk *b, u8 nid, u8 ctl)
  */
 static void ae7_pins(struct creative_chip *chip, bool hp, const char *what, bool locked)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	if (chip->ae7.pins_state == hp)
 		return;
@@ -220,7 +220,7 @@ static bool ae7_conv_gated(struct creative_chip *chip)
 /* both converters, both channels muted at their level; returns the verbs not answered */
 static int ae7_conv_mute(struct creative_chip *chip, bool locked)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	u8 nid;
 
 	ae7_blk_begin(&b, chip, locked);
@@ -294,7 +294,7 @@ static int ae7_amp(struct creative_chip *chip, bool locked)
 }
 
 /* a ChipIO register read in a block (its value; unread: fallback) */
-static u32 ae7_blk_chipio_value(struct ae9_blk *b, u32 addr, u32 fallback)
+static u32 ae7_blk_chipio_value(struct creative_blk *b, u32 addr, u32 fallback)
 {
 	unsigned int v = fallback;
 
@@ -337,13 +337,13 @@ static u32 ae7_blk_chipio_value(struct ae9_blk *b, u32 addr, u32 fallback)
 static int ae7_select_body(struct creative_chip *chip, bool hp, bool runtime, u8 gain,
 			   const char *what, bool locked)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	int bad = 0, held = 0;
 
 	ae7_blk_begin(&b, chip, locked);
 	if (runtime)
 		blk_scp_set(&b, 0x96, 0x3a, AE7_F_ONE);
-	blk_ctl_param(&b, AE9_CTL_PARAM_DAC2PORT, AE7_DAC2PORT);
+	blk_ctl_param(&b, CREATIVE_CTL_PARAM_DAC2PORT, AE7_DAC2PORT);
 	ae7_blk_end(&b, what, locked);
 
 	bad += ae7_dac(chip, AE7_SW, SW_FRONT, hp ? AE7_SW_ON : 0);
@@ -428,18 +428,18 @@ int creative_ae7_preset_held(struct creative_chip *chip, bool hp)
  * (1/64 dB), then the amp; the first level since the bring-up muted first
  * (at 0 dB), as Windows' first
  */
-static void ae7_level(struct ae9_blk *b, u8 nid, bool right, u8 fine, u8 amp, bool first)
+static void ae7_level(struct creative_blk *b, u8 nid, bool right, u8 fine, u8 amp, bool first)
 {
 	u16 ch = AC_AMP_SET_OUTPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT);
 
-	blk_send(b, nid, right ? AE9_VERB_SET_FINE_VOL_R : AE9_VERB_SET_FINE_VOL_L, fine);
+	blk_send(b, nid, right ? CREATIVE_VERB_SET_FINE_VOL_R : CREATIVE_VERB_SET_FINE_VOL_L, fine);
 	if (first)
-		blk_send(b, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | AC_AMP_MUTE | AE9_AMP_0DB);
+		blk_send(b, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | AC_AMP_MUTE | CREATIVE_AMP_0DB);
 	blk_send(b, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | amp);
 }
 
 /* the DSP's speaker volume (module 0x32): left, right in dB, then the mute (1.0 muted) */
-static void ae7_dsp_vol(struct ae9_blk *b, u32 db, bool mute)
+static void ae7_dsp_vol(struct creative_blk *b, u32 db, bool mute)
 {
 	blk_scp_set(b, 0x32, 0x03, db);
 	blk_scp_set(b, 0x32, 0x04, db);
@@ -516,7 +516,7 @@ int creative_ae7_volume(struct creative_chip *chip, int out)
 	unsigned int v = 5760 - 32 * max(att, 2u);	/* att <= AE7_ATT_MAX */
 	u8 fine = v & 0x3f, amp = v >> 6;
 	bool first = !chip->ae7.levels_set;
-	struct ae9_blk b;
+	struct creative_blk b;
 	int bad;
 
 	chip->ae7.conv_amp = amp;
@@ -526,12 +526,12 @@ int creative_ae7_volume(struct creative_chip *chip, int out)
 		amp |= AC_AMP_MUTE;
 	bad = ae7_dac(chip, AE7_DAC, K2M_VOLUME_L, dac);
 	blk_begin(&b, chip);
-	ae7_level(&b, AE9_NID_DAC, false, 0, AE9_AMP_0DB, first);
+	ae7_level(&b, CREATIVE_NID_DAC, false, 0, CREATIVE_AMP_0DB, first);
 	ae7_dsp_vol(&b, db, mute);
 	blk_end(&b, "AE-7: volume");
 	bad += ae7_dac(chip, AE7_DAC, K2M_VOLUME_R, dac);
 	blk_begin(&b, chip);
-	ae7_level(&b, AE9_NID_DAC, true, 0, AE9_AMP_0DB, first);
+	ae7_level(&b, CREATIVE_NID_DAC, true, 0, CREATIVE_AMP_0DB, first);
 	ae7_dsp_vol(&b, db, mute);
 	ae7_level(&b, 0x03, false, fine, amp, first);
 	ae7_level(&b, 0x03, true, fine, amp, first);
@@ -541,7 +541,7 @@ int creative_ae7_volume(struct creative_chip *chip, int out)
 	chip->ae7.conv_on = !(amp & AC_AMP_MUTE) && !b.errs;
 	chip->ae7.levels_set = true;
 	chip->ae7.att_sent = bad ? -1 : dac;
-	ae9_dbg(chip, "AE-7: volume att 0x%02x%s%s\n", att, mute ? " (muted)" : "",
+	creative_dbg(chip, "AE-7: volume att 0x%02x%s%s\n", att, mute ? " (muted)" : "",
 		bad ? ", NOT acknowledged" : "");
 	return bad;
 }
@@ -555,7 +555,7 @@ int creative_ae7_volume(struct creative_chip *chip, int out)
 static int ae7_conv_levels(struct creative_chip *chip)
 {
 	u8 amp = chip->ae7.conv_amp | (chip->ae7.conv_mute ? AC_AMP_MUTE : 0);
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	if (ae7_conv_gated(chip))
 		return 0;
@@ -629,13 +629,13 @@ int creative_ae7_filter(struct creative_chip *chip)
 int creative_ae7_input(struct creative_chip *chip)
 {
 	bool line = chip->ae7.input == AE7_IN_LINE;
-	struct ae9_blk b;
+	struct creative_blk b;
 	int bad;
 
 	bad = ae7_dac(chip, AE7_SW, SW_INPUT, line ? AE7_SW_ON : 0);
 	if (line && !bad) {
 		blk_begin(&b, chip);
-		blk_send(&b, AE7_NID_LINE_ADC, AE9_VERB_SET_FINE_VOL_L, 0);
+		blk_send(&b, AE7_NID_LINE_ADC, CREATIVE_VERB_SET_FINE_VOL_L, 0);
 		blk_send(&b, AE7_NID_LINE_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
 			 AC_AMP_SET_INPUT | AC_AMP_SET_LEFT | AE7_LINE_0DB);
 		blk_scp_set(&b, 0x37, 0x09, 0);
@@ -643,7 +643,7 @@ int creative_ae7_input(struct creative_chip *chip)
 		blk_scp_set(&b, 0x37, 0x0b, 0);
 		blk_send(&b, AE7_NID_LINE_PIN, AC_VERB_SET_AMP_GAIN_MUTE,
 			 AC_AMP_SET_INPUT | AC_AMP_SET_LEFT);
-		blk_send(&b, AE7_NID_LINE_ADC, AE9_VERB_SET_FINE_VOL_R, 0);
+		blk_send(&b, AE7_NID_LINE_ADC, CREATIVE_VERB_SET_FINE_VOL_R, 0);
 		blk_send(&b, AE7_NID_LINE_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
 			 AC_AMP_SET_INPUT | AC_AMP_SET_RIGHT | AE7_LINE_0DB);
 		blk_scp_set(&b, 0x37, 0x09, 0);
@@ -748,7 +748,7 @@ int creative_ae7_unmute(struct creative_chip *chip)
 	/* DSP mode: the output block first (creative_ae7_fx.c), quietly: the
 	 * heartbeat's fx step sends it, then runs the gate again */
 	if (!chip->ae7.direct && !chip->ae7.block_sent) {
-		ae9_dbg(chip, "AE-7: DAC kept muted until the DSP's output block is sent\n");
+		creative_dbg(chip, "AE-7: DAC kept muted until the DSP's output block is sent\n");
 		return -EBUSY;
 	}
 	if (chip->ae7.remapped != AE7_REMAP_SLOTS)
@@ -764,7 +764,7 @@ int creative_ae7_unmute(struct creative_chip *chip)
 	else if (out == 1 && chip->ae7.gain_sent != chip->ae7.gain)
 		why = "headphone gain not acknowledged";
 	if (changed) {
-		ae9_dbg(chip, "AE-7: DAC kept muted: Master or the output changed since the volume was sent (want 0x%02x, sent 0x%02x%s); the heartbeat sends it\n",
+		creative_dbg(chip, "AE-7: DAC kept muted: Master or the output changed since the volume was sent (want 0x%02x, sent 0x%02x%s); the heartbeat sends it\n",
 			want, chip->ae7.att_sent & 0xff, stale ? ", a change pending" : "");
 		return -ESTALE;
 	}
@@ -844,7 +844,7 @@ void creative_ae7_led(struct creative_chip *chip, bool on)
  */
 void creative_ae7_stream_unmute(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_scp_set(&b, 0x96, 0x3a, 0);
@@ -853,7 +853,7 @@ void creative_ae7_stream_unmute(struct creative_chip *chip)
 
 void creative_ae7_hold_off(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_chipio_write(&b, 0x18b008, ae7_blk_chipio_value(&b, 0x18b008, 0xf0) & ~0x08U);
@@ -863,21 +863,21 @@ void creative_ae7_hold_off(struct creative_chip *chip)
 /* converter 0x02's format, the bind (the playback stream's tag, channel 0) */
 void creative_ae7_bind(struct creative_chip *chip, u16 format)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
 	blk_end(&b, "AE-7: playback start");
 }
 
 /* converter 0x02 unbound (a stream's release; Windows: 706 = 0 at stop) */
 void creative_ae7_unbind(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	blk_end(&b, "AE-7: playback stop");
 }
 
@@ -886,14 +886,14 @@ void creative_ae7_unbind(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 
 /* one byte of the 8051's XRAM read in a block (its value, -1 unread) */
-static int ae7_blk_xram(struct ae9_blk *b, u16 addr)
+static int ae7_blk_xram(struct creative_blk *b, u16 addr)
 {
 	u32 r = 0;
 
 	blk_8051_addr(b, addr);
 	b->verbs++;
 	if (creative_ae9_corb_send_verb_sync(b->chip,
-					     creative_ae9_verb(AE9_CAD, WIDGET_CHIP_CTRL,
+					     creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 							       VENDOR_CHIPIO_8051_DATA_READ, 0),
 					     &r) < 0) {
 		b->errs++;
@@ -926,7 +926,7 @@ static int ae7_blk_xram(struct ae9_blk *b, u16 addr)
 void creative_ae7_power_down(struct creative_chip *chip, bool cold)
 {
 	const char *what = cold ? "AE-7: shutdown (D3cold)" : "AE-7: shutdown (D3hot)";
-	struct ae9_blk b;
+	struct creative_blk b;
 	unsigned int n;
 	int a18 = 0, a0c = 0;
 
@@ -937,12 +937,12 @@ void creative_ae7_power_down(struct creative_chip *chip, bool cold)
 	blk_stream_stop(&b);
 	blk_ctl_param(&b, CONTROL_PARAM_ASI, 0);
 	for (n = 0; n < 8; n++) {
-		a18 = ae7_blk_xram(&b, AE9_XRAM_STREAM_ACTIVE(AE9_STREAM_DSP_OUT));
+		a18 = ae7_blk_xram(&b, CREATIVE_XRAM_STREAM_ACTIVE(CREATIVE_STREAM_DSP_OUT));
 		if (a18 > 0) {
-			blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
+			blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
 			blk_stream_stop(&b);
 		}
-		a0c = ae7_blk_xram(&b, AE9_XRAM_STREAM_ACTIVE(AE7_STREAM_DSP_PROC));
+		a0c = ae7_blk_xram(&b, CREATIVE_XRAM_STREAM_ACTIVE(AE7_STREAM_DSP_PROC));
 		if (a0c > 0) {
 			blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE7_STREAM_DSP_PROC);
 			blk_stream_stop(&b);
@@ -956,7 +956,7 @@ void creative_ae7_power_down(struct creative_chip *chip, bool cold)
 
 	ae7_dac(chip, AE7_SW, SW_DSD, 0);
 	blk_begin(&b, chip);
-	blk_send(&b, WIDGET_CHIP_CTRL, AE9_VERB_CHIPIO_PMU_BIT, 0x83);
+	blk_send(&b, WIDGET_CHIP_CTRL, CREATIVE_VERB_CHIPIO_PMU_BIT, 0x83);
 	blk_end(&b, what);
 	chip->ae7.unmuted = false;
 	creative_ae7_conv_mute(chip);
@@ -983,14 +983,14 @@ void creative_ae7_power_down(struct creative_chip *chip, bool cold)
 	ae7_dac(chip, AE7_SW, SW_MUX_OUT, AE7_SW_ON);
 	blk_begin(&b, chip);
 	ae7_blk_pin(&b, 0x10, 0);
-	blk_send(&b, AE9_NID_AFG, AE9_VERB_GET_NODE_WORD, 0);
-	blk_send(&b, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_LO, 0x00);
-	blk_send(&b, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_HI, 0x53);
+	blk_send(&b, CREATIVE_NID_AFG, CREATIVE_VERB_GET_NODE_WORD, 0);
+	blk_send(&b, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_LO, 0x00);
+	blk_send(&b, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_HI, 0x53);
 	blk_end(&b, what);
 	ae7_dac07(chip, 0, K2M_MUTE);
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
-	blk_send(&b, AE9_NID_AFG, AC_VERB_SET_POWER_STATE, cold ? AE9_PWRST_D3COLD : AC_PWRST_D3);
+	blk_send(&b, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	blk_send(&b, CREATIVE_NID_AFG, AC_VERB_SET_POWER_STATE, cold ? CREATIVE_PWRST_D3COLD : AC_PWRST_D3);
 	blk_end(&b, what);
 	chip->ae7.out_sent = -1;
 	chip->ae7.gain_sent = -1;
@@ -1041,10 +1041,10 @@ void creative_ae7_power_down(struct creative_chip *chip, bool cold)
 static const struct ae7_rate ae7_rates[] = {
 	{  44100, true,  0x08, 0x80, K2M_CLK_SLAVE,  0, 0, 0,
 	   { 0x02, 0x00101204, 0xfb, 0x03 } },
-	{  48000, false, AE9_SR_48000, 0x81, K2M_CLK_SLAVE,  2, 0x0001f100, 0x00008005 },
+	{  48000, false, CREATIVE_SR_48000, 0x81, K2M_CLK_SLAVE,  2, 0x0001f100, 0x00008005 },
 	{  88200, true,  0x0a, 0x80, K2M_CLK_SLAVE,  0, 0, 0,
 	   { 0x42, 0x08101204, 0x7b, 0x43 } },
-	{  96000, false, AE9_SR_96000, 0x81, K2M_CLK_SLAVE,  4, 0x0001f101, 0x00014004 },
+	{  96000, false, CREATIVE_SR_96000, 0x81, K2M_CLK_SLAVE,  4, 0x0001f101, 0x00014004 },
 	{ 192000, false, 0x0e, 0x81, K2M_CLK_SLAVE,  8, 0x0001f102, 0x00022003 },
 	{ 384000, false, 0x0e, 0x80, K2M_CLK_SYNC,  16, 0x0001f103, 0x00031002 },
 };
@@ -1110,12 +1110,12 @@ int creative_ae7_mute_checked(struct creative_chip *chip)
 }
 
 /* a verb's answer in a block (fallback when it isn't answered) */
-static u32 ae7_blk_read(struct ae9_blk *b, u8 nid, u16 verb, u16 parm, u32 fallback)
+static u32 ae7_blk_read(struct creative_blk *b, u8 nid, u16 verb, u16 parm, u32 fallback)
 {
 	u32 r = 0;
 
 	b->verbs++;
-	if (creative_ae9_corb_send_verb_sync(b->chip, creative_ae9_verb(AE9_CAD, nid, verb, parm),
+	if (creative_ae9_corb_send_verb_sync(b->chip, creative_ae9_verb(CREATIVE_CAD, nid, verb, parm),
 					     &r) < 0) {
 		b->errs++;
 		return fallback;
@@ -1129,7 +1129,7 @@ static u32 ae7_blk_read(struct ae9_blk *b, u8 nid, u16 verb, u16 parm, u32 fallb
  * as the start-up's. Not held: an error of the block (the gate stays
  * shut) and not cached, so the next set-up writes it again.
  */
-static void ae7_blk_asi_class(struct ae9_blk *b, u8 cls)
+static void ae7_blk_asi_class(struct creative_blk *b, u8 cls)
 {
 	struct creative_chip *chip = b->chip;
 	unsigned int i;
@@ -1154,9 +1154,9 @@ static void ae7_blk_asi_class(struct ae9_blk *b, u8 cls)
 }
 
 /* a stream started unless its Active byte says it runs (Windows' FUN_000341e4) */
-static int ae7_blk_stream_start(struct ae9_blk *b, u8 sid)
+static int ae7_blk_stream_start(struct creative_blk *b, u8 sid)
 {
-	int a = ae7_blk_xram(b, AE9_XRAM_STREAM_ACTIVE(sid));
+	int a = ae7_blk_xram(b, CREATIVE_XRAM_STREAM_ACTIVE(sid));
 
 	if (a == 0) {
 		blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, sid);
@@ -1169,9 +1169,9 @@ static int ae7_blk_stream_start(struct ae9_blk *b, u8 sid)
  * a stream stopped if its Active byte says it runs, or can't be read
  * (FUN_00034250), 50 ms; returns the Active byte (< 0 unread)
  */
-static int ae7_blk_stream_stop(struct ae9_blk *b, u8 sid)
+static int ae7_blk_stream_stop(struct creative_blk *b, u8 sid)
 {
-	int a = ae7_blk_xram(b, AE9_XRAM_STREAM_ACTIVE(sid));
+	int a = ae7_blk_xram(b, CREATIVE_XRAM_STREAM_ACTIVE(sid));
 
 	if (a != 0) {
 		blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, sid);
@@ -1194,11 +1194,11 @@ static int ae7_blk_stream_stop(struct ae9_blk *b, u8 sid)
  */
 int creative_ae7_dsp_out_off(struct creative_chip *chip, int *bad)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	int a;
 
 	blk_begin(&b, chip);
-	a = ae7_blk_stream_stop(&b, AE9_STREAM_DSP_OUT);
+	a = ae7_blk_stream_stop(&b, CREATIVE_STREAM_DSP_OUT);
 	blk_end(&b, a ? "AE-7: Direct Mode: the DSP's output (stream 0x18) stopped" :
 			"AE-7: Direct Mode: the DSP's output (stream 0x18) not running");
 	*bad += b.errs;
@@ -1220,22 +1220,22 @@ int creative_ae7_dsp_out_off(struct creative_chip *chip, int *bad)
  */
 int creative_ae7_direct_route(struct creative_chip *chip, const struct ae7_rate *row)
 {
-	u8 dst = row->spdif ? AE9_CP_SRC : AE9_CP_FRONT_DAC;
-	struct ae9_blk b;
+	u8 dst = row->spdif ? CREATIVE_CP_SRC : CREATIVE_CP_FRONT_DAC;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_HOST);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, dst);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAMS_CHANNELS, 2);
 	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, dst);
 	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, row->cp_code);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, 0);
 	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, 0);
-	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, AE9_SR_96000);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
+	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, CREATIVE_SR_96000);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAMS_CHANNELS, 2);
 	blk_end(&b, row->spdif ? "AE-7: Direct Mode route (stream 0x05 to the S/PDIF transmitter)" :
 				 "AE-7: Direct Mode route (stream 0x05 to the DAC)");
@@ -1270,7 +1270,7 @@ int creative_ae7_direct_route(struct creative_chip *chip, const struct ae7_rate 
  */
 int creative_ae7_rate_clock(struct creative_chip *chip, const struct ae7_rate *row)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	int bad;
 
 	if (chip->ae7.path_rate == row->rate)
@@ -1282,23 +1282,23 @@ int creative_ae7_rate_clock(struct creative_chip *chip, const struct ae7_rate *r
 
 		if (chip->ae7.spdif_reclock) {
 			blk_ctl_param(&b, CONTROL_PARAM_ASI, 4);
-			blk_chipio_write(&b, AE7_I2S_CLK, AE9_I2S_CLK_48K);
-			blk_chipio_write(&b, AE7_I2S_CLK + 4, AE9_I2S_CLK_48K);
-			blk_chipio_write(&b, AE7_I2S_RATE, AE9_I2S_RATE_48K);
+			blk_chipio_write(&b, AE7_I2S_CLK, CREATIVE_I2S_CLK_48K);
+			blk_chipio_write(&b, AE7_I2S_CLK + 4, CREATIVE_I2S_CLK_48K);
+			blk_chipio_write(&b, AE7_I2S_RATE, CREATIVE_I2S_RATE_48K);
 			blk_chipio_write(&b, AE7_I2S_28, 0x0002000f);
 			dev_info(chip->dev, "AE-7: the I2S re-clocked to 48 kHz before the S/PDIF transmitter (it didn't enable last time)\n");
 		}
 		ae7_blk_asi_class(&b, row->asi_class);
-		blk_chipio_write(&b, AE9_SRC_CTL, 0x02);
+		blk_chipio_write(&b, CREATIVE_SRC_CTL, 0x02);
 		blk_pll_pmu_write(&b, 0x01, 0x17);
 		blk_pll_pmu_write(&b, AE7_PLL_DAC_PIN, AE7_PIN_SPDIF);
 		blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_LOW, 0x04);
 		p04 = ae7_blk_read(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PLL_PMU_READ, 0x01, 0);
 		blk_pll_pmu_write(&b, 0x04, (p04 & 0xff) | 0x80);
-		blk_chipio_write(&b, AE9_SRC_CTL, row->src[0]);
-		blk_chipio_write(&b, AE9_SRC_CFG, row->src[1]);
-		blk_chipio_write(&b, AE9_SRC_DIV, row->src[2]);
-		blk_chipio_write(&b, AE9_SRC_CTL, row->src[3]);
+		blk_chipio_write(&b, CREATIVE_SRC_CTL, row->src[0]);
+		blk_chipio_write(&b, CREATIVE_SRC_CFG, row->src[1]);
+		blk_chipio_write(&b, CREATIVE_SRC_DIV, row->src[2]);
+		blk_chipio_write(&b, CREATIVE_SRC_CTL, row->src[3]);
 	} else {
 		blk_ctl_param(&b, CONTROL_PARAM_ASI, 4);
 		blk_pll_pmu_write(&b, AE7_PLL_DAC_PIN, AE7_PIN_I2S);
@@ -1336,7 +1336,7 @@ int creative_ae7_rate_clock(struct creative_chip *chip, const struct ae7_rate *r
  */
 int creative_ae7_direct_on(struct creative_chip *chip, const struct ae7_rate *row)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	bool tx_off = false;
 	u32 v = 0;
 
@@ -1345,13 +1345,13 @@ int creative_ae7_direct_on(struct creative_chip *chip, const struct ae7_rate *ro
 	if (row->spdif) {
 		unsigned int errs = b.errs;
 
-		v = ae7_blk_chipio_value(&b, AE9_SRC_CTL, row->src[3]);
-		blk_chipio_write(&b, AE9_SRC_CTL, v & 0xff);
+		v = ae7_blk_chipio_value(&b, CREATIVE_SRC_CTL, row->src[3]);
+		blk_chipio_write(&b, CREATIVE_SRC_CTL, v & 0xff);
 		if (b.errs == errs)
 			chip->ae7.tx_ctl = v & 0xffff;
 		tx_off = (v & 0xff) != row->src[3];
 	}
-	chip->ae7.s14 = ae7_blk_stream_start(&b, AE9_STREAM_DIRECT) >= 0;
+	chip->ae7.s14 = ae7_blk_stream_start(&b, CREATIVE_STREAM_DIRECT) >= 0;
 	blk_ctl_param(&b, CONTROL_PARAM_ASI, 7);
 	blk_end(&b, "AE-7: Direct Mode, stream 0x14 on");
 	if (tx_off) {
@@ -1368,12 +1368,12 @@ int creative_ae7_direct_on(struct creative_chip *chip, const struct ae7_rate *ro
 /* Windows' stage 0 (FUN_0003c0f4(0)) at a Direct stream's stop: stream 0x14 stopped */
 void creative_ae7_direct_stop(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	if (!chip->ae7.s14)
 		return;
 	blk_begin(&b, chip);
-	ae7_blk_stream_stop(&b, AE9_STREAM_DIRECT);
+	ae7_blk_stream_stop(&b, CREATIVE_STREAM_DIRECT);
 	blk_end(&b, "AE-7: Direct Mode, stream 0x14 off");
 	chip->ae7.s14 = false;
 }
@@ -1392,21 +1392,21 @@ void creative_ae7_direct_stop(struct creative_chip *chip)
  */
 int creative_ae7_dsp_path(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	int bad;
 
 	blk_begin(&b, chip);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_HOST);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, 0);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, AE9_CP_FRONT_DAC);
-	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, AE9_CP_FRONT_DAC);
-	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, AE9_SR_96000);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, CREATIVE_CP_FRONT_DAC);
+	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, CREATIVE_CP_FRONT_DAC);
+	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, CREATIVE_SR_96000);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAMS_CHANNELS, 6);
-	ae7_blk_stream_start(&b, AE9_STREAM_DSP_OUT);
+	ae7_blk_stream_start(&b, CREATIVE_STREAM_DSP_OUT);
 	blk_end(&b, "AE-7: Direct Mode off: the DSP's path");
 	bad = b.errs;
 	bad += creative_ae7_rate_clock(chip, ae7_rate_find(AE7_DSP_RATE));
@@ -1427,7 +1427,7 @@ int creative_ae7_dsp_path(struct creative_chip *chip)
  * value while the card streams: the AE-9's router rule, 2026-11-04); its
  * last value, -1 unread
  */
-static int ae7_blk_chipio_check(struct ae9_blk *b, u32 addr, u32 want)
+static int ae7_blk_chipio_check(struct creative_blk *b, u32 addr, u32 want)
 {
 	int v = -1;
 	unsigned int i;
@@ -1445,7 +1445,7 @@ static int ae7_blk_chipio_check(struct ae9_blk *b, u32 addr, u32 want)
 }
 
 /* a PLL/PMU register (0x70d address, 0xf0c 1, as Windows reads 0x04), up to 2 reads; -1 unread */
-static int ae7_blk_pll_check(struct ae9_blk *b, u8 reg, u8 want)
+static int ae7_blk_pll_check(struct creative_blk *b, u8 reg, u8 want)
 {
 	int v = -1;
 	unsigned int i;
@@ -1476,7 +1476,7 @@ static int ae7_blk_pll_check(struct ae9_blk *b, u8 reg, u8 want)
  */
 int creative_ae7_path_check(struct creative_chip *chip, const struct ae7_rate *row)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 	u32 raw[2];
 	int bad = 0;
 

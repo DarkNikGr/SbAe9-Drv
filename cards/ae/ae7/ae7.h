@@ -98,7 +98,7 @@
  * NULL for them.
  */
 #define AE7_VERB_ASI_CLASS	0x725	/* the ASI rate class: 0x81, 0x80 at 384 kHz and on S/PDIF */
-#define AE7_XRAM_HOST_HEAD	(0x1578 + AE9_STREAM_HOST)	/* 0x157d: stream 0x05's first slot */
+#define AE7_XRAM_HOST_HEAD	(0x1578 + CREATIVE_STREAM_HOST)	/* 0x157d: stream 0x05's first slot */
 #define AE7_PLL_DAC_PIN		0x43	/* PLL/PMU: the DAC's data pin (I2S 0xc7, S/PDIF out 0x06) */
 #define AE7_PIN_I2S		0xc7
 #define AE7_PIN_SPDIF		0x06

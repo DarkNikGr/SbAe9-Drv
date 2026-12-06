@@ -38,7 +38,7 @@ install -d -m 0755 "$overlay/zxr-acm" "$overlay/scripts/init-top" \
 	printf '/zxr-acm/probe || true\n'
 	cat "$order"
 } > "$overlay/scripts/init-top/ORDER"
-install -m 0755 "$scripts/zxr-early-probe.sh" "$overlay/zxr-acm/probe"
+install -m 0755 "$scripts/z/zxr/zxr-early-probe.sh" "$overlay/zxr-acm/probe"
 tree="$overlay/zxr-acm"
 modules="$tree/lib/modules/$kernel"
 install -d "$modules"

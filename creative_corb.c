@@ -3,7 +3,7 @@
 //
 // CORB / RIRB ring buffer management for Creative AE-9 HDA controller
 //
-// Reference: ae9_mmio_capture.txt lines 180-330, docs/history/Creative.md §3.4
+// Reference: creative_mmio_capture.txt lines 180-330, docs/history/Creative.md §3.4
 //
 
 #include <linux/device.h>
@@ -15,7 +15,7 @@
 
 /* ------------------------------------------------------------------ */
 /* CORB / RIRB initialization					  */
-/* ae9_mmio_capture.txt:180-330					  */
+/* creative_mmio_capture.txt:180-330					  */
 /* ------------------------------------------------------------------ */
 #define CORBCTL_RUN	0x03	/* run + memory-error irq */
 
@@ -40,7 +40,7 @@ static void rirb_ring_seeded(struct creative_chip *chip);
 
 int creative_ae9_corb_init(struct creative_chip *chip)
 {
-	bool order = ae9_is_zxr(chip) ||
+	bool order = creative_is_zxr(chip) ||
 		     (ring_order < 0 ? chip->asmedia : !!ring_order);
 	u32 corb_addr_low, corb_addr_high;
 	u32 rirb_addr_low, rirb_addr_high;
@@ -60,7 +60,7 @@ int creative_ae9_corb_init(struct creative_chip *chip)
 	/* Allocate DMA-coherent buffer for CORB (256 * 4 = 1 KB) */
 	if (!chip->corb_buf) {
 		chip->corb_buf = dmam_alloc_coherent(chip->dev,
-				ae9_dma_size(chip, CREATIVE_CORB_SIZE), &chip->corb_dma, GFP_KERNEL);
+				creative_dma_size(chip, CREATIVE_CORB_SIZE), &chip->corb_dma, GFP_KERNEL);
 		if (!chip->corb_buf) {
 			dev_err(chip->dev, "Failed to allocate CORB DMA buffer\n");
 			return -ENOMEM;
@@ -71,7 +71,7 @@ int creative_ae9_corb_init(struct creative_chip *chip)
 	 * the one an earlier init allocated (resume, ring restarts). */
 	if (!chip->rirb_buf) {
 		chip->rirb_buf = dmam_alloc_coherent(chip->dev,
-				ae9_dma_size(chip, CREATIVE_RIRB_SIZE), &chip->rirb_dma, GFP_KERNEL);
+				creative_dma_size(chip, CREATIVE_RIRB_SIZE), &chip->rirb_dma, GFP_KERNEL);
 		if (!chip->rirb_buf) {
 			dev_err(chip->dev, "Failed to allocate RIRB DMA buffer\n");
 			return -ENOMEM;
@@ -119,7 +119,7 @@ int creative_ae9_corb_init(struct creative_chip *chip)
 	udelay(1);
 	creative_hda_writeb(chip, CA0132_ICS, 0x04);
 	udelay(10);
-	ae9_writew_flush(chip, 0x06, chip->hda_regs + CA0132_ICS);
+	creative_writew_flush(chip, 0x06, chip->hda_regs + CA0132_ICS);
 	wmb();
 	udelay(10);
 
@@ -172,7 +172,7 @@ int creative_ae9_corb_init(struct creative_chip *chip)
 	 * probe's bring-up, whose commands poll): the card's INTx line may be
 	 * shared, and nobody would answer it. creative_ae9_probe() sets it.
 	 */
-	if (!ae9_is_zxr(chip)) {
+	if (!creative_is_zxr(chip)) {
 		creative_hda_writel(chip, AZX_REG_INTCTL, 0x40000000);
 		if (chip->irq_on)
 			creative_hda_writel(chip, AZX_REG_INTCTL, 0xc0000000);
@@ -309,7 +309,7 @@ void creative_ae9_corb_free(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 /* Send a verb via CORB						  */
 /* Returns 0 on success (verb queued), negative on error		  */
-/* ae9_mmio_capture.txt:290-293					  */
+/* creative_mmio_capture.txt:290-293					  */
 /* ------------------------------------------------------------------ */
 int creative_ae9_corb_send_verb(struct creative_chip *chip, u32 verb)
 {
@@ -347,18 +347,18 @@ int creative_ae9_corb_send_verb(struct creative_chip *chip, u32 verb)
 	creative_ae9_vlog(chip, verb, 0, false);
 
 	/* Update CORB write pointer — this triggers the controller */
-	ae9_writew_flush(chip, next_wp, chip->hda_regs + AZX_REG_CORBWP);
+	creative_writew_flush(chip, next_wp, chip->hda_regs + AZX_REG_CORBWP);
 	wmb();
 
 	/* CORBCTL = 0x03 (CORBRUN + memory-error interrupt) after every
 	 * CORBWP advance, as the Windows capture does. Only the first one
 	 * changes anything (it starts the CORB DMA); later ones are no-ops.
 	 */
-	ae9_writeb_flush(chip, CORBCTL_RUN, chip->hda_regs + AZX_REG_CORBCTL);
+	creative_writeb_flush(chip, CORBCTL_RUN, chip->hda_regs + AZX_REG_CORBCTL);
 	wmb();
 
 	/* Acknowledge any pending RIRB status (W1C, matches capture) */
-	ae9_writeb_flush(chip, 0x05, chip->hda_regs + AZX_REG_RIRBSTS);
+	creative_writeb_flush(chip, 0x05, chip->hda_regs + AZX_REG_RIRBSTS);
 
 	chip->corb_wp = next_wp;
 
@@ -380,7 +380,7 @@ static void rirb_unsol(struct creative_chip *chip, u32 res, u32 fl)
 	creative_ae9_vlog(chip, res, fl, true);
 	if ((fl & 0xf) == 1 && ((res >> 21) & 0x1f) == 0x16)
 		atomic_inc(&chip->scp_unsol);
-	AE9_CALL(chip, unsol, chip, res, fl);
+	CREATIVE_CALL(chip, unsol, chip, res, fl);
 }
 
 /*
@@ -427,10 +427,10 @@ static void rirb_unsol(struct creative_chip *chip, u32 res, u32 fl)
 /*
  * The test hooks (here rirb_inject, rirb_inject_us and hung_inject; in
  * dsp.c dsp_fail_inject and scp_full_inject) exist only in a test build,
- * make AE9_TEST=1 (docs/OPTIONS.md). A release build has neither the
+ * make CREATIVE_TEST=1 (docs/OPTIONS.md). A release build has neither the
  * options nor their code.
  */
-#ifdef AE9_TEST
+#ifdef CREATIVE_TEST
 static unsigned int rirb_inject;
 module_param(rirb_inject, uint, 0644);
 MODULE_PARM_DESC(rirb_inject, "Test (needs debug=1): after start-up, every Nth landed RIRB entry is hidden (its slot marked again) for rirb_inject_us and given up on, then put back, as an entry landing far too late: the late-entry watch must find it (0 = off)");
@@ -452,12 +452,12 @@ static u32 rirb_consume(struct creative_rirb_entry *rirb, u16 i)
 	return res;
 }
 
-#ifdef AE9_TEST
+#ifdef CREATIVE_TEST
 /* rirb_inject: take a landed entry back out of its slot (marked again) */
 static bool rirb_inject_hide(struct creative_chip *chip, struct creative_rirb_entry *rirb,
 			     u16 i, u32 fl)
 {
-	if (likely(!rirb_inject) || !ae9_debug || !chip->dsp_done ||
+	if (likely(!rirb_inject) || !creative_debug || !chip->dsp_done ||
 	    fl == RIRB_MARK || chip->rirb_held >= 0)
 		return false;
 	if (++rirb_inject_n < rirb_inject)
@@ -704,7 +704,7 @@ void creative_ae9_corb_scan_unsol(struct creative_chip *chip)
  */
 #define CARD_HUNG_RUN	8
 
-#ifdef AE9_TEST
+#ifdef CREATIVE_TEST
 static unsigned int hung_inject;
 module_param(hung_inject, uint, 0644);
 MODULE_PARM_DESC(hung_inject, "Test (needs debug=1): the next N commands after start-up count as timed out without being sent, to exercise the 'card stopped answering' stop (counts down to 0)");
@@ -712,7 +712,7 @@ MODULE_PARM_DESC(hung_inject, "Test (needs debug=1): the next N commands after s
 /* hung_inject: true = this command counts as timed out, unsent */
 static bool hung_inject_take(struct creative_chip *chip)
 {
-	if (!hung_inject || !ae9_debug || !chip->dsp_done)
+	if (!hung_inject || !creative_debug || !chip->dsp_done)
 		return false;
 	hung_inject--;
 	return true;
@@ -724,7 +724,7 @@ static inline bool hung_inject_take(struct creative_chip *chip)
 }
 #endif
 
-static void ae9_corb_hung_check(struct creative_chip *chip, u32 verb)
+static void creative_corb_hung_check(struct creative_chip *chip, u32 verb)
 {
 	if (!chip->dsp_done || chip->card_hung ||
 	    ++chip->corb_to_run < CARD_HUNG_RUN)
@@ -744,7 +744,7 @@ static void ae9_corb_hung_check(struct creative_chip *chip, u32 verb)
 }
 
 /* ------------------------------------------------------------------ */
-static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp);
+static int creative_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp);
 
 /*
  * The router chip (8051) takes its parameters through codec 1 node 0x15:
@@ -772,24 +772,24 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
  * (-EBUSY). (router_poll=0, until 0.12.14, sent them blind, as before.)
  */
 
-#define AE9_R51_STATUS		0x115f0100	/* F01: router chip busy (1) or idle (0) */
-#define AE9_R51_IDLE_TRIES	200		/* ~10 ms of status reads */
-#define AE9_R51_TRIES		4
+#define CREATIVE_R51_STATUS		0x115f0100	/* F01: router chip busy (1) or idle (0) */
+#define CREATIVE_R51_IDLE_TRIES	200		/* ~10 ms of status reads */
+#define CREATIVE_R51_TRIES		4
 
-static bool ae9_r51_param_verb(u32 v)
+static bool creative_r51_param_verb(u32 v)
 {
 	unsigned int id = (v >> 8) & 0xfff;
 
 	return (v >> 20) == 0x115 && id >= 0x711 && id <= 0x718;
 }
 
-static void ae9_r51_wait_idle(struct creative_chip *chip)
+static void creative_r51_wait_idle(struct creative_chip *chip)
 {
-	unsigned int i, n = chip->r51_stuck ? 1 : AE9_R51_IDLE_TRIES;
+	unsigned int i, n = chip->r51_stuck ? 1 : CREATIVE_R51_IDLE_TRIES;
 	u32 r = 0;
 
 	for (i = 0; i < n; i++) {
-		if (ae9_corb_send_verb_sync(chip, AE9_R51_STATUS, &r) < 0)
+		if (creative_corb_send_verb_sync(chip, CREATIVE_R51_STATUS, &r) < 0)
 			return;
 		if (!(r & 0xff)) {
 			chip->r51_stuck = false;
@@ -816,19 +816,19 @@ void creative_ae9_r51_reset(struct creative_chip *chip)
 	chip->r51_stuck = false;
 }
 
-static int ae9_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u32 *rp,
+static int creative_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u32 *rp,
 			bool any_task);
 
-static int ae9_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp, bool any_task)
+static int creative_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp, bool any_task)
 {
 	unsigned int id = (verb >> 8) & 0xfff;
 	u32 r = 0;
 	int ret;
 
-	if (!ae9_r51_param_verb(verb))
-		return ae9_corb_send_verb_sync(chip, verb, resp);
+	if (!creative_r51_param_verb(verb))
+		return creative_corb_send_verb_sync(chip, verb, resp);
 	mutex_lock(&chip->r51_mutex);
-	ret = ae9_r51_send(chip, verb, id, &r, any_task);
+	ret = creative_r51_send(chip, verb, id, &r, any_task);
 	mutex_unlock(&chip->r51_mutex);
 	if (resp)
 		*resp = r;
@@ -837,17 +837,17 @@ static int ae9_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp, b
 
 int creative_ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp)
 {
-	return ae9_send_verb_sync(chip, verb, resp, false);
+	return creative_send_verb_sync(chip, verb, resp, false);
 }
 
 /* debugfs: one verb per write, so a select and its value come from two
  * processes (two tee runs); whoever pokes the router chip by hand owns it */
 int creative_ae9_corb_send_verb_dbg(struct creative_chip *chip, u32 verb, u32 *resp)
 {
-	return ae9_send_verb_sync(chip, verb, resp, true);
+	return creative_send_verb_sync(chip, verb, resp, true);
 }
 
-static int ae9_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u32 *rp,
+static int creative_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u32 *rp,
 			bool any_task)
 {
 	unsigned int t;
@@ -874,9 +874,9 @@ static int ae9_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u
 				     verb, chip->r51_sel);
 		return -EBUSY;
 	}
-	for (t = 0; t < AE9_R51_TRIES; t++) {
-		ae9_r51_wait_idle(chip);
-		ret = ae9_corb_send_verb_sync(chip, verb, &r);
+	for (t = 0; t < CREATIVE_R51_TRIES; t++) {
+		creative_r51_wait_idle(chip);
+		ret = creative_corb_send_verb_sync(chip, verb, &r);
 		if (ret < 0 || (r & 0xff) != 1)
 			break;
 		chip->r51_refused++;	/* reply 1: refused busy */
@@ -888,16 +888,16 @@ static int ae9_r51_send(struct creative_chip *chip, u32 verb, unsigned int id, u
 	if (ret == 0 && (r & 0xff) == 1) {
 		chip->r51_lost++;
 		dev_warn_ratelimited(chip->dev, "router chip: verb 0x%08x refused %u times (busy): dropped\n",
-				     verb, AE9_R51_TRIES);
+				     verb, CREATIVE_R51_TRIES);
 		ret = -EBUSY;
 	} else if (ret == 0 && (id == 0x712 || id == 0x713)) {
-		ae9_r51_wait_idle(chip);	/* its port job, before the result read */
+		creative_r51_wait_idle(chip);	/* its port job, before the result read */
 	}
 	*rp = r;
 	return ret;
 }
 
-static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp)
+static int creative_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *resp)
 {
 	u16 wp_start;
 	u16 wp;
@@ -920,7 +920,7 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
 		dev_err(chip->dev, "CORB verb response timeout (verb=0x%08x, injected)\n", verb);
 		chip->corb_timeouts++;
 		creative_ae9_health_notify(chip);
-		ae9_corb_hung_check(chip, verb);
+		creative_corb_hung_check(chip, verb);
 		mutex_unlock(&chip->corb_mutex);
 		return -ETIMEDOUT;
 	}
@@ -945,7 +945,7 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
 			 * unreadable still ends up "stopped answering" */
 			chip->corb_timeouts++;
 			creative_ae9_health_notify(chip);
-			ae9_corb_hung_check(chip, verb);
+			creative_corb_hung_check(chip, verb);
 		}
 		mutex_unlock(&chip->corb_mutex);
 		return ret;
@@ -966,7 +966,7 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
 		}
 	}
 	chip->rirb_rp = wp_start;
-	ae9_writew_flush(chip, wp_start, chip->hda_regs + AZX_REG_RIRBWP);
+	creative_writew_flush(chip, wp_start, chip->hda_regs + AZX_REG_RIRBWP);
 
 	/* Send the verb via CORB; its answer can only be in a slot after this */
 	chip->rirb_send_wp = wp_start;
@@ -1049,7 +1049,7 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
 		chip->dma_dumped = true;
 		creative_ae9_dma_dump(chip, "first command timeout");
 	}
-	ae9_corb_hung_check(chip, verb);
+	creative_corb_hung_check(chip, verb);
 
 	/*
 	 * Recover the command ring after a timeout, the HD-Audio spec way.
@@ -1074,18 +1074,18 @@ static int ae9_corb_send_verb_sync(struct creative_chip *chip, u32 verb, u32 *re
 			cur_rirb_wp = wp;
 		cur_rirb_wp &= 0xff;
 
-		ae9_writeb_flush(chip, 0x00, chip->hda_regs + AZX_REG_CORBCTL);	/* stop */
+		creative_writeb_flush(chip, 0x00, chip->hda_regs + AZX_REG_CORBCTL);	/* stop */
 		for (t = 0; t < 100 && (readb(chip->hda_regs + AZX_REG_CORBCTL) & 0x02); t++)
 			udelay(10);
-		ae9_writew_flush(chip, 0x8000, chip->hda_regs + AZX_REG_CORBRP);	/* RP reset */
+		creative_writew_flush(chip, 0x8000, chip->hda_regs + AZX_REG_CORBRP);	/* RP reset */
 		for (t = 0; t < 100 && !(readw(chip->hda_regs + AZX_REG_CORBRP) & 0x8000); t++)
 			udelay(10);
-		ae9_writew_flush(chip, 0x0000, chip->hda_regs + AZX_REG_CORBRP);
+		creative_writew_flush(chip, 0x0000, chip->hda_regs + AZX_REG_CORBRP);
 		for (t = 0; t < 100 && (readw(chip->hda_regs + AZX_REG_CORBRP) & 0x8000); t++)
 			udelay(10);
-		ae9_writew_flush(chip, 0x0000, chip->hda_regs + AZX_REG_CORBWP);	/* WP = 0 */
+		creative_writew_flush(chip, 0x0000, chip->hda_regs + AZX_REG_CORBWP);	/* WP = 0 */
 		chip->corb_wp = 0;
-		ae9_writeb_flush(chip, CORBCTL_RUN, chip->hda_regs + AZX_REG_CORBCTL);	/* run + error irq */
+		creative_writeb_flush(chip, CORBCTL_RUN, chip->hda_regs + AZX_REG_CORBCTL);	/* run + error irq */
 
 		/* skip responses that may still arrive for the dropped verb,
 		 * but count the DSP reply announcements among them: skipping
@@ -1121,7 +1121,7 @@ got_response:
 
 	/* Update RIRB read pointer to acknowledge consumption */
 	chip->rirb_rp = wp;
-	ae9_writew_flush(chip, wp, chip->hda_regs + AZX_REG_RIRBWP);
+	creative_writew_flush(chip, wp, chip->hda_regs + AZX_REG_RIRBWP);
 	wmb();
 
 	mutex_unlock(&chip->corb_mutex);

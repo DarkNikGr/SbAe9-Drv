@@ -45,12 +45,12 @@ int creative_ae9_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp)
  * A run of verb-by-verb sends: the start-up logs how many it sent and how
  * many failed (a failed verb stops nothing)
  */
-struct ae9_cold {
+struct creative_cold {
 	struct creative_chip *chip;
 	unsigned int verbs, errs;
 };
 
-static int cold_count(struct ae9_cold *c, int ret)
+static int cold_count(struct creative_cold *c, int ret)
 {
 	c->verbs++;
 	if (ret < 0)
@@ -58,7 +58,7 @@ static int cold_count(struct ae9_cold *c, int ret)
 	return ret;
 }
 
-static int cold_verb(struct ae9_cold *c, u32 verb, u32 *resp)
+static int cold_verb(struct creative_cold *c, u32 verb, u32 *resp)
 {
 	return cold_count(c, creative_ae9_cold_verb(c->chip, verb, resp));
 }
@@ -68,30 +68,30 @@ static int cold_verb(struct ae9_cold *c, u32 verb, u32 *resp)
  * writes and its widget discovery included: sent, so the card sees what
  * it saw): cold_send() to codec 1, cold_send_c2() to codec 2
  */
-static void cold_send_cad(struct ae9_cold *c, u8 cad, u8 nid, u16 verb, u16 parm)
+static void cold_send_cad(struct creative_cold *c, u8 cad, u8 nid, u16 verb, u16 parm)
 {
 	u32 resp = 0;
 
 	cold_verb(c, creative_ae9_verb(cad, nid, verb, parm), &resp);
 }
 
-static void cold_send(struct ae9_cold *c, u8 nid, u16 verb, u16 parm)
+static void cold_send(struct creative_cold *c, u8 nid, u16 verb, u16 parm)
 {
-	cold_send_cad(c, AE9_CAD, nid, verb, parm);
+	cold_send_cad(c, CREATIVE_CAD, nid, verb, parm);
 }
 
-static void cold_send_c2(struct ae9_cold *c, u8 nid, u16 verb, u16 parm)
+static void cold_send_c2(struct creative_cold *c, u8 nid, u16 verb, u16 parm)
 {
-	cold_send_cad(c, AE9_CAD2, nid, verb, parm);
+	cold_send_cad(c, CREATIVE_CAD2, nid, verb, parm);
 }
 
 /* A node's parameter read (AC_PAR_*), codec 1 or 2; the answer isn't used */
-static void cold_param(struct ae9_cold *c, u8 nid, u8 par)
+static void cold_param(struct creative_cold *c, u8 nid, u8 par)
 {
 	cold_send(c, nid, AC_VERB_PARAMETERS, par);
 }
 
-static void cold_param_c2(struct ae9_cold *c, u8 nid, u8 par)
+static void cold_param_c2(struct creative_cold *c, u8 nid, u8 par)
 {
 	cold_send_c2(c, nid, AC_VERB_PARAMETERS, par);
 }
@@ -109,16 +109,16 @@ static void cold_param_c2(struct ae9_cold *c, u8 nid, u8 par)
  * there (50 ms at most), then on either way: a widget asleep is one path
  * silent, not a reason to stop the start.
  */
-static void cold_widget_wake(struct ae9_cold *c, u8 nid)
+static void cold_widget_wake(struct creative_cold *c, u8 nid)
 {
-	u32 get = creative_ae9_verb(AE9_CAD, nid, AC_VERB_GET_POWER_STATE, 0);
+	u32 get = creative_ae9_verb(CREATIVE_CAD, nid, AC_VERB_GET_POWER_STATE, 0);
 	u32 was = 0, now = 0;
 	unsigned int i;
 	int ret;
 
 	if (cold_verb(c, get, &was) < 0 || (was & ~0x7ffU) || !(was & AC_PWRST_SETTING))
 		return;
-	ret = creative_ae9_cold_verb(c->chip, creative_ae9_verb(AE9_CAD, nid,
+	ret = creative_ae9_cold_verb(c->chip, creative_ae9_verb(CREATIVE_CAD, nid,
 								AC_VERB_SET_POWER_STATE,
 								AC_PWRST_D0), &now);
 	for (i = 0; ret >= 0 && i < 50; i++) {
@@ -138,7 +138,7 @@ static void cold_widget_wake(struct ae9_cold *c, u8 nid)
  * A pin's configuration default, byte 0 first (as mainline's set_pincfg()),
  * codec 1 or 2
  */
-static void cold_pin_cfg_cad(struct ae9_cold *c, u8 cad, u8 nid, u32 cfg)
+static void cold_pin_cfg_cad(struct creative_cold *c, u8 cad, u8 nid, u32 cfg)
 {
 	unsigned int i;
 
@@ -146,28 +146,28 @@ static void cold_pin_cfg_cad(struct ae9_cold *c, u8 cad, u8 nid, u32 cfg)
 		cold_send_cad(c, cad, nid, AC_VERB_SET_CONFIG_DEFAULT_BYTES_0 + i, cfg & 0xff);
 }
 
-static void cold_pin_cfg(struct ae9_cold *c, u8 nid, u32 cfg)
+static void cold_pin_cfg(struct creative_cold *c, u8 nid, u32 cfg)
 {
-	cold_pin_cfg_cad(c, AE9_CAD, nid, cfg);
+	cold_pin_cfg_cad(c, CREATIVE_CAD, nid, cfg);
 }
 
-static void cold_pin_cfg_c2(struct ae9_cold *c, u8 nid, u32 cfg)
+static void cold_pin_cfg_c2(struct creative_cold *c, u8 nid, u32 cfg)
 {
-	cold_pin_cfg_cad(c, AE9_CAD2, nid, cfg);
+	cold_pin_cfg_cad(c, CREATIVE_CAD2, nid, cfg);
 }
 
 /*
  * 8051 address (ChipIO 0x70d low byte, 0x70e high byte), as mainline's
  * chipio_8051_set_address()
  */
-static void cold_8051_addr(struct ae9_cold *c, u16 addr)
+static void cold_8051_addr(struct creative_cold *c, u16 addr)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_LOW, addr & 0xff);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_HIGH, addr >> 8);
 }
 
 /* One byte of the 8051's XRAM (mainline chipio_8051_write_exram()) */
-static void cold_xram_write(struct ae9_cold *c, u16 addr, u8 val)
+static void cold_xram_write(struct creative_cold *c, u16 addr, u8 val)
 {
 	cold_8051_addr(c, addr);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_DATA_WRITE, val);
@@ -178,7 +178,7 @@ static void cold_xram_write(struct ae9_cold *c, u16 addr, u8 val)
  * (the 8051 steps the address after each byte; mainline's
  * ca0132_init_verbs0 relies on it too)
  */
-static void cold_xram_write_n(struct ae9_cold *c, u16 addr, const u8 *data, unsigned int n)
+static void cold_xram_write_n(struct creative_cold *c, u16 addr, const u8 *data, unsigned int n)
 {
 	unsigned int i;
 
@@ -188,13 +188,13 @@ static void cold_xram_write_n(struct ae9_cold *c, u16 addr, const u8 *data, unsi
 }
 
 /* One byte of the 8051's XRAM read: *val = its low byte; < 0: the read failed */
-static int cold_xram_read(struct ae9_cold *c, u16 addr, u32 *val)
+static int cold_xram_read(struct creative_cold *c, u16 addr, u32 *val)
 {
 	u32 resp = 0;
 	int ret;
 
 	cold_8051_addr(c, addr);
-	ret = cold_verb(c, creative_ae9_verb(AE9_CAD, WIDGET_CHIP_CTRL,
+	ret = cold_verb(c, creative_ae9_verb(CREATIVE_CAD, WIDGET_CHIP_CTRL,
 					     VENDOR_CHIPIO_8051_DATA_READ, 0), &resp);
 	*val = resp & 0xff;
 	return ret;
@@ -204,13 +204,13 @@ static int cold_xram_read(struct ae9_cold *c, u16 addr, u32 *val)
  * An 8051 special function register read (mainline's
  * VENDOR_CHIPIO_8051_READ_DIRECT); the answer isn't used
  */
-static void cold_8051_sfr_read(struct ae9_cold *c, u8 sfr)
+static void cold_8051_sfr_read(struct creative_cold *c, u8 sfr)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_READ_DIRECT, sfr);
 }
 
 /* An 8051 special function register (mainline chipio_8051_write_direct()) */
-static void cold_8051_sfr_write(struct ae9_cold *c, u8 sfr, u8 val)
+static void cold_8051_sfr_write(struct creative_cold *c, u8 sfr, u8 val)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_WRITE_DIRECT | val, sfr);
 }
@@ -220,14 +220,14 @@ static void cold_8051_sfr_write(struct ae9_cold *c, u8 sfr, u8 val)
  * registers: 0xce = the entry, 0xc9 = the value (the 8051's own accessor,
  * bank 2 0xb60f; read back on the card, uv53)
  */
-static void cold_8051_cfile_write(struct ae9_cold *c, u8 idx, u8 val)
+static void cold_8051_cfile_write(struct creative_cold *c, u8 idx, u8 val)
 {
 	cold_8051_sfr_write(c, 0xce, idx);
 	cold_8051_sfr_write(c, 0xc9, val);
 }
 
 /* One byte of the 8051's internal RAM, through the same address */
-static void cold_iram_write(struct ae9_cold *c, u16 addr, u8 val)
+static void cold_iram_write(struct creative_cold *c, u16 addr, u8 val)
 {
 	cold_8051_addr(c, addr);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_IRAM_WRITE, val);
@@ -237,14 +237,14 @@ static void cold_iram_write(struct ae9_cold *c, u16 addr, u8 val)
  * An 8051 PLL/PMU register (mainline chipio_8051_write_pll_pmu(): the
  * address's low byte only)
  */
-static void cold_pll_pmu_write(struct ae9_cold *c, u8 reg, u8 val)
+static void cold_pll_pmu_write(struct creative_cold *c, u8 reg, u8 val)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_LOW, reg);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PLL_PMU_WRITE, val);
 }
 
 /* ChipIO memory address, low then high half */
-static void cold_chipio_addr(struct ae9_cold *c, u32 addr)
+static void cold_chipio_addr(struct creative_cold *c, u32 addr)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_ADDRESS_LOW, addr & 0xffff);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_ADDRESS_HIGH, addr >> 16);
@@ -254,7 +254,7 @@ static void cold_chipio_addr(struct ae9_cold *c, u32 addr)
  * A ChipIO memory read as Windows sends it: address, post read (0x702),
  * status (F01), data (F03). The value isn't used here.
  */
-static void cold_chipio_read(struct ae9_cold *c, u32 addr)
+static void cold_chipio_read(struct creative_cold *c, u32 addr)
 {
 	cold_chipio_addr(c, addr);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_HIC_POST_READ, 0);
@@ -263,7 +263,7 @@ static void cold_chipio_read(struct ae9_cold *c, u32 addr)
 }
 
 /* A ChipIO memory write: address, data low half, data high half */
-static void cold_chipio_write(struct ae9_cold *c, u32 addr, u32 data)
+static void cold_chipio_write(struct creative_cold *c, u32 addr, u32 data)
 {
 	cold_chipio_addr(c, addr);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_DATA_LOW, data & 0xffff);
@@ -274,7 +274,7 @@ static void cold_chipio_write(struct ae9_cold *c, u32 addr, u32 data)
  * A ChipIO control parameter in its one-verb form, id < 32 and value < 8
  * (mainline chipio_set_control_param(); larger values take 0x717/0x718)
  */
-static void cold_ctl_param(struct ae9_cold *c, u8 id, u8 val)
+static void cold_ctl_param(struct creative_cold *c, u8 id, u8 val)
 {
 	if (WARN_ON_ONCE(id > 31 || val > 7))
 		return;
@@ -287,7 +287,7 @@ static void cold_ctl_param(struct ae9_cold *c, u8 id, u8 val)
  * ChipIO status read (its answer not checked: Windows' captured sequence
  * doesn't wait on it), the id, the value
  */
-static void cold_ctl_param_ex(struct ae9_cold *c, u8 id, u8 val)
+static void cold_ctl_param_ex(struct creative_cold *c, u8 id, u8 val)
 {
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_STATUS, 0);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, id);
@@ -295,14 +295,14 @@ static void cold_ctl_param_ex(struct ae9_cold *c, u8 id, u8 val)
 }
 
 /* A connection point's sample rate (mainline chipio_set_conn_rate()) */
-static void cold_conn_rate(struct ae9_cold *c, u8 conn, u8 rate)
+static void cold_conn_rate(struct creative_cold *c, u8 conn, u8 rate)
 {
 	cold_ctl_param_ex(c, CONTROL_PARAM_CONN_POINT_ID, conn);
 	cold_ctl_param_ex(c, CONTROL_PARAM_CONN_POINT_SR, rate);
 }
 
 /* A ChipIO control flag (mainline chipio_set_control_flag()) */
-static void cold_ctl_flag(struct ae9_cold *c, u8 id, bool on)
+static void cold_ctl_flag(struct creative_cold *c, u8 id, bool on)
 {
 	if (WARN_ON_ONCE(id > 0x7f))
 		return;
@@ -320,28 +320,28 @@ static void cold_ctl_flag(struct ae9_cold *c, u8 id, bool on)
  * card that was running shows. The start-up reads them after its 1.5 s
  * settle (Windows' entries 774-794), the recovery cycle again at its end.
  */
-const u16 ae9_ramp_xram[] = { 0x18d3, 0x18e0, 0x18ed, 0x1914, 0x192e, 0x1948, 0x1955 };
-static_assert(ARRAY_SIZE(ae9_ramp_xram) == AE9_RAMP_N);
+const u16 creative_ramp_xram[] = { 0x18d3, 0x18e0, 0x18ed, 0x1914, 0x192e, 0x1948, 0x1955 };
+static_assert(ARRAY_SIZE(creative_ramp_xram) == CREATIVE_RAMP_N);
 
 /* A ramp status byte (-1: not read) says "ramp failed" */
-bool ae9_ramp_failed(const int ramp[AE9_RAMP_N])
+bool creative_ramp_failed(const int ramp[CREATIVE_RAMP_N])
 {
 	unsigned int i;
 
-	for (i = 0; i < AE9_RAMP_N; i++)
+	for (i = 0; i < CREATIVE_RAMP_N; i++)
 		if (ramp[i] >= 0 && (ramp[i] & 4))
 			return true;
 	return false;
 }
 
 /* The 7 ramp status bytes (-1: the read failed) */
-static void cold_ramp_read(struct ae9_cold *c, int ramp[AE9_RAMP_N])
+static void cold_ramp_read(struct creative_cold *c, int ramp[CREATIVE_RAMP_N])
 {
 	unsigned int i;
 	u32 val;
 
-	for (i = 0; i < AE9_RAMP_N; i++)
-		ramp[i] = cold_xram_read(c, ae9_ramp_xram[i], &val) < 0 ? -1 : (int)val;
+	for (i = 0; i < CREATIVE_RAMP_N; i++)
+		ramp[i] = cold_xram_read(c, creative_ramp_xram[i], &val) < 0 ? -1 : (int)val;
 }
 
 /*
@@ -349,7 +349,7 @@ static void cold_ramp_read(struct ae9_cold *c, int ramp[AE9_RAMP_N])
  * start-up before the download prefix (Windows' entry 795) when a ramp
  * status byte reads "ramp failed" (creative_ae9_predownload(): up to 3
  * passes). The verbs are the 108 the warm Windows start sent there and the
- * cold one didn't (warm capture ae9_corb_capture_raw.log, tap seq
+ * cold one didn't (warm capture creative_corb_capture_raw.log, tap seq
  * 1538-1752; Windows' ramp bytes read 04 04 00 00 00 04 00 before it, all
  * 00 after), with Windows' waits:
  * pins off, the AFG to D3cold (2 s), PLL/PMU register 0x0f bits 7 and 3
@@ -366,9 +366,9 @@ static void cold_ramp_read(struct ae9_cold *c, int ramp[AE9_RAMP_N])
  * with the bytes read at the end (-1: the read failed); returns true when
  * one still reads "ramp failed".
  */
-bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[AE9_RAMP_N])
+bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[CREATIVE_RAMP_N])
 {
-	struct ae9_cold c = { .chip = chip };
+	struct creative_cold c = { .chip = chip };
 	unsigned int polls;
 	u32 val;
 	int ret;
@@ -392,8 +392,8 @@ bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[AE9_RAMP_N]
 	cold_send(&c, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 
 	/* the audio function group to D3cold, 2 s */
-	cold_send(&c, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
-	cold_send(&c, AE9_NID_AFG, AC_VERB_SET_POWER_STATE, AE9_PWRST_D3COLD);
+	cold_send(&c, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	cold_send(&c, CREATIVE_NID_AFG, AC_VERB_SET_POWER_STATE, CREATIVE_PWRST_D3COLD);
 	msleep(2000);
 
 	/*
@@ -448,8 +448,8 @@ bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[AE9_RAMP_N]
 	 * the audio function group back to D0, 2 s (Windows read 0x244:
 	 * D3cold reached)
 	 */
-	cold_send(&c, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
-	cold_send(&c, AE9_NID_AFG, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
+	cold_send(&c, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	cold_send(&c, CREATIVE_NID_AFG, AC_VERB_SET_POWER_STATE, AC_PWRST_D0);
 	msleep(2000);
 
 	/*
@@ -502,7 +502,7 @@ bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[AE9_RAMP_N]
 
 	/* the 7 ramp status bytes again */
 	cold_ramp_read(&c, ramp);
-	return ae9_ramp_failed(ramp);
+	return creative_ramp_failed(ramp);
 }
 
 /* ------------------------------------------------------------------ */
@@ -566,7 +566,7 @@ static void creative_ae9_board_d0(struct creative_chip *chip)
 
 /*
  * Codec 2's AFG asleep: our unload (and a reboot) leaves both AFGs in
- * D3hot. The start-up wakes codec 1's (ae9_codec1_wake()) but nothing woke
+ * D3hot. The start-up wakes codec 1's (creative_codec1_wake()) but nothing woke
  * codec 2's: Windows' sequence only reads its power state (in codec 2's
  * set-up), and its function resets don't wake it. So after a driver reload
  * codec 2 stayed in D3 (F05 = 0x233), its widgets with it (actual D3
@@ -575,14 +575,14 @@ static void creative_ae9_board_d0(struct creative_chip *chip)
  * at once (uv48, 2026-11-12). Optical in and out are on codec 2 as well.
  * Ours, not Windows': before codec 2's function resets.
  */
-static void ae9_codec2_wake(struct creative_chip *chip)
+static void creative_codec2_wake(struct creative_chip *chip)
 {
-	u32 get_power = creative_ae9_verb(AE9_CAD2, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	u32 get_power = creative_ae9_verb(CREATIVE_CAD2, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
 	u32 resp = 0;
 
 	if (creative_ae9_cold_verb(chip, get_power, &resp) < 0 || !(resp & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_ae9_verb(AE9_CAD2, AE9_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD2, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);	/* as codec 1's wake (Windows' 2 s) */
@@ -597,17 +597,17 @@ static void ae9_codec2_wake(struct creative_chip *chip)
  * gives it 2 s before the resets, every time; so do we. f05 = the state
  * read (~0: the read failed: nothing done).
  */
-static void ae9_codec1_wake(struct creative_chip *chip, u32 f05)
+static void creative_codec1_wake(struct creative_chip *chip, u32 f05)
 {
 	u32 resp = 0;
 
 	if (f05 == ~0U || !(f05 & 0xf))
 		return;
-	creative_ae9_cold_verb(chip, creative_ae9_verb(AE9_CAD, AE9_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_SET_POWER_STATE, AC_PWRST_D0),
 			       &resp);
 	msleep(2000);
-	creative_ae9_cold_verb(chip, creative_ae9_verb(AE9_CAD, AE9_NID_AFG,
+	creative_ae9_cold_verb(chip, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG,
 						       AC_VERB_GET_POWER_STATE, 0), &resp);
 	dev_info(chip->dev, "warm start: codec 1 was in D%u, woken (now 0x%x) + 2 s\n",
 		 f05 & 0x7, resp);
@@ -619,9 +619,9 @@ static void ae9_codec1_wake(struct creative_chip *chip, u32 f05)
  * at once. Same here, capped at ~1 s, and logged if it was busy. Counted
  * as one verb.
  */
-static void ae9_dsp_init(struct ae9_cold *c)
+static void creative_dsp_init(struct creative_cold *c)
 {
-	u32 verb = creative_ae9_verb(AE9_CAD, WIDGET_DSP_CTRL, VENDOR_DSPIO_DSP_INIT, 0);
+	u32 verb = creative_ae9_verb(CREATIVE_CAD, WIDGET_DSP_CTRL, VENDOR_DSPIO_DSP_INIT, 0);
 	u32 resp = 0;
 	int ret;
 
@@ -641,17 +641,17 @@ static void ae9_dsp_init(struct ae9_cold *c)
 
 /*
  * Windows' two start-up checks, as read (memory windows-bringup-branches,
- * notes 42/42v): codec 1's power state before its resets (ae9_codec1_wake())
+ * notes 42/42v): codec 1's power state before its resets (creative_codec1_wake())
  * and the 7 ramp status bytes before the download (bit 2 set in any:
  * Windows' recovery cycle, creative_ae9_recovery_pass())
  */
-static void ae9_boot_checks_log(struct creative_chip *chip, u32 f05, const int ramp[AE9_RAMP_N])
+static void creative_boot_checks_log(struct creative_chip *chip, u32 f05, const int ramp[CREATIVE_RAMP_N])
 {
-	char buf[AE9_RAMP_N * 4 + 1];
+	char buf[CREATIVE_RAMP_N * 4 + 1];
 	unsigned int i, n = 0;
 	bool recover = false, unread = false;
 
-	for (i = 0; i < AE9_RAMP_N; i++) {
+	for (i = 0; i < CREATIVE_RAMP_N; i++) {
 		int v = ramp[i];
 
 		if (v < 0)
@@ -676,12 +676,12 @@ static void ae9_boot_checks_log(struct creative_chip *chip, u32 f05, const int r
  * re-probe test runs, project notes). In since 0.12.4 (the warm_reset option
  * until 0.12.12).
  */
-static void ae9_recovery(struct creative_chip *chip, u32 f05, int ramp[AE9_RAMP_N])
+static void creative_recovery(struct creative_chip *chip, u32 f05, int ramp[CREATIVE_RAMP_N])
 {
-	bool failed = ae9_ramp_failed(ramp);
+	bool failed = creative_ramp_failed(ramp);
 	unsigned int pass;
 
-	ae9_boot_checks_log(chip, f05, ramp);
+	creative_boot_checks_log(chip, f05, ramp);
 	for (pass = 1; failed && pass <= 3; pass++) {
 		failed = creative_ae9_recovery_pass(chip, ramp);
 		dev_info(chip->dev, "warm start: recovery cycle %u: ramp status %02x %02x %02x %02x %02x %02x %02x (%s)\n",
@@ -698,38 +698,38 @@ static void ae9_recovery(struct creative_chip *chip, u32 f05, int ramp[AE9_RAMP_
  * subsystem ID; codec 2's identity again and its function group's power
  * states. Entries 0-14 (tap seq 0-28); the answers aren't used.
  */
-static void pre_codecs_found(struct ae9_cold *c)
+static void pre_codecs_found(struct creative_cold *c)
 {
 	/* codec 1 */
 	cold_param(c, AC_NODE_ROOT, AC_PAR_VENDOR_ID);
 	cold_param(c, AC_NODE_ROOT, AC_PAR_REV_ID);
 	cold_param(c, AC_NODE_ROOT, AC_PAR_NODE_COUNT);
-	cold_param(c, AE9_NID_AFG, AC_PAR_SUBSYSTEM_ID);
-	cold_param(c, AE9_NID_AFG, AC_PAR_FUNCTION_TYPE);
-	cold_send(c, AE9_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_SUBSYSTEM_ID);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_FUNCTION_TYPE);
+	cold_send(c, CREATIVE_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
 
 	/* codec 2 */
 	cold_param_c2(c, AC_NODE_ROOT, AC_PAR_VENDOR_ID);
 	cold_param_c2(c, AC_NODE_ROOT, AC_PAR_REV_ID);
 	cold_param_c2(c, AC_NODE_ROOT, AC_PAR_NODE_COUNT);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_SUBSYSTEM_ID);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_FUNCTION_TYPE);
-	cold_send_c2(c, AE9_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_SUBSYSTEM_ID);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_FUNCTION_TYPE);
+	cold_send_c2(c, CREATIVE_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
 
 	/* codec 2 again, its function group's power states */
 	cold_param_c2(c, AC_NODE_ROOT, AC_PAR_VENDOR_ID);
 	cold_param_c2(c, AC_NODE_ROOT, AC_PAR_REV_ID);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_POWER_STATE);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_POWER_STATE);
 }
 
 /*
  * Codec 2's function group reset, twice: its own driver (CtxHdb.sys) starting.
- * Entries 15-16. ae9_codec2_wake() goes before it.
+ * Entries 15-16. creative_codec2_wake() goes before it.
  */
-static void pre_codec2_reset(struct ae9_cold *c)
+static void pre_codec2_reset(struct creative_cold *c)
 {
-	cold_send_c2(c, AE9_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
-	cold_send_c2(c, AE9_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
+	cold_send_c2(c, CREATIVE_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
+	cold_send_c2(c, CREATIVE_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
 }
 
 /*
@@ -742,29 +742,29 @@ static void pre_codec2_reset(struct ae9_cold *c)
  * function registers, and PLL/PMU register 0x44. Entries 17-120 (tap seq
  * 34-241); the answers aren't used.
  */
-static void pre_probe_both(struct ae9_cold *c)
+static void pre_probe_both(struct creative_cold *c)
 {
 	/* codec 1: its identity again; codec 2: its function group's capabilities */
 	cold_param(c, AC_NODE_ROOT, AC_PAR_VENDOR_ID);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_SUBSYSTEM_ID);
-	cold_send(c, AE9_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_AUDIO_FG_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_SUBSYSTEM_ID);
+	cold_send(c, CREATIVE_NID_AFG, AC_VERB_GET_SUBSYSTEM_ID, 0);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_AUDIO_FG_CAP);
 	cold_param(c, AC_NODE_ROOT, AC_PAR_REV_ID);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_NODE_COUNT);
-	cold_param(c, AE9_NID_AFG, AC_PAR_NODE_COUNT);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_NODE_COUNT);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_NODE_COUNT);
 
 	/* codec 2: the function group's default widget capabilities */
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_AUDIO_WIDGET_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_PCM);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_STREAM);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_PIN_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_AMP_IN_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_CONNLIST_LEN);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_POWER_STATE);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_PROC_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_GPIO_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_AMP_OUT_CAP);
-	cold_param_c2(c, AE9_NID_AFG, AC_PAR_VOL_KNB_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_AUDIO_WIDGET_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_PCM);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_STREAM);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_PIN_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_AMP_IN_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_CONNLIST_LEN);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_POWER_STATE);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_PROC_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_GPIO_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_AMP_OUT_CAP);
+	cold_param_c2(c, CREATIVE_NID_AFG, AC_PAR_VOL_KNB_CAP);
 
 	/* codec 1: node 0x02's widget capabilities; codec 2: every node's */
 	cold_param(c, 0x02, AC_PAR_AUDIO_WIDGET_CAP);
@@ -880,7 +880,7 @@ static void pre_probe_both(struct ae9_cold *c)
  * head unit's rear RCA input come back to D0 in pre_codec2_setup(). Entries
  * 121-308 (tap seq 242-617); the answers aren't used.
  */
-static void pre_codec2_widgets(struct ae9_cold *c)
+static void pre_codec2_widgets(struct creative_cold *c)
 {
 	/* converter 0x05 (S/PDIF out), continued */
 	cold_send_c2(c, 0x05, AC_VERB_GET_STREAM_FORMAT, 0);
@@ -1092,13 +1092,13 @@ static void pre_codec2_widgets(struct ae9_cold *c)
 }
 
 /*
- * Codec 2: its function group's power state read (ae9_codec2_wake() acted on
+ * Codec 2: its function group's power state read (creative_codec2_wake() acted on
  * it before the resets), then the configuration defaults of its 10 pins, as
  * CtxHdb.sys writes them. Entries 309-349 (tap seq 618-699).
  */
-static void pre_codec2_pins(struct ae9_cold *c)
+static void pre_codec2_pins(struct creative_cold *c)
 {
-	cold_send_c2(c, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
+	cold_send_c2(c, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0);
 	cold_pin_cfg_c2(c, 0x0b, 0x410140f0);	/* no connection: line out, 1/8" */
 	cold_pin_cfg_c2(c, 0x0c, 0x014521f0);	/* jack: S/PDIF out, optical */
 	cold_pin_cfg_c2(c, 0x0d, 0x414570f0);	/* no connection: S/PDIF out, optical */
@@ -1116,7 +1116,7 @@ static void pre_codec2_pins(struct ae9_cold *c)
  * the converter unbound: S/PDIF out, S/PDIF in, the head unit's rear RCA
  * input. Entries 350-382 (tap seq 700-765).
  */
-static void pre_codec2_setup(struct ae9_cold *c)
+static void pre_codec2_setup(struct creative_cold *c)
 {
 	/*
 	 * S/PDIF out: converter 0x05 (keep-alive, copyright, 48 kHz 16-bit, enabled
@@ -1168,11 +1168,11 @@ static void pre_codec2_setup(struct ae9_cold *c)
  * LJMP 0x3778, reached from 0x3775; at 0xfee8, LJMP 0x6862, reached from
  * 0x6846
  */
-static const u8 ae9_8051_patch_3775[] = {
+static const u8 creative_8051_patch_3775[] = {
 	0x75, 0xd3, 0x09, 0x53, 0xd4, 0xef, 0x75, 0xd3, 0x09, 0x02, 0x37, 0x78
 };
 
-static const u8 ae9_8051_patch_6846[] = { 0x02, 0x68, 0x62 };
+static const u8 creative_8051_patch_6846[] = { 0x02, 0x68, 0x62 };
 
 /*
  * Codec 1's init, Windows' codec start-up (CtxHda FUN_0001c7dc, the order
@@ -1182,12 +1182,12 @@ static const u8 ae9_8051_patch_6846[] = { 0x02, 0x68, 0x62 };
  * it back with bit 1 set: the value it wrote, 0xc2, is sent; the read's
  * answer isn't used). Entries 383-394 (tap seq 766-789).
  */
-static u32 pre_codec1_start(struct ae9_cold *c)
+static u32 pre_codec1_start(struct creative_cold *c)
 {
 	u32 f05 = 0;
 
 	cold_param(c, AC_NODE_ROOT, AC_PAR_NODE_COUNT);
-	if (cold_verb(c, creative_ae9_verb(AE9_CAD, AE9_NID_AFG, AC_VERB_GET_POWER_STATE, 0),
+	if (cold_verb(c, creative_ae9_verb(CREATIVE_CAD, CREATIVE_NID_AFG, AC_VERB_GET_POWER_STATE, 0),
 		      &f05) < 0)
 		f05 = ~0U;
 	cold_ctl_flag(c, CONTROL_FLAG_IDLE_ENABLE, false);
@@ -1198,13 +1198,13 @@ static u32 pre_codec1_start(struct ae9_cold *c)
 
 /*
  * Codec 1's function group reset, twice, then Creative's extensions on
- * (FUN_0001c7dc, then its ChipIO set-up FUN_0001b078). ae9_codec1_wake()
+ * (FUN_0001c7dc, then its ChipIO set-up FUN_0001b078). creative_codec1_wake()
  * goes before it. Entries 395-397.
  */
-static void pre_codec1_reset(struct ae9_cold *c)
+static void pre_codec1_reset(struct creative_cold *c)
 {
-	cold_send(c, AE9_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
-	cold_send(c, AE9_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
+	cold_send(c, CREATIVE_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
+	cold_send(c, CREATIVE_NID_AFG, AC_VERB_SET_CODEC_RESET, 0);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_CT_EXTENSIONS_ENABLE, 1);
 }
 
@@ -1214,9 +1214,9 @@ static void pre_codec1_reset(struct ae9_cold *c)
  * after its node's read. Entries 398-462 (tap seq 796-925); the reads'
  * answers aren't used.
  */
-static void pre_codec1_pins(struct ae9_cold *c)
+static void pre_codec1_pins(struct creative_cold *c)
 {
-	cold_param(c, AE9_NID_AFG, AC_PAR_NODE_COUNT);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_NODE_COUNT);
 	cold_param(c, 0x02, AC_PAR_AUDIO_WIDGET_CAP);
 	cold_param(c, 0x03, AC_PAR_AUDIO_WIDGET_CAP);
 	cold_param(c, 0x04, AC_PAR_AUDIO_WIDGET_CAP);
@@ -1262,7 +1262,7 @@ static void pre_codec1_pins(struct ae9_cold *c)
  * here), then XRAM 0x1920, entry 0x39, XRAM 0x09b7, 0x09af-0x09b0 and 0x0973
  * (meaning unknown, sent as captured). Entries 463-506 (tap seq 926-1013).
  */
-static void pre_8051_setup(struct ae9_cold *c)
+static void pre_8051_setup(struct creative_cold *c)
 {
 	cold_pll_pmu_write(c, 0x49, 0x88);
 
@@ -1271,7 +1271,7 @@ static void pre_8051_setup(struct ae9_cold *c)
 	 * LJMP 0x3778 (PMU register 9 bit 4 cleared, meaning open); C register file
 	 * entries 0x3c/0x3d = 0x3775 with bit 7 set: the patch's jump site
 	 */
-	cold_xram_write_n(c, 0xfef0, ae9_8051_patch_3775, ARRAY_SIZE(ae9_8051_patch_3775));
+	cold_xram_write_n(c, 0xfef0, creative_8051_patch_3775, ARRAY_SIZE(creative_8051_patch_3775));
 	cold_8051_cfile_write(c, 0x3c, 0x75);
 	cold_8051_cfile_write(c, 0x3d, 0xb7);
 
@@ -1279,7 +1279,7 @@ static void pre_8051_setup(struct ae9_cold *c)
 	 * 3 bytes at 0xfee8: LJMP 0x6862 (the handler at 0x682b skips 0x6849-0x6861);
 	 * entries 0x3a/0x3b = 0x6846 with bit 7 set
 	 */
-	cold_xram_write_n(c, 0xfee8, ae9_8051_patch_6846, ARRAY_SIZE(ae9_8051_patch_6846));
+	cold_xram_write_n(c, 0xfee8, creative_8051_patch_6846, ARRAY_SIZE(creative_8051_patch_6846));
 	cold_8051_cfile_write(c, 0x3a, 0x46);
 	cold_8051_cfile_write(c, 0x3b, 0xe8);
 
@@ -1301,7 +1301,7 @@ static void pre_8051_setup(struct ae9_cold *c)
  * the DSPIO node's unsolicited responses on, tag 0. Entries 507-520 (tap
  * seq 1014-1041).
  */
-static void pre_codec1_chip(struct ae9_cold *c)
+static void pre_codec1_chip(struct creative_cold *c)
 {
 	cold_chipio_read(c, 0x18b008);
 	cold_chipio_write(c, 0x18b008, 0x000000f8);
@@ -1320,10 +1320,10 @@ static void pre_codec1_chip(struct ae9_cold *c)
  * in all 28 captures); S/PDIF 2 out off; connection points 0x0a (What U
  * Hear) and 0x0b at 48 kHz. Entries 522-554 (tap seq 1044-1109).
  */
-static void pre_codec1_params(struct ae9_cold *c)
+static void pre_codec1_params(struct creative_cold *c)
 {
 	cold_ctl_param(c, CONTROL_PARAM_SPDIF1_SOURCE, 0);
-	cold_ctl_param(c, AE9_CTL_PARAM_DM, 0);
+	cold_ctl_param(c, CREATIVE_CTL_PARAM_DM, 0);
 	cold_ctl_param(c, CONTROL_PARAM_VIP_SOURCE, 0);
 	cold_ctl_param(c, CONTROL_PARAM_PORTA_160OHM_GAIN, 6);
 	cold_ctl_param(c, CONTROL_PARAM_PORTD_160OHM_GAIN, 6);
@@ -1338,20 +1338,20 @@ static void pre_codec1_params(struct ae9_cold *c)
 	 * PLL/PMU registers 6 = 0xff and 5 bits 1:0 = 3 (the register 5/6 half of
 	 * mainline's chipio_enable_clocks(); the 8051 at 0x76e4 -> bank 1 0xb9a1)
 	 */
-	cold_send(c, WIDGET_CHIP_CTRL, AE9_VERB_CHIPIO_PMU_SET, 0x3ff << 6 | 4);
+	cold_send(c, WIDGET_CHIP_CTRL, CREATIVE_VERB_CHIPIO_PMU_SET, 0x3ff << 6 | 4);
 
 	/*
 	 * the AFG's vendor word read, then 0x5300 written (Windows clears bits 13
 	 * and 11 of what it read; mainline's ca0132_gpio_init() sends the same)
 	 */
-	cold_send(c, AE9_NID_AFG, AE9_VERB_GET_NODE_WORD, 0);
-	cold_send(c, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_LO, 0);
-	cold_send(c, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_HI, 0x53);
+	cold_send(c, CREATIVE_NID_AFG, CREATIVE_VERB_GET_NODE_WORD, 0);
+	cold_send(c, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_LO, 0);
+	cold_send(c, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_HI, 0x53);
 
 	/* S/PDIF 2 out off; connection points 0x0a (What U Hear) and 0x0b at 48 kHz */
 	cold_ctl_flag(c, CONTROL_FLAG_SPDIF2OUT, false);
-	cold_conn_rate(c, 0x0a, AE9_SR_48000);
-	cold_conn_rate(c, 0x0b, AE9_SR_48000);
+	cold_conn_rate(c, 0x0a, CREATIVE_SR_48000);
+	cold_conn_rate(c, 0x0b, CREATIVE_SR_48000);
 }
 
 /*
@@ -1364,10 +1364,10 @@ static void pre_codec1_params(struct ae9_cold *c)
  * reads of what the AE-9 uses are cold_widget_wake()'s; the other reads'
  * answers aren't used (converter 0x04 goes to D3 here in any case).
  */
-static void pre_codec1_widgets(struct ae9_cold *c)
+static void pre_codec1_widgets(struct creative_cold *c)
 {
 	cold_param(c, AC_NODE_ROOT, AC_PAR_NODE_COUNT);
-	cold_param(c, AE9_NID_AFG, AC_PAR_NODE_COUNT);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_NODE_COUNT);
 	cold_param(c, 0x02, AC_PAR_AUDIO_WIDGET_CAP);
 	cold_param(c, 0x03, AC_PAR_AUDIO_WIDGET_CAP);
 	cold_param(c, 0x04, AC_PAR_AUDIO_WIDGET_CAP);
@@ -1490,7 +1490,7 @@ static void pre_codec1_widgets(struct ae9_cold *c)
  * before it is written (Windows' read-modify-writes: the values it wrote are
  * sent). Entries 667-703 (tap seq 1334-1407).
  */
-static void pre_codec1_inputs(struct ae9_cold *c)
+static void pre_codec1_inputs(struct creative_cold *c)
 {
 	cold_param(c, 0x07, AC_PAR_VENDOR_ID);
 	cold_param(c, 0x12, AC_PAR_PIN_CAP);
@@ -1518,9 +1518,9 @@ static void pre_codec1_inputs(struct ae9_cold *c)
 	cold_param(c, 0x12, AC_PAR_AMP_IN_CAP);
 	cold_param(c, 0x07, AC_PAR_AUDIO_WIDGET_CAP);
 	cold_param(c, 0x07, AC_PAR_AMP_IN_CAP);
-	cold_send(c, 0x07, AE9_VERB_GET_FINE_VOL_L, 0);
+	cold_send(c, 0x07, CREATIVE_VERB_GET_FINE_VOL_L, 0);
 	cold_send(c, 0x07, AC_VERB_GET_AMP_GAIN_MUTE, AC_AMP_GET_INPUT | AC_AMP_GET_LEFT);
-	cold_send(c, 0x07, AE9_VERB_GET_FINE_VOL_R, 0);
+	cold_send(c, 0x07, CREATIVE_VERB_GET_FINE_VOL_R, 0);
 	cold_send(c, 0x07, AC_VERB_GET_AMP_GAIN_MUTE, AC_AMP_GET_INPUT | AC_AMP_GET_RIGHT);
 	cold_send(c, 0x12, AC_VERB_GET_AMP_GAIN_MUTE, AC_AMP_GET_INPUT | AC_AMP_GET_LEFT);
 	cold_send(c, 0x12, AC_VERB_GET_AMP_GAIN_MUTE, AC_AMP_GET_INPUT | AC_AMP_GET_RIGHT);
@@ -1543,7 +1543,7 @@ static void pre_codec1_inputs(struct ae9_cold *c)
  * converter 0x02's output amp read; unsolicited responses on for pins 0x0b
  * and 0x10 (tag 3). Entries 704-735 (tap seq 1408-1471).
  */
-static void pre_codec1_outputs(struct ae9_cold *c)
+static void pre_codec1_outputs(struct creative_cold *c)
 {
 	cold_param(c, 0x0b, AC_PAR_PIN_CAP);
 	cold_param(c, 0x02, AC_PAR_PCM);
@@ -1591,10 +1591,10 @@ static void pre_codec1_outputs(struct ae9_cold *c)
  * 0x0f and 0x10 (tag 3); last, the AFG's power states read. Entries 736-773
  * (tap seq 1472-1547).
  */
-static void pre_codec1_jacks(struct ae9_cold *c)
+static void pre_codec1_jacks(struct creative_cold *c)
 {
-	cold_send(c, AE9_NID_AFG, AE9_VERB_GET_790, 0);
-	cold_send(c, AE9_NID_AFG, AE9_VERB_SET_790, 0x23);
+	cold_send(c, CREATIVE_NID_AFG, CREATIVE_VERB_GET_790, 0);
+	cold_send(c, CREATIVE_NID_AFG, CREATIVE_VERB_SET_790, 0x23);
 
 	/* pin 0x12's input amp, step 1 on both channels (+10 dB on its scale) */
 	cold_send(c, 0x12, AC_VERB_SET_AMP_GAIN_MUTE, AC_AMP_SET_INPUT | AC_AMP_SET_LEFT | 1);
@@ -1640,7 +1640,7 @@ static void pre_codec1_jacks(struct ae9_cold *c)
 	cold_send(c, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
 
 	/* the AFG's power states (Windows' codec init ends here; its 1.5 s timer follows) */
-	cold_param(c, AE9_NID_AFG, AC_PAR_POWER_STATE);
+	cold_param(c, CREATIVE_NID_AFG, AC_PAR_POWER_STATE);
 }
 
 /*
@@ -1653,7 +1653,7 @@ static void pre_codec1_jacks(struct ae9_cold *c)
  * verb, the ChipIO stream format, follows: dsp.c). Entries 795-814 (tap
  * seq 1590-1629).
  */
-static void pre_dl_prefix(struct ae9_cold *c)
+static void pre_dl_prefix(struct creative_cold *c)
 {
 	cold_pll_pmu_write(c, 0x00, 0xff);
 	cold_ctl_flag(c, CONTROL_FLAG_DSP_96KHZ, true);
@@ -1661,8 +1661,8 @@ static void pre_dl_prefix(struct ae9_cold *c)
 	cold_ctl_flag(c, CONTROL_FLAG_ADC_B_96KHZ, true);
 	cold_ctl_flag(c, CONTROL_FLAG_ADC_C_96KHZ, true);
 	cold_ctl_flag(c, CONTROL_FLAG_SRC_RATE_96KHZ, true);
-	cold_conn_rate(c, 0x0a, AE9_SR_48000);
-	cold_conn_rate(c, 0x0b, AE9_SR_48000);
+	cold_conn_rate(c, 0x0a, CREATIVE_SR_48000);
+	cold_conn_rate(c, 0x0b, CREATIVE_SR_48000);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_STATUS, 0);
 }
 
@@ -1673,7 +1673,7 @@ static void pre_dl_prefix(struct ae9_cold *c)
  */
 void creative_ae9_dl_prefix(struct creative_chip *chip)
 {
-	struct ae9_cold c = { .chip = chip };
+	struct creative_cold c = { .chip = chip };
 
 	pre_dl_prefix(&c);
 }
@@ -1690,13 +1690,13 @@ void creative_ae9_dl_prefix(struct creative_chip *chip)
  */
 void creative_ae9_predownload(struct creative_chip *chip)
 {
-	struct ae9_cold c = { .chip = chip };
-	int ramp[AE9_RAMP_N];
+	struct creative_cold c = { .chip = chip };
+	int ramp[CREATIVE_RAMP_N];
 	u32 f05;
 
-	AE9_HOOK(chip, predownload, chip);
+	CREATIVE_HOOK(chip, predownload, chip);
 	pre_codecs_found(&c);
-	ae9_codec2_wake(chip);
+	creative_codec2_wake(chip);
 	pre_codec2_reset(&c);
 	pre_probe_both(&c);
 	pre_codec2_widgets(&c);
@@ -1704,12 +1704,12 @@ void creative_ae9_predownload(struct creative_chip *chip)
 	pre_codec2_setup(&c);
 	creative_ae9_board_d0(chip);
 	f05 = pre_codec1_start(&c);
-	ae9_codec1_wake(chip, f05);
+	creative_codec1_wake(chip, f05);
 	pre_codec1_reset(&c);
 	pre_codec1_pins(&c);
 	pre_8051_setup(&c);
 	pre_codec1_chip(&c);
-	ae9_dsp_init(&c);
+	creative_dsp_init(&c);
 	pre_codec1_params(&c);
 	pre_codec1_widgets(&c);
 	pre_codec1_inputs(&c);
@@ -1724,7 +1724,7 @@ void creative_ae9_predownload(struct creative_chip *chip)
 
 	/* the 7 ramp status bytes (the second check), the recovery cycle */
 	cold_ramp_read(&c, ramp);
-	ae9_recovery(chip, f05, ramp);
+	creative_recovery(chip, f05, ramp);
 
 	pre_dl_prefix(&c);
 	creative_dsp_chipio_addr_invalidate();
@@ -1738,8 +1738,8 @@ void creative_ae9_predownload(struct creative_chip *chip)
 
 /*
  * What follows Windows' boot handshake in its codec-1 stream, in the warm
- * capture (ae9_corb_capture_raw.log, the stream's entries 1334-3164; the
- * table ae9_initseq_tail until 2026-11-16): its DSP settings after the image
+ * capture (creative_corb_capture_raw.log, the stream's entries 1334-3164; the
+ * table creative_initseq_tail until 2026-11-16): its DSP settings after the image
  * load, its playback engine's start, a stream's start and stop with its
  * levels, the speaker set-up, the effects' settings, then what the user did
  * while the capture ran (volume changes, SBX switched on and off, the output
@@ -1752,52 +1752,52 @@ void creative_ae9_predownload(struct creative_chip *chip)
  */
 
 /* the DSP's modules the tail talks to (mainline ca0132 names where it has them) */
-#define AE9_MID_MASTER		0x80	/* MASTERCONTROL */
-#define AE9_MID_FX_OUT		0x96	/* output effects (SBX), speaker tuning, the output mute */
-#define AE9_MID_FX_IN		0x95	/* input effects (CrystalVoice) */
-#define AE9_MID_SPK_VOL		0x32	/* the DSP's speaker volume (no effect here, uv44) */
-#define AE9_MID_MIC_LEVEL	0x37	/* the DSP's mic levels (monitor mixer, core 0) */
-#define AE9_MID_SPK_EQ		0x8f	/* speaker EQ */
+#define CREATIVE_MID_MASTER		0x80	/* MASTERCONTROL */
+#define CREATIVE_MID_FX_OUT		0x96	/* output effects (SBX), speaker tuning, the output mute */
+#define CREATIVE_MID_FX_IN		0x95	/* input effects (CrystalVoice) */
+#define CREATIVE_MID_SPK_VOL		0x32	/* the DSP's speaker volume (no effect here, uv44) */
+#define CREATIVE_MID_MIC_LEVEL	0x37	/* the DSP's mic levels (monitor mixer, core 0) */
+#define CREATIVE_MID_SPK_EQ		0x8f	/* speaker EQ */
 
-#define AE9_F_TWO		0x40000000	/* 2.0 */
-#define AE9_F_THREE		0x40400000	/* 3.0 */
+#define CREATIVE_F_TWO		0x40000000	/* 2.0 */
+#define CREATIVE_F_THREE		0x40400000	/* 3.0 */
 
 /*
  * ChipIO control parameter 3: "mch" in ca0132-tools (not in mainline): 3 at
  * the playback engine's start (CtxHda FUN_00032dc0), 0xcc on the 96 kHz DSP
  * path (notes 08)
  */
-#define AE9_CTL_PARAM_MCH	3
+#define CREATIVE_CTL_PARAM_MCH	3
 /*
  * ChipIO verb 0x725: an ASI rate-class request (class = bits 2:0, bit 7 =
  * enable; Windows reads it back with 0xf25): 0x81 for 44.1-192 kHz, 0x80 for
  * 384 kHz and the S/PDIF transmitter (notes 08); not in mainline
  */
-#define AE9_VERB_CHIPIO_ASI_RATE 0x725
-#define AE9_STREAM_DSP_PROC	0x0c	/* DSP-processed audio to the DACs (mainline AE-5/7) */
-#define AE9_AMP_ADC_3DB		(AE9_AMP_0DB + 3)	/* ADC 0x07's input amp at +3 dB */
+#define CREATIVE_VERB_CHIPIO_ASI_RATE 0x725
+#define CREATIVE_STREAM_DSP_PROC	0x0c	/* DSP-processed audio to the DACs (mainline AE-5/7) */
+#define CREATIVE_AMP_ADC_3DB		(CREATIVE_AMP_0DB + 3)	/* ADC 0x07's input amp at +3 dB */
 
 /*
  * The tail's sender. Verbs go one at a time, waited for, as the
- * pre-download start-up sends them (struct ae9_cold: CORB, or immediate
+ * pre-download start-up sends them (struct creative_cold: CORB, or immediate
  * command before it runs; counted, a failure only counted; no lock: the
  * bring-up is the only user of the card). DSP messages (a header and one
  * data word each, source 0x20, as every message of the tail) go through
  * creative_dsp_scp_send(), counted, with the rules the tail always had:
  * once 8 messages in a row have failed, the DSP is taken to have stopped
  * taking commands and every later message is skipped (each would wait out
- * its timeout); failed and skipped messages, up to AE9_TAIL_RETRY_MAX, are
+ * its timeout); failed and skipped messages, up to CREATIVE_TAIL_RETRY_MAX, are
  * kept and sent once more by creative_ae9_tail_resend() after the summary
  * line (no list if it couldn't be allocated: nothing is sent again).
  */
-struct ae9_tl {
-	struct ae9_cold c;
+struct creative_tl {
+	struct creative_cold c;
 	struct ae9_tail *t;
 };
 
 static void tl_keep(struct ae9_tail *t, u32 hdr, u32 val)
 {
-	if (!t->retry || t->nretry >= AE9_TAIL_RETRY_MAX)
+	if (!t->retry || t->nretry >= CREATIVE_TAIL_RETRY_MAX)
 		return;
 	t->retry[t->nretry].hdr = hdr;
 	t->retry[t->nretry].val = val;
@@ -1805,7 +1805,7 @@ static void tl_keep(struct ae9_tail *t, u32 hdr, u32 val)
 }
 
 /* One DSP message: sent, or skipped after 8 failures in a row; kept if not taken */
-static void tl_scp(struct ae9_tl *tl, u32 hdr, u32 val)
+static void tl_scp(struct creative_tl *tl, u32 hdr, u32 val)
 {
 	struct ae9_tail *t = tl->t;
 
@@ -1826,7 +1826,7 @@ static void tl_scp(struct ae9_tl *tl, u32 hdr, u32 val)
  * A DSP message: SET request req of module mid, one data word, from source
  * 0x20 (the header as blk_scp_set()'s, mainline's make_scp_header())
  */
-static void tl_set(struct ae9_tl *tl, u8 mid, u8 req, u32 val)
+static void tl_set(struct creative_tl *tl, u8 mid, u8 req, u32 val)
 {
 	tl_scp(tl, 1 << 27 | req << 17 | 0x20 << 8 | mid, val);
 }
@@ -1836,7 +1836,7 @@ static void tl_set(struct ae9_tl *tl, u8 mid, u8 req, u32 val)
  * reply (0x702/0x704 on node 0x16: not sent, creative_dsp_scp_send() reads
  * a GET's reply itself)
  */
-static void tl_get(struct ae9_tl *tl, u8 mid, u8 req)
+static void tl_get(struct creative_tl *tl, u8 mid, u8 req)
 {
 	tl_scp(tl, 1 << 27 | req << 17 | 1 << 16 | 0x20 << 8 | mid, 0);
 }
@@ -1846,19 +1846,19 @@ static void tl_get(struct ae9_tl *tl, u8 mid, u8 req)
  * boot: features the card lacks): counted "dropped", not sent; it doesn't
  * end a run of failures. Six in the tail, named where they come.
  */
-static void tl_dropped(struct ae9_tl *tl)
+static void tl_dropped(struct creative_tl *tl)
 {
 	tl->t->msg_dropped++;
 	tl->t->msgs++;
 }
 
 /* DSP settings sent one after another: module, request, value */
-struct ae9_dsp_set {
+struct creative_dsp_set {
 	u8 mid, req;
 	u32 val;
 };
 
-static void tl_set_list(struct ae9_tl *tl, const struct ae9_dsp_set *l, unsigned int n)
+static void tl_set_list(struct creative_tl *tl, const struct creative_dsp_set *l, unsigned int n)
 {
 	unsigned int i;
 
@@ -1873,7 +1873,7 @@ static void tl_set_list(struct ae9_tl *tl, const struct ae9_dsp_set *l, unsigned
  * ChipIO status before the two-verb form; the table, and so the driver,
  * left that read out.
  */
-static void tl_ctl_param(struct ae9_cold *c, u8 id, u8 val)
+static void tl_ctl_param(struct creative_cold *c, u8 id, u8 val)
 {
 	if (id < 32 && val < 8) {
 		cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_SET, val << 5 | id);
@@ -1884,14 +1884,14 @@ static void tl_ctl_param(struct ae9_cold *c, u8 id, u8 val)
 }
 
 /* A connection point's sample rate (mainline chipio_set_conn_rate()) */
-static void tl_conn_rate(struct ae9_cold *c, u8 cp, u8 rate)
+static void tl_conn_rate(struct creative_cold *c, u8 cp, u8 rate)
 {
 	tl_ctl_param(c, CONTROL_PARAM_CONN_POINT_ID, cp);
 	tl_ctl_param(c, CONTROL_PARAM_CONN_POINT_SR, rate);
 }
 
 /* A DSP stream selected, then its source and destination connection points */
-static void tl_stream_route(struct ae9_cold *c, u8 sid, u8 src, u8 dst)
+static void tl_stream_route(struct creative_cold *c, u8 sid, u8 src, u8 dst)
 {
 	tl_ctl_param(c, CONTROL_PARAM_STREAM_ID, sid);
 	tl_ctl_param(c, CONTROL_PARAM_STREAM_SOURCE_CONN, src);
@@ -1899,14 +1899,14 @@ static void tl_stream_route(struct ae9_cold *c, u8 sid, u8 src, u8 dst)
 }
 
 /* A DSP stream selected, then its channel count (6 = the 5.1 code) */
-static void tl_stream_channels(struct ae9_cold *c, u8 sid, u8 ch)
+static void tl_stream_channels(struct creative_cold *c, u8 sid, u8 ch)
 {
 	tl_ctl_param(c, CONTROL_PARAM_STREAM_ID, sid);
 	tl_ctl_param(c, CONTROL_PARAM_STREAMS_CHANNELS, ch);
 }
 
 /* A DSP stream selected, then enabled */
-static void tl_stream_on(struct ae9_cold *c, u8 sid)
+static void tl_stream_on(struct creative_cold *c, u8 sid)
 {
 	tl_ctl_param(c, CONTROL_PARAM_STREAM_ID, sid);
 	tl_ctl_param(c, CONTROL_PARAM_STREAM_CONTROL, 1);
@@ -1917,7 +1917,7 @@ static void tl_stream_on(struct ae9_cold *c, u8 sid)
  * MCLK, 3 BCLK, 5 LRCK, 0 SDO0, 2 SDO1, pin 1 function 0xe) and the ASI
  * clock pin select 0x51 = 0xdb (BCLK pin 3, LRCK pin 5), in Windows' order
  */
-static void tl_i2s_pins(struct ae9_cold *c)
+static void tl_i2s_pins(struct creative_cold *c)
 {
 	cold_pll_pmu_write(c, 0x44, 0xc8);
 	cold_pll_pmu_write(c, 0x43, 0xcc);
@@ -1933,22 +1933,22 @@ static void tl_i2s_pins(struct ae9_cold *c)
  * pb_stream_setup() reads it): Windows read it there (FUN_00034250, before
  * it enabled the stream); the read itself isn't in the table, the address is
  */
-static void tl_stream18_active_addr(struct ae9_cold *c)
+static void tl_stream18_active_addr(struct creative_cold *c)
 {
-	cold_8051_addr(c, AE9_XRAM_STREAM_ACTIVE(AE9_STREAM_DSP_OUT));
+	cold_8051_addr(c, CREATIVE_XRAM_STREAM_ACTIVE(CREATIVE_STREAM_DSP_OUT));
 }
 
 /* the DSP's output mute (module 0x96 req 0x3a): 1.0 while Windows sets up the output, 0 after */
-static void tl_dsp_mute(struct ae9_tl *tl, bool on)
+static void tl_dsp_mute(struct creative_tl *tl, bool on)
 {
-	tl_set(tl, AE9_MID_FX_OUT, 0x3a, on ? AE9_F_ONE : 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x3a, on ? CREATIVE_F_ONE : 0);
 }
 
 /* the DSP's output unmuted and its mute read back (the GET's reply isn't used) */
-static void tl_unmute_check(struct ae9_tl *tl)
+static void tl_unmute_check(struct creative_tl *tl)
 {
 	tl_dsp_mute(tl, false);
-	tl_get(tl, AE9_MID_FX_OUT, 0x3a);
+	tl_get(tl, CREATIVE_MID_FX_OUT, 0x3a);
 }
 
 /*
@@ -1956,18 +1956,18 @@ static void tl_unmute_check(struct ae9_tl *tl)
  * (CtxHda FUN_000218dc) sends it: its fine step 0, the amp (muted at 0 dB
  * first when unmute: the stream's first level), the amp at 0 dB
  */
-static void tl_out_level(struct ae9_cold *c, u8 nid, bool right, bool unmute)
+static void tl_out_level(struct creative_cold *c, u8 nid, bool right, bool unmute)
 {
 	u16 ch = AC_AMP_SET_OUTPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT);
 
-	cold_send(c, nid, right ? AE9_VERB_SET_FINE_VOL_R : AE9_VERB_SET_FINE_VOL_L, 0);
+	cold_send(c, nid, right ? CREATIVE_VERB_SET_FINE_VOL_R : CREATIVE_VERB_SET_FINE_VOL_L, 0);
 	if (unmute)
-		cold_send(c, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | AC_AMP_MUTE | AE9_AMP_0DB);
-	cold_send(c, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | AE9_AMP_0DB);
+		cold_send(c, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | AC_AMP_MUTE | CREATIVE_AMP_0DB);
+	cold_send(c, nid, AC_VERB_SET_AMP_GAIN_MUTE, ch | CREATIVE_AMP_0DB);
 }
 
 /* both channels of a converter at 0 dB */
-static void tl_out_0db(struct ae9_cold *c, u8 nid, bool unmute)
+static void tl_out_0db(struct creative_cold *c, u8 nid, bool unmute)
 {
 	tl_out_level(c, nid, false, unmute);
 	tl_out_level(c, nid, true, unmute);
@@ -1977,17 +1977,17 @@ static void tl_out_0db(struct ae9_cold *c, u8 nid, bool unmute)
  * The DSP's speaker volume (module 0x32): left and right in dB, then the
  * volume update (0, or 1.0 where Windows sent that)
  */
-static void tl_spk_vol(struct ae9_tl *tl, u32 db, u32 update)
+static void tl_spk_vol(struct creative_tl *tl, u32 db, u32 update)
 {
-	tl_set(tl, AE9_MID_SPK_VOL, 0x03, db);
-	tl_set(tl, AE9_MID_SPK_VOL, 0x04, db);
-	tl_set(tl, AE9_MID_SPK_VOL, 0x02, update);
+	tl_set(tl, CREATIVE_MID_SPK_VOL, 0x03, db);
+	tl_set(tl, CREATIVE_MID_SPK_VOL, 0x04, db);
+	tl_set(tl, CREATIVE_MID_SPK_VOL, 0x02, update);
 }
 
 /* converter 0x02's channel at 0 dB, then the DSP's speaker volume */
-static void tl_dac_level(struct ae9_tl *tl, bool right, u32 db, u32 update)
+static void tl_dac_level(struct creative_tl *tl, bool right, u32 db, u32 update)
 {
-	tl_out_level(&tl->c, AE9_NID_DAC, right, false);
+	tl_out_level(&tl->c, CREATIVE_NID_DAC, right, false);
 	tl_spk_vol(tl, db, update);
 }
 
@@ -1998,7 +1998,7 @@ static void tl_dac_level(struct ae9_tl *tl, bool right, u32 db, u32 update)
  * unit's own volume is sent by the post-start-up set-up and the heartbeat),
  * converters 0x03 and 0x04 at 0 dB
  */
-static void tl_volume(struct ae9_tl *tl, u32 db)
+static void tl_volume(struct creative_tl *tl, u32 db)
 {
 	tl_dac_level(tl, false, db, 0);
 	tl_dac_level(tl, true, db, 0);
@@ -2011,29 +2011,29 @@ static void tl_volume(struct ae9_tl *tl, u32 db)
  * setter): its fine step 0, the amp (muted at 0 dB first when unmute), the
  * amp at +3 dB
  */
-static void tl_adc_level(struct ae9_cold *c, bool right, bool unmute)
+static void tl_adc_level(struct creative_cold *c, bool right, bool unmute)
 {
 	u16 ch = AC_AMP_SET_INPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT);
 
-	cold_send(c, AE9_NID_ADC, right ? AE9_VERB_SET_FINE_VOL_R : AE9_VERB_SET_FINE_VOL_L, 0);
+	cold_send(c, CREATIVE_NID_ADC, right ? CREATIVE_VERB_SET_FINE_VOL_R : CREATIVE_VERB_SET_FINE_VOL_L, 0);
 	if (unmute)
-		cold_send(c, AE9_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
-			  ch | AC_AMP_MUTE | AE9_AMP_0DB);
-	cold_send(c, AE9_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE, ch | AE9_AMP_ADC_3DB);
+		cold_send(c, CREATIVE_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
+			  ch | AC_AMP_MUTE | CREATIVE_AMP_0DB);
+	cold_send(c, CREATIVE_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE, ch | CREATIVE_AMP_ADC_3DB);
 }
 
 /* the DSP's mic 1 level (module 0x37, CtxHda FUN_0002174c): not muted, left and right 3 dB */
-static void tl_mic_level(struct ae9_tl *tl)
+static void tl_mic_level(struct creative_tl *tl)
 {
-	tl_set(tl, AE9_MID_MIC_LEVEL, 0x01, 0);
-	tl_set(tl, AE9_MID_MIC_LEVEL, 0x02, AE9_F_THREE);
-	tl_set(tl, AE9_MID_MIC_LEVEL, 0x03, AE9_F_THREE);
+	tl_set(tl, CREATIVE_MID_MIC_LEVEL, 0x01, 0);
+	tl_set(tl, CREATIVE_MID_MIC_LEVEL, 0x02, CREATIVE_F_THREE);
+	tl_set(tl, CREATIVE_MID_MIC_LEVEL, 0x03, CREATIVE_F_THREE);
 }
 
 /* the XLR pin's input amp, one channel: gain step 1 (+10 dB: the Mic Gain then) */
-static void tl_xlr_gain(struct ae9_cold *c, bool right)
+static void tl_xlr_gain(struct creative_cold *c, bool right)
 {
-	cold_send(c, AE9_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
+	cold_send(c, CREATIVE_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
 		  AC_AMP_SET_INPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT) | 1);
 }
 
@@ -2044,11 +2044,11 @@ static void tl_xlr_gain(struct ae9_cold *c, bool right)
  * points 0x03 (MICIN1) and 0x0c (MICOUT1) at 96 kHz (the DSP image's rate),
  * then MASTERCONTROL req 0 = 3.0 (a mono mic: mainline's analog-mic set-up)
  */
-static void tail_mic1_config(struct ae9_tl *tl)
+static void tail_mic1_config(struct creative_tl *tl)
 {
-	tl_conn_rate(&tl->c, 0x03, AE9_SR_96000);
-	tl_conn_rate(&tl->c, 0x0c, AE9_SR_96000);
-	tl_set(tl, AE9_MID_MASTER, 0x00, AE9_F_THREE);
+	tl_conn_rate(&tl->c, 0x03, CREATIVE_SR_96000);
+	tl_conn_rate(&tl->c, 0x0c, CREATIVE_SR_96000);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x00, CREATIVE_F_THREE);
 }
 
 /*
@@ -2070,21 +2070,21 @@ static void tail_mic1_config(struct ae9_tl *tl)
  * - mic 1's configuration once more (its caller after FUN_00012d6c's
  *   settings isn't traced).
  */
-static void tail_dsp_settings(struct ae9_tl *tl)
+static void tail_dsp_settings(struct creative_tl *tl)
 {
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 
 	cold_chipio_write(c, 0x100e34, 0xf1000000);
 	tail_mic1_config(tl);
-	tl_conn_rate(c, 0x05, AE9_SR_96000);
-	tl_conn_rate(c, 0x0e, AE9_SR_96000);
-	tl_set(tl, AE9_MID_MASTER, 0x01, 0);
-	tl_set(tl, AE9_MID_MASTER, 0x0d, 0);
-	tl_set(tl, AE9_MID_MASTER, 0x0e, 0);
+	tl_conn_rate(c, 0x05, CREATIVE_SR_96000);
+	tl_conn_rate(c, 0x0e, CREATIVE_SR_96000);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x01, 0);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x0d, 0);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x0e, 0);
 	tl_ctl_param(c, CONTROL_PARAM_CONN_POINT_ID, 0x03);
-	tl_set(tl, AE9_MID_FX_OUT, 0x3c, 0);
-	tl_set(tl, 0x31, 0x00, AE9_F_TWO);
-	tl_set(tl, AE9_MID_SPK_VOL, 0x00, AE9_F_TWO);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x3c, 0);
+	tl_set(tl, 0x31, 0x00, CREATIVE_F_TWO);
+	tl_set(tl, CREATIVE_MID_SPK_VOL, 0x00, CREATIVE_F_TWO);
 	tail_mic1_config(tl);
 }
 
@@ -2099,16 +2099,16 @@ static void tail_dsp_settings(struct ae9_tl *tl)
  * ae7_post_dsp_asi_setup() writes the same, uv42); the I2S pins; the ASI
  * rate class 1 (0x81: 44.1-192 kHz).
  */
-static void tail_engine_start(struct ae9_cold *c)
+static void tail_engine_start(struct creative_cold *c)
 {
-	tl_ctl_param(c, AE9_CTL_PARAM_MCH, 3);
+	tl_ctl_param(c, CREATIVE_CTL_PARAM_MCH, 3);
 	cold_ctl_flag(c, CONTROL_FLAG_ASI_96KHZ, true);
-	cold_send(c, WIDGET_CHIP_CTRL, AE9_VERB_CHIPIO_PMU_BIT, 0x83);
+	cold_send(c, WIDGET_CHIP_CTRL, CREATIVE_VERB_CHIPIO_PMU_BIT, 0x83);
 	tl_ctl_param(c, CONTROL_PARAM_ASI, 0);
-	cold_send(c, 0x17, AE9_VERB_SET_NODE_WORD_HI, 0);
+	cold_send(c, 0x17, CREATIVE_VERB_SET_NODE_WORD_HI, 0);
 	cold_xram_write(c, 0xfa92, 0x22);
 	tl_i2s_pins(c);
-	cold_send(c, WIDGET_CHIP_CTRL, AE9_VERB_CHIPIO_ASI_RATE, 0x81);
+	cold_send(c, WIDGET_CHIP_CTRL, CREATIVE_VERB_CHIPIO_ASI_RATE, 0x81);
 }
 
 /*
@@ -2119,17 +2119,17 @@ static void tail_engine_start(struct ae9_cold *c)
  * that point at 96 kHz, 6 channels, its Active byte's address, on. This is
  * the one enable of stream 0x18 the start-up drain (core.c) makes room for.
  */
-static void tail_engine_streams(struct ae9_cold *c)
+static void tail_engine_streams(struct creative_cold *c)
 {
-	tl_conn_rate(c, 0x70, AE9_SR_96000);
-	tl_stream_channels(c, AE9_STREAM_DSP_PROC, 6);
-	tl_stream_on(c, AE9_STREAM_DSP_PROC);
-	tl_stream_route(c, AE9_STREAM_HOST, AE9_CP_HOST, 0);
-	tl_stream_route(c, AE9_STREAM_DSP_OUT, AE9_CP_DSP_OUT, AE9_CP_FRONT_DAC);
-	tl_conn_rate(c, AE9_CP_FRONT_DAC, AE9_SR_96000);
-	tl_stream_channels(c, AE9_STREAM_DSP_OUT, 6);
+	tl_conn_rate(c, 0x70, CREATIVE_SR_96000);
+	tl_stream_channels(c, CREATIVE_STREAM_DSP_PROC, 6);
+	tl_stream_on(c, CREATIVE_STREAM_DSP_PROC);
+	tl_stream_route(c, CREATIVE_STREAM_HOST, CREATIVE_CP_HOST, 0);
+	tl_stream_route(c, CREATIVE_STREAM_DSP_OUT, CREATIVE_CP_DSP_OUT, CREATIVE_CP_FRONT_DAC);
+	tl_conn_rate(c, CREATIVE_CP_FRONT_DAC, CREATIVE_SR_96000);
+	tl_stream_channels(c, CREATIVE_STREAM_DSP_OUT, 6);
 	tl_stream18_active_addr(c);
-	tl_stream_on(c, AE9_STREAM_DSP_OUT);
+	tl_stream_on(c, CREATIVE_STREAM_DSP_OUT);
 }
 
 /*
@@ -2138,7 +2138,7 @@ static void tail_engine_streams(struct ae9_cold *c)
  * the three clock descriptors 0x1f101 (the 88.2/96 kHz family), the rate
  * descriptor 0x14004, 0x189028, the pins again, ASI 0xf
  */
-static void tail_engine_i2s(struct ae9_cold *c)
+static void tail_engine_i2s(struct creative_cold *c)
 {
 	tl_ctl_param(c, CONTROL_PARAM_ASI, 8);
 	cold_pll_pmu_write(c, 0x40, 0xc7);
@@ -2158,12 +2158,12 @@ static void tail_engine_i2s(struct ae9_cold *c)
  * stream 0x18 from 0x09 to 0xd0, 0xd0 at 96 kHz, 6 channels, its Active
  * byte's address; the pins; ASI 0xf
  */
-static void tail_engine_routes(struct ae9_cold *c)
+static void tail_engine_routes(struct creative_cold *c)
 {
-	tl_stream_route(c, AE9_STREAM_HOST, AE9_CP_HOST, 0);
-	tl_stream_route(c, AE9_STREAM_DSP_OUT, AE9_CP_DSP_OUT, AE9_CP_FRONT_DAC);
-	tl_conn_rate(c, AE9_CP_FRONT_DAC, AE9_SR_96000);
-	tl_stream_channels(c, AE9_STREAM_DSP_OUT, 6);
+	tl_stream_route(c, CREATIVE_STREAM_HOST, CREATIVE_CP_HOST, 0);
+	tl_stream_route(c, CREATIVE_STREAM_DSP_OUT, CREATIVE_CP_DSP_OUT, CREATIVE_CP_FRONT_DAC);
+	tl_conn_rate(c, CREATIVE_CP_FRONT_DAC, CREATIVE_SR_96000);
+	tl_stream_channels(c, CREATIVE_STREAM_DSP_OUT, 6);
 	tl_stream18_active_addr(c);
 	tl_i2s_pins(c);
 	tl_ctl_param(c, CONTROL_PARAM_ASI, 0x0f);
@@ -2176,7 +2176,7 @@ static void tail_engine_routes(struct ae9_cold *c)
  * unmuted at +3 dB, then again, each followed by the DSP's mic 1 level; the
  * XLR pin's gain
  */
-static void tail_mic_channel(struct ae9_tl *tl, bool right)
+static void tail_mic_channel(struct creative_tl *tl, bool right)
 {
 	tl_adc_level(&tl->c, right, true);
 	tl_mic_level(tl);
@@ -2195,21 +2195,21 @@ static void tail_mic_channel(struct ae9_tl *tl, bool right)
  * speaker volume -28.59 dB; the bind (tag 1); converters 0x03 and 0x04's
  * first levels
  */
-static void tail_stream_start(struct ae9_tl *tl)
+static void tail_stream_start(struct creative_tl *tl)
 {
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 
 	tl_dsp_mute(tl, false);
 	cold_chipio_addr(c, 0x18b008);
 	cold_send(c, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_HIC_POST_READ, 0);
 	cold_chipio_write(c, 0x18b008, 0x000000f0);
-	cold_send(c, AE9_NID_DAC, AC_VERB_SET_STREAM_FORMAT, 0x0035);
-	tl_ctl_param(c, AE9_CTL_PARAM_DAC2PORT, 0xa4);
-	tl_out_level(c, AE9_NID_DAC, false, true);
+	cold_send(c, CREATIVE_NID_DAC, AC_VERB_SET_STREAM_FORMAT, 0x0035);
+	tl_ctl_param(c, CREATIVE_CTL_PARAM_DAC2PORT, 0xa4);
+	tl_out_level(c, CREATIVE_NID_DAC, false, true);
 	tl_spk_vol(tl, 0xc1e4b852, 0);			/* -28.59 dB */
-	tl_out_level(c, AE9_NID_DAC, true, true);
+	tl_out_level(c, CREATIVE_NID_DAC, true, true);
 	tl_spk_vol(tl, 0xc1e4b852, 0);
-	cold_send(c, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 1 << 4);
+	cold_send(c, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 1 << 4);
 	tl_out_0db(c, 0x03, true);
 	tl_out_0db(c, 0x04, true);
 }
@@ -2222,16 +2222,16 @@ static void tail_stream_start(struct ae9_tl *tl)
  * the two pin verbs: the pin verbs go first, as the table sent them);
  * converter 0x02 right with it; converters 0x03 and 0x04
  */
-static void tail_stream_levels(struct ae9_tl *tl)
+static void tail_stream_levels(struct creative_tl *tl)
 {
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 
 	tl_adc_level(c, false, false);
 	tl_mic_level(tl);
-	cold_send(c, AE9_NID_DAC, AE9_VERB_SET_FINE_VOL_L, 0);
+	cold_send(c, CREATIVE_NID_DAC, CREATIVE_VERB_SET_FINE_VOL_L, 0);
 	tl_adc_level(c, true, false);
-	cold_send(c, AE9_NID_DAC, AC_VERB_SET_AMP_GAIN_MUTE,
-		  AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | AE9_AMP_0DB);
+	cold_send(c, CREATIVE_NID_DAC, AC_VERB_SET_AMP_GAIN_MUTE,
+		  AC_AMP_SET_OUTPUT | AC_AMP_SET_LEFT | CREATIVE_AMP_0DB);
 	tl_mic_level(tl);
 	tl_xlr_gain(c, false);
 	tl_xlr_gain(c, true);
@@ -2245,10 +2245,10 @@ static void tail_stream_levels(struct ae9_tl *tl)
  * The stream stopping (entries 375-415): the DSP's output unmuted (at the
  * pause), converter 0x02 unbound; a volume change to -28.6 dB
  */
-static void tail_stream_stop(struct ae9_tl *tl)
+static void tail_stream_stop(struct creative_tl *tl)
 {
 	tl_dsp_mute(tl, false);
-	cold_send(&tl->c, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	cold_send(&tl->c, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	tl_volume(tl, 0xc1e4cccd);			/* -28.6 dB */
 }
 
@@ -2262,15 +2262,15 @@ static void tail_stream_stop(struct ae9_tl *tl)
  * bypass attenuation 0, no speaker EQ, bass redirect off, then the output
  * unmuted and its mute read back, twice
  */
-static void tl_spk_setup(struct ae9_tl *tl)
+static void tl_spk_setup(struct creative_tl *tl)
 {
 	tl_dsp_mute(tl, true);
-	tl_ctl_param(&tl->c, AE9_CTL_PARAM_DAC2PORT, 0xa4);
-	tl_set(tl, AE9_MID_MASTER, 0x04, AE9_F_EIGHT);
-	tl_set(tl, AE9_MID_FX_OUT, 0x18, 0);
-	tl_set(tl, AE9_MID_SPK_EQ, 0x01, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x1f, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x15, 0);
+	tl_ctl_param(&tl->c, CREATIVE_CTL_PARAM_DAC2PORT, 0xa4);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x04, CREATIVE_F_EIGHT);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x18, 0);
+	tl_set(tl, CREATIVE_MID_SPK_EQ, 0x01, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x1f, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x15, 0);
 	tl_unmute_check(tl);
 	tl_unmute_check(tl);
 }
@@ -2279,12 +2279,12 @@ static void tl_spk_setup(struct ae9_tl *tl)
  * Bass management: every speaker pair "small" (0x96 req 0x1a-0x1d = 1.0:
  * front, center/sub, rear, surround)
  */
-static void tl_spk_small(struct ae9_tl *tl)
+static void tl_spk_small(struct creative_tl *tl)
 {
 	u8 req;
 
 	for (req = 0x1a; req <= 0x1d; req++)
-		tl_set(tl, AE9_MID_FX_OUT, req, AE9_F_ONE);
+		tl_set(tl, CREATIVE_MID_FX_OUT, req, CREATIVE_F_ONE);
 }
 
 /*
@@ -2293,25 +2293,25 @@ static void tl_spk_small(struct ae9_tl *tl)
  * equalizer off with its pre-gain -1 dB (Windows' float: -0.99999982) and
  * its ten bands, bass redirect off
  */
-static const struct ae9_dsp_set ae9_tail_sbx[] = {
-	{ AE9_MID_FX_OUT, 0x01, 0x3f6b851f },	/* Surround level 0.92 */
-	{ AE9_MID_FX_OUT, 0x03, 0x3f47ae14 },	/* Dialog Plus level 0.78 */
-	{ AE9_MID_FX_OUT, 0x05, 0x3f3d70a4 },	/* Smart Volume level 0.74 */
-	{ AE9_MID_FX_OUT, 0x06, 0 },		/* Smart Volume mode: Normal */
-	{ AE9_MID_FX_OUT, 0x08, 0x3f6147ae },	/* Crystalizer level 0.88 */
-	{ AE9_MID_FX_OUT, 0x09, 0 },		/* equalizer off */
-	{ AE9_MID_FX_OUT, 0x0a, 0xbf7ffffd },	/* its pre-gain -1 dB */
-	{ AE9_MID_FX_OUT, 0x0b, 0x3fd9999b },	/* band 1 (31 Hz) 1.7 dB */
-	{ AE9_MID_FX_OUT, 0x0c, 0x40266667 },	/* band 2 (62 Hz) 2.6 dB */
-	{ AE9_MID_FX_OUT, 0x0d, 0x40066667 },	/* band 3 (125 Hz) 2.1 dB */
-	{ AE9_MID_FX_OUT, 0x0e, 0x402cccce },	/* band 4 (250 Hz) 2.7 dB */
-	{ AE9_MID_FX_OUT, 0x0f, 0x3f333336 },	/* band 5 (500 Hz) 0.7 dB */
-	{ AE9_MID_FX_OUT, 0x10, 0x4059999b },	/* band 6 (1 kHz) 3.4 dB */
-	{ AE9_MID_FX_OUT, 0x11, 0x3f991e88 },	/* band 7 (2 kHz) 1.196 dB */
-	{ AE9_MID_FX_OUT, 0x12, 0x40b33334 },	/* band 8 (4 kHz) 5.6 dB */
-	{ AE9_MID_FX_OUT, 0x13, 0x40c00001 },	/* band 9 (8 kHz) 6 dB */
-	{ AE9_MID_FX_OUT, 0x14, 0x40a66667 },	/* band 10 (16 kHz) 5.2 dB */
-	{ AE9_MID_FX_OUT, 0x15, 0 },		/* bass redirect off */
+static const struct creative_dsp_set ae9_tail_sbx[] = {
+	{ CREATIVE_MID_FX_OUT, 0x01, 0x3f6b851f },	/* Surround level 0.92 */
+	{ CREATIVE_MID_FX_OUT, 0x03, 0x3f47ae14 },	/* Dialog Plus level 0.78 */
+	{ CREATIVE_MID_FX_OUT, 0x05, 0x3f3d70a4 },	/* Smart Volume level 0.74 */
+	{ CREATIVE_MID_FX_OUT, 0x06, 0 },		/* Smart Volume mode: Normal */
+	{ CREATIVE_MID_FX_OUT, 0x08, 0x3f6147ae },	/* Crystalizer level 0.88 */
+	{ CREATIVE_MID_FX_OUT, 0x09, 0 },		/* equalizer off */
+	{ CREATIVE_MID_FX_OUT, 0x0a, 0xbf7ffffd },	/* its pre-gain -1 dB */
+	{ CREATIVE_MID_FX_OUT, 0x0b, 0x3fd9999b },	/* band 1 (31 Hz) 1.7 dB */
+	{ CREATIVE_MID_FX_OUT, 0x0c, 0x40266667 },	/* band 2 (62 Hz) 2.6 dB */
+	{ CREATIVE_MID_FX_OUT, 0x0d, 0x40066667 },	/* band 3 (125 Hz) 2.1 dB */
+	{ CREATIVE_MID_FX_OUT, 0x0e, 0x402cccce },	/* band 4 (250 Hz) 2.7 dB */
+	{ CREATIVE_MID_FX_OUT, 0x0f, 0x3f333336 },	/* band 5 (500 Hz) 0.7 dB */
+	{ CREATIVE_MID_FX_OUT, 0x10, 0x4059999b },	/* band 6 (1 kHz) 3.4 dB */
+	{ CREATIVE_MID_FX_OUT, 0x11, 0x3f991e88 },	/* band 7 (2 kHz) 1.196 dB */
+	{ CREATIVE_MID_FX_OUT, 0x12, 0x40b33334 },	/* band 8 (4 kHz) 5.6 dB */
+	{ CREATIVE_MID_FX_OUT, 0x13, 0x40c00001 },	/* band 9 (8 kHz) 6 dB */
+	{ CREATIVE_MID_FX_OUT, 0x14, 0x40a66667 },	/* band 10 (16 kHz) 5.2 dB */
+	{ CREATIVE_MID_FX_OUT, 0x15, 0 },		/* bass redirect off */
 };
 
 /*
@@ -2320,14 +2320,14 @@ static const struct ae9_dsp_set ae9_tail_sbx[] = {
  * channels' levels (0x21-0x26: front L/R, center, LFE, rear L/R) 0 dB, their
  * polarity not inverted (0x29-0x2e), their delays 0 (0x31-0x36)
  */
-static const struct ae9_dsp_set ae9_tail_spk_tuning[] = {
-	{ AE9_MID_FX_OUT, 0x1f, 0 }, { AE9_MID_SPK_EQ, 0x01, 0 }, { AE9_MID_FX_OUT, 0x20, 0 },
-	{ AE9_MID_FX_OUT, 0x21, 0 }, { AE9_MID_FX_OUT, 0x22, 0 }, { AE9_MID_FX_OUT, 0x23, 0 },
-	{ AE9_MID_FX_OUT, 0x24, 0 }, { AE9_MID_FX_OUT, 0x25, 0 }, { AE9_MID_FX_OUT, 0x26, 0 },
-	{ AE9_MID_FX_OUT, 0x29, 0 }, { AE9_MID_FX_OUT, 0x2a, 0 }, { AE9_MID_FX_OUT, 0x2b, 0 },
-	{ AE9_MID_FX_OUT, 0x2c, 0 }, { AE9_MID_FX_OUT, 0x2d, 0 }, { AE9_MID_FX_OUT, 0x2e, 0 },
-	{ AE9_MID_FX_OUT, 0x31, 0 }, { AE9_MID_FX_OUT, 0x32, 0 }, { AE9_MID_FX_OUT, 0x33, 0 },
-	{ AE9_MID_FX_OUT, 0x34, 0 }, { AE9_MID_FX_OUT, 0x35, 0 }, { AE9_MID_FX_OUT, 0x36, 0 },
+static const struct creative_dsp_set ae9_tail_spk_tuning[] = {
+	{ CREATIVE_MID_FX_OUT, 0x1f, 0 }, { CREATIVE_MID_SPK_EQ, 0x01, 0 }, { CREATIVE_MID_FX_OUT, 0x20, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x21, 0 }, { CREATIVE_MID_FX_OUT, 0x22, 0 }, { CREATIVE_MID_FX_OUT, 0x23, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x24, 0 }, { CREATIVE_MID_FX_OUT, 0x25, 0 }, { CREATIVE_MID_FX_OUT, 0x26, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x29, 0 }, { CREATIVE_MID_FX_OUT, 0x2a, 0 }, { CREATIVE_MID_FX_OUT, 0x2b, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x2c, 0 }, { CREATIVE_MID_FX_OUT, 0x2d, 0 }, { CREATIVE_MID_FX_OUT, 0x2e, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x31, 0 }, { CREATIVE_MID_FX_OUT, 0x32, 0 }, { CREATIVE_MID_FX_OUT, 0x33, 0 },
+	{ CREATIVE_MID_FX_OUT, 0x34, 0 }, { CREATIVE_MID_FX_OUT, 0x35, 0 }, { CREATIVE_MID_FX_OUT, 0x36, 0 },
 };
 
 /*
@@ -2338,60 +2338,60 @@ static const struct ae9_dsp_set ae9_tail_spk_tuning[] = {
  * -4, -2, 5, 7 dB), centres (62 Hz-4 kHz an octave apart, then 6 kHz),
  * widths (each centre / sqrt(2), then 2000 Hz)
  */
-static const struct ae9_dsp_set ae9_tail_crystalvoice[] = {
-	{ AE9_MID_FX_IN, 0x0b, 0x43c80000 },	/* formant 1: 400 Hz */
-	{ AE9_MID_FX_IN, 0x0c, 0x44af0000 },	/* formant 2: 1400 Hz */
-	{ AE9_MID_FX_IN, 0x0d, 0x44fa0000 },	/* formant 3: 2000 Hz */
-	{ AE9_MID_FX_IN, 0x0e, AE9_F_ONE },	/* pitch */
-	{ AE9_MID_FX_IN, 0x0f, AE9_F_ONE },	/* envelope */
-	{ AE9_MID_FX_IN, 0x10, AE9_F_ONE },	/* pitch variability */
-	{ AE9_MID_FX_IN, 0x11, 0 },		/* quiver depth */
-	{ AE9_MID_FX_IN, 0x12, 0 },		/* contour depth */
-	{ AE9_MID_FX_IN, 0x0a, 0 },		/* VoiceFX off */
-	{ AE9_MID_FX_IN, 0x05, 0 },		/* Noise Reduction strength */
-	{ AE9_MID_FX_IN, 0x2d, 0x3f3d70a4 },	/* Mic Smart Volume strength 0.74 */
-	{ AE9_MID_FX_IN, 0x14, 0 },		/* mic EQ band 1 gain (dB) */
-	{ AE9_MID_FX_IN, 0x15, AE9_F_THREE },	/* band 2 */
-	{ AE9_MID_FX_IN, 0x16, 0xc0000000 },	/* band 3: -2 */
-	{ AE9_MID_FX_IN, 0x17, 0xc0800000 },	/* band 4: -4 */
-	{ AE9_MID_FX_IN, 0x18, 0xc0800000 },	/* band 5: -4 */
-	{ AE9_MID_FX_IN, 0x19, 0xc0000000 },	/* band 6: -2 */
-	{ AE9_MID_FX_IN, 0x1a, 0x40a00000 },	/* band 7: 5 */
-	{ AE9_MID_FX_IN, 0x1b, 0x40e00000 },	/* band 8: 7 */
-	{ AE9_MID_FX_IN, 0x1c, 0x42780000 },	/* band 1 centre: 62 Hz */
-	{ AE9_MID_FX_IN, 0x1d, 0x42fa0000 },	/* 125 Hz */
-	{ AE9_MID_FX_IN, 0x1e, 0x437a0000 },	/* 250 Hz */
-	{ AE9_MID_FX_IN, 0x1f, 0x43fa0000 },	/* 500 Hz */
-	{ AE9_MID_FX_IN, 0x20, 0x447a0000 },	/* 1000 Hz */
-	{ AE9_MID_FX_IN, 0x21, 0x44fa0000 },	/* 2000 Hz */
-	{ AE9_MID_FX_IN, 0x22, 0x457a0000 },	/* 4000 Hz */
-	{ AE9_MID_FX_IN, 0x23, 0x45bb8000 },	/* 6000 Hz */
-	{ AE9_MID_FX_IN, 0x24, 0x42300000 },	/* band 1 width: 44 Hz */
-	{ AE9_MID_FX_IN, 0x25, 0x42b00000 },	/* 88 Hz */
-	{ AE9_MID_FX_IN, 0x26, 0x43300000 },	/* 176 Hz */
-	{ AE9_MID_FX_IN, 0x27, 0x43b08000 },	/* 353 Hz */
-	{ AE9_MID_FX_IN, 0x28, 0x4430c000 },	/* 707 Hz */
-	{ AE9_MID_FX_IN, 0x29, 0x44b0c000 },	/* 1414 Hz */
-	{ AE9_MID_FX_IN, 0x2a, 0x4530c000 },	/* 2828 Hz */
-	{ AE9_MID_FX_IN, 0x2b, 0x44fa0000 },	/* 2000 Hz */
+static const struct creative_dsp_set ae9_tail_crystalvoice[] = {
+	{ CREATIVE_MID_FX_IN, 0x0b, 0x43c80000 },	/* formant 1: 400 Hz */
+	{ CREATIVE_MID_FX_IN, 0x0c, 0x44af0000 },	/* formant 2: 1400 Hz */
+	{ CREATIVE_MID_FX_IN, 0x0d, 0x44fa0000 },	/* formant 3: 2000 Hz */
+	{ CREATIVE_MID_FX_IN, 0x0e, CREATIVE_F_ONE },	/* pitch */
+	{ CREATIVE_MID_FX_IN, 0x0f, CREATIVE_F_ONE },	/* envelope */
+	{ CREATIVE_MID_FX_IN, 0x10, CREATIVE_F_ONE },	/* pitch variability */
+	{ CREATIVE_MID_FX_IN, 0x11, 0 },		/* quiver depth */
+	{ CREATIVE_MID_FX_IN, 0x12, 0 },		/* contour depth */
+	{ CREATIVE_MID_FX_IN, 0x0a, 0 },		/* VoiceFX off */
+	{ CREATIVE_MID_FX_IN, 0x05, 0 },		/* Noise Reduction strength */
+	{ CREATIVE_MID_FX_IN, 0x2d, 0x3f3d70a4 },	/* Mic Smart Volume strength 0.74 */
+	{ CREATIVE_MID_FX_IN, 0x14, 0 },		/* mic EQ band 1 gain (dB) */
+	{ CREATIVE_MID_FX_IN, 0x15, CREATIVE_F_THREE },	/* band 2 */
+	{ CREATIVE_MID_FX_IN, 0x16, 0xc0000000 },	/* band 3: -2 */
+	{ CREATIVE_MID_FX_IN, 0x17, 0xc0800000 },	/* band 4: -4 */
+	{ CREATIVE_MID_FX_IN, 0x18, 0xc0800000 },	/* band 5: -4 */
+	{ CREATIVE_MID_FX_IN, 0x19, 0xc0000000 },	/* band 6: -2 */
+	{ CREATIVE_MID_FX_IN, 0x1a, 0x40a00000 },	/* band 7: 5 */
+	{ CREATIVE_MID_FX_IN, 0x1b, 0x40e00000 },	/* band 8: 7 */
+	{ CREATIVE_MID_FX_IN, 0x1c, 0x42780000 },	/* band 1 centre: 62 Hz */
+	{ CREATIVE_MID_FX_IN, 0x1d, 0x42fa0000 },	/* 125 Hz */
+	{ CREATIVE_MID_FX_IN, 0x1e, 0x437a0000 },	/* 250 Hz */
+	{ CREATIVE_MID_FX_IN, 0x1f, 0x43fa0000 },	/* 500 Hz */
+	{ CREATIVE_MID_FX_IN, 0x20, 0x447a0000 },	/* 1000 Hz */
+	{ CREATIVE_MID_FX_IN, 0x21, 0x44fa0000 },	/* 2000 Hz */
+	{ CREATIVE_MID_FX_IN, 0x22, 0x457a0000 },	/* 4000 Hz */
+	{ CREATIVE_MID_FX_IN, 0x23, 0x45bb8000 },	/* 6000 Hz */
+	{ CREATIVE_MID_FX_IN, 0x24, 0x42300000 },	/* band 1 width: 44 Hz */
+	{ CREATIVE_MID_FX_IN, 0x25, 0x42b00000 },	/* 88 Hz */
+	{ CREATIVE_MID_FX_IN, 0x26, 0x43300000 },	/* 176 Hz */
+	{ CREATIVE_MID_FX_IN, 0x27, 0x43b08000 },	/* 353 Hz */
+	{ CREATIVE_MID_FX_IN, 0x28, 0x4430c000 },	/* 707 Hz */
+	{ CREATIVE_MID_FX_IN, 0x29, 0x44b0c000 },	/* 1414 Hz */
+	{ CREATIVE_MID_FX_IN, 0x2a, 0x4530c000 },	/* 2828 Hz */
+	{ CREATIVE_MID_FX_IN, 0x2b, 0x44fa0000 },	/* 2000 Hz */
 };
 
 /*
  * CrystalVoice's switches off: VoiceFX, Noise Reduction, Voice Clarity's
  * chain (module 0x47), Echo Cancellation, Mic Smart Volume, the mic EQ
  */
-static const struct ae9_dsp_set ae9_tail_crystalvoice_off[] = {
-	{ AE9_MID_FX_IN, 0x0a, 0 }, { AE9_MID_FX_IN, 0x04, 0 }, { 0x47, 0x00, 0 },
-	{ AE9_MID_FX_IN, 0x00, 0 }, { AE9_MID_FX_IN, 0x2c, 0 }, { AE9_MID_FX_IN, 0x13, 0 },
+static const struct creative_dsp_set ae9_tail_crystalvoice_off[] = {
+	{ CREATIVE_MID_FX_IN, 0x0a, 0 }, { CREATIVE_MID_FX_IN, 0x04, 0 }, { 0x47, 0x00, 0 },
+	{ CREATIVE_MID_FX_IN, 0x00, 0 }, { CREATIVE_MID_FX_IN, 0x2c, 0 }, { CREATIVE_MID_FX_IN, 0x13, 0 },
 };
 
 /* SBX's switches: Surround, Dialog Plus off, Smart Volume off, Crystalizer */
-static void tl_sbx_switches(struct ae9_tl *tl, bool surround, bool crystalizer)
+static void tl_sbx_switches(struct creative_tl *tl, bool surround, bool crystalizer)
 {
-	tl_set(tl, AE9_MID_FX_OUT, 0x00, surround ? AE9_F_ONE : 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x02, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x04, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x07, crystalizer ? AE9_F_ONE : 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x00, surround ? CREATIVE_F_ONE : 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x02, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x04, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x07, crystalizer ? CREATIVE_F_ONE : 0);
 }
 
 /*
@@ -2403,7 +2403,7 @@ static void tl_sbx_switches(struct ae9_tl *tl, bool surround, bool crystalizer)
  * dropped); speaker tuning; CrystalVoice's settings; the speaker set-up; the
  * effects' switches off: SBX's, CrystalVoice's
  */
-static void tail_effects(struct ae9_tl *tl)
+static void tail_effects(struct creative_tl *tl)
 {
 	tl_spk_setup(tl);
 	tl_spk_small(tl);
@@ -2432,13 +2432,13 @@ static void tail_effects(struct ae9_tl *tl)
  * / -29.6 dB, to -31.6 dB (its converter 0x03 left only), again -31.6 dB
  * (1405-1506)
  */
-static void tail_user_volume_sbx(struct ae9_tl *tl)
+static void tail_user_volume_sbx(struct creative_tl *tl)
 {
 	static const u32 vol[] = {
 		0xc1e4cccd, 0xc1cccccd, 0xc1c4cccd, 0xc1c0cccd,	/* -28.6, -25.6, -24.6, -24.1 */
 		0xc1cccccd, 0xc1d8cccd, 0xc1e0cccd,		/* -25.6, -27.1, -28.1 */
 	};
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(vol); i++)
@@ -2447,10 +2447,10 @@ static void tail_user_volume_sbx(struct ae9_tl *tl)
 	tl_sbx_switches(tl, true, true);
 
 	tl_dac_level(tl, false, 0xc1e8cccd, 0);			/* -29.1 dB */
-	tl_dac_level(tl, true, 0xc1e8cccd, AE9_F_ONE);
+	tl_dac_level(tl, true, 0xc1e8cccd, CREATIVE_F_ONE);
 	tl_out_0db(c, 0x03, false);
 	tl_out_0db(c, 0x04, false);
-	tl_dac_level(tl, false, 0xc1e8cccd, AE9_F_ONE);
+	tl_dac_level(tl, false, 0xc1e8cccd, CREATIVE_F_ONE);
 	tl_dac_level(tl, true, 0xc1e8cccd, 0);
 	tl_out_0db(c, 0x03, false);
 	tl_out_0db(c, 0x04, false);
@@ -2478,33 +2478,33 @@ static void tail_user_volume_sbx(struct ae9_tl *tl)
  * level 0.5, 80 Hz, off; the speaker EQ's bypass attenuation 0, no speaker
  * EQ, bass redirect off; the output unmuted and read back, twice
  */
-static void tail_user_to_hp(struct ae9_tl *tl)
+static void tail_user_to_hp(struct creative_tl *tl)
 {
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 	u8 ch;
 
 	tl_dsp_mute(tl, true);
-	tl_ctl_param(c, AE9_CTL_PARAM_DAC2PORT, 0xa1);
+	tl_ctl_param(c, CREATIVE_CTL_PARAM_DAC2PORT, 0xa1);
 	tl_volume(tl, 0xc1c40000);				/* -24.5 dB */
 	cold_send(c, 0x0b, AC_VERB_SET_EAPD_BTLENABLE, 0);
 	cold_send(c, 0x0b, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	cold_send(c, 0x0f, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	cold_send(c, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
 	for (ch = 0; ch < 6; ch++) {
-		tl_set(tl, AE9_MID_FX_OUT, 0x21 + ch, 0);
-		tl_set(tl, AE9_MID_FX_OUT, 0x31 + ch, 0);
+		tl_set(tl, CREATIVE_MID_FX_OUT, 0x21 + ch, 0);
+		tl_set(tl, CREATIVE_MID_FX_OUT, 0x31 + ch, 0);
 	}
 	tl_dropped(tl);			/* 0x96 req 0x27 = 0: surround L level */
 	tl_dropped(tl);			/* 0x96 req 0x37 = 0: surround L delay */
 	tl_dropped(tl);			/* 0x96 req 0x28 = 0: surround R level */
 	tl_dropped(tl);			/* 0x96 req 0x38 = 0: surround R delay */
-	tl_set(tl, AE9_MID_MASTER, 0x04, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x19, AE9_F_HALF);
-	tl_set(tl, AE9_MID_FX_OUT, 0x17, AE9_F_EIGHTY);
-	tl_set(tl, AE9_MID_FX_OUT, 0x18, 0);
-	tl_set(tl, AE9_MID_SPK_EQ, 0x01, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x1f, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x15, 0);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x04, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x19, CREATIVE_F_HALF);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x17, CREATIVE_F_EIGHTY);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x18, 0);
+	tl_set(tl, CREATIVE_MID_SPK_EQ, 0x01, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x1f, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x15, 0);
 	tl_unmute_check(tl);
 	tl_unmute_check(tl);
 }
@@ -2517,26 +2517,26 @@ static void tail_user_to_hp(struct ae9_tl *tl)
  * output unmuted and read back; a volume change to -32.1 dB, with an unmute
  * and its read-back between converter 0x03's channels; the speakers small
  */
-static void tail_user_to_sp(struct ae9_tl *tl)
+static void tail_user_to_sp(struct creative_tl *tl)
 {
-	struct ae9_cold *c = &tl->c;
+	struct creative_cold *c = &tl->c;
 	u8 ch;
 
 	tl_dsp_mute(tl, true);
-	tl_ctl_param(c, AE9_CTL_PARAM_DAC2PORT, 0xa4);
+	tl_ctl_param(c, CREATIVE_CTL_PARAM_DAC2PORT, 0xa4);
 	cold_send(c, 0x0b, AC_VERB_SET_EAPD_BTLENABLE, 0);
 	cold_send(c, 0x0b, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	cold_send(c, 0x0f, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
 	cold_send(c, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
 	for (ch = 0; ch < 6; ch++)
-		tl_set(tl, AE9_MID_FX_OUT, 0x21 + ch, 0);
+		tl_set(tl, CREATIVE_MID_FX_OUT, 0x21 + ch, 0);
 	for (ch = 0; ch < 6; ch++)
-		tl_set(tl, AE9_MID_FX_OUT, 0x31 + ch, 0);
-	tl_set(tl, AE9_MID_MASTER, 0x04, AE9_F_EIGHT);
-	tl_set(tl, AE9_MID_FX_OUT, 0x18, 0);
-	tl_set(tl, AE9_MID_SPK_EQ, 0x01, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x1f, 0);
-	tl_set(tl, AE9_MID_FX_OUT, 0x15, 0);
+		tl_set(tl, CREATIVE_MID_FX_OUT, 0x31 + ch, 0);
+	tl_set(tl, CREATIVE_MID_MASTER, 0x04, CREATIVE_F_EIGHT);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x18, 0);
+	tl_set(tl, CREATIVE_MID_SPK_EQ, 0x01, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x1f, 0);
+	tl_set(tl, CREATIVE_MID_FX_OUT, 0x15, 0);
 	tl_unmute_check(tl);
 
 	tl_dac_level(tl, false, 0xc2006666, 0);			/* -32.1 dB */
@@ -2559,10 +2559,10 @@ static void tail_user_to_sp(struct ae9_tl *tl)
  */
 void creative_ae9_tail(struct creative_chip *chip, struct ae9_tail *t)
 {
-	struct ae9_tl tl = { .c.chip = chip, .t = t };
+	struct creative_tl tl = { .c.chip = chip, .t = t };
 
 	*t = (struct ae9_tail){
-		.retry = kcalloc(AE9_TAIL_RETRY_MAX, sizeof(*t->retry), GFP_KERNEL),
+		.retry = kcalloc(CREATIVE_TAIL_RETRY_MAX, sizeof(*t->retry), GFP_KERNEL),
 	};
 	tail_dsp_settings(&tl);
 	tail_engine_start(&tl.c);

@@ -8,7 +8,7 @@
  *   BAR2 = Creative extension registers (16 KB, via the Tundra Tsi381 or
  *   ASMedia bridge)
  *
- * Reference: docs/history/Creative.md, ae9_mmio_capture.txt
+ * Reference: docs/history/Creative.md, creative_mmio_capture.txt
  */
 
 #ifndef __CREATIVE_H
@@ -33,20 +33,20 @@
  * them in QEMU's vfio_region_read/write trace format so they can be diffed
  * against a Windows capture's mmio_trace.log.
  */
-void ae9_mmio_log(const volatile void __iomem *addr, u32 val, int size, bool write);
+void creative_mmio_log(const volatile void __iomem *addr, u32 val, int size, bool write);
 
-static inline u8 ae9_readb(const volatile void __iomem *a)
-{ u8 v = ioread8((void __iomem *)a); ae9_mmio_log(a, v, 1, false); return v; }
-static inline u16 ae9_readw(const volatile void __iomem *a)
-{ u16 v = ioread16((void __iomem *)a); ae9_mmio_log(a, v, 2, false); return v; }
-static inline u32 ae9_readl(const volatile void __iomem *a)
-{ u32 v = ioread32((void __iomem *)a); ae9_mmio_log(a, v, 4, false); return v; }
-static inline void ae9_writeb(u8 v, volatile void __iomem *a)
-{ iowrite8(v, (void __iomem *)a); ae9_mmio_log(a, v, 1, true); }
-static inline void ae9_writew(u16 v, volatile void __iomem *a)
-{ iowrite16(v, (void __iomem *)a); ae9_mmio_log(a, v, 2, true); }
-static inline void ae9_writel(u32 v, volatile void __iomem *a)
-{ iowrite32(v, (void __iomem *)a); ae9_mmio_log(a, v, 4, true); }
+static inline u8 creative_readb(const volatile void __iomem *a)
+{ u8 v = ioread8((void __iomem *)a); creative_mmio_log(a, v, 1, false); return v; }
+static inline u16 creative_readw(const volatile void __iomem *a)
+{ u16 v = ioread16((void __iomem *)a); creative_mmio_log(a, v, 2, false); return v; }
+static inline u32 creative_readl(const volatile void __iomem *a)
+{ u32 v = ioread32((void __iomem *)a); creative_mmio_log(a, v, 4, false); return v; }
+static inline void creative_writeb(u8 v, volatile void __iomem *a)
+{ iowrite8(v, (void __iomem *)a); creative_mmio_log(a, v, 1, true); }
+static inline void creative_writew(u16 v, volatile void __iomem *a)
+{ iowrite16(v, (void __iomem *)a); creative_mmio_log(a, v, 2, true); }
+static inline void creative_writel(u32 v, volatile void __iomem *a)
+{ iowrite32(v, (void __iomem *)a); creative_mmio_log(a, v, 4, true); }
 
 #undef readb
 #undef readw
@@ -54,12 +54,12 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #undef writeb
 #undef writew
 #undef writel
-#define readb(a)	ae9_readb(a)
-#define readw(a)	ae9_readw(a)
-#define readl(a)	ae9_readl(a)
-#define writeb(v, a)	ae9_writeb((v), (a))
-#define writew(v, a)	ae9_writew((v), (a))
-#define writel(v, a)	ae9_writel((v), (a))
+#define readb(a)	creative_readb(a)
+#define readw(a)	creative_readw(a)
+#define readl(a)	creative_readl(a)
+#define writeb(v, a)	creative_writeb((v), (a))
+#define writew(v, a)	creative_writew((v), (a))
+#define writel(v, a)	creative_writel((v), (a))
 
 #define CREATIVE_DRV_NAME		"snd-hda-codec-creative"
 #define CREATIVE_DRV_VERSION	"0.14.0-zxr"
@@ -69,8 +69,8 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define ZXR_WUH_ADC 0x0a
 
 /* What U Hear: extra capture slot 1, HDA input descriptor 2. */
-#define AE9_XCAP_WUH 1
-#define AE9_WUH_STREAM_IDX 2
+#define CREATIVE_XCAP_WUH 1
+#define CREATIVE_WUH_STREAM_IDX 2
 
 /* ZxR DBpro capture: TOSLINK in on input descriptor 1 (BAR0+0xa0) and the
  * RCA line-in on input descriptor 3 (BAR0+0xe0). The latter needs a fourth
@@ -81,9 +81,9 @@ static inline void ae9_writel(u32 v, volatile void __iomem *a)
 #define ZXR_XCAP_LINE_IN	4
 #define ZXR_OPTICAL_IN_PCM	3
 #define ZXR_LINE_IN_PCM		6
-#define AE9_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
+#define CREATIVE_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
 
-struct ae9_xcap;
+struct creative_xcap;
 
 enum zxr_output {
 	ZXR_HEADPHONES,
@@ -168,7 +168,7 @@ struct zxr_infx_state {
  * drops codec 2); bits 23:16 = Creative's MX_BSIZE byte (0x80 | 8); bit 7 =
  * UART enable; bit 10 open. */
 #define CREATIVE_REG_1C			0x1c
-#define   CREATIVE_1C_INIT		0x880480   /* ae9_mmio_capture.txt:65 */
+#define   CREATIVE_1C_INIT		0x880480   /* creative_mmio_capture.txt:65 */
 #define   CREATIVE_1C_SDI2_OFF		0x200
 
 #define CREATIVE_REG_STREAM_CTRL	0x100	/* main stream parameter ctrl */
@@ -182,7 +182,7 @@ struct zxr_infx_state {
  * (AZX_REG_SD_FIFOSIZE, 0x10; the old CA0132_SD_FIFOS 0x20 here was the
  * next descriptor and unused) read at the start, with RUN set.
  */
-struct ae9_fifo {
+struct creative_fifo {
 	u16		fifos_run;	/* read at the start (RUN set); 0 = not read */
 	u16		fmt;		/* the SDnFMT it was read for */
 	u16		frame_bytes;	/* bytes per frame in the DMA buffer (DSD: 12) */
@@ -351,7 +351,7 @@ struct creative_chip {
 	u16			opt_format;	/* SD_FMT of the open optical stream, 0 none */
 	/* extra capture devices (creative_ae9_pcm.c): [0] optical in (PCM
 	 * device 1), [1] What U Hear (device 2), [2] rear RCA in (device 3) */
-	struct ae9_xcap_state {
+	struct creative_xcap_state {
 		struct snd_pcm_substream *substream;
 		void		*bdl_raw;
 		void		*bdl;
@@ -375,8 +375,8 @@ struct creative_chip {
 		unsigned int	n_came;		/* a signal came in: restarted on it */
 		unsigned int	n_lost;		/* the signal went: restarted as silence */
 		unsigned int	n_stopped;	/* stream stopped moving with a signal */
-		const struct ae9_xcap *cfg;	/* its descriptor at creation */
-	} xcap[AE9_XCAP_SLOTS];
+		const struct creative_xcap *cfg;	/* its descriptor at creation */
+	} xcap[CREATIVE_XCAP_SLOTS];
 	unsigned int		mic_boost;	/* node 0x12 input amp, 10 dB steps */
 	unsigned int		mic_level;	/* 0..99 = mute, -89..+9 dB (default 99) */
 	unsigned int		dac_filter;	/* index into dac_filters[] */
@@ -478,13 +478,13 @@ struct creative_chip {
 	bool			dsp_switch_pending;
 	bool			rt_ff_logged;	/* router 0xff line logged this bring-up */
 	/* router slots our DSP-mode front/surround routes were moved to
-	 * (ae9_rt_put: the usual slot held a recording route), switched off
+	 * (creative_rt_put: the usual slot held a recording route), switched off
 	 * again when Direct Mode turns on and at shutdown */
 	u8			rt_moved[6];
 	u8			rt_moved_n;
 	bool			rt_direct_swept;	/* Direct Mode: stale DSP -> DAC routes swept */
 	int			dsp_done;
-	int			standup_done; /* set after ae9_standup completes — disables keepalive CORB reads */
+	int			standup_done; /* set after creative_standup completes — disables keepalive CORB reads */
 	unsigned int		scp_busy_words;	/* DSP words not sent: no room after 2 s */
 	unsigned int		scp_full_words;	/* DSP words answered "command queue full" */
 	unsigned int		unmute_resends;	/* DSP output unmutes resent: read back still muted (or the read failed) */
@@ -621,7 +621,7 @@ struct creative_chip {
 	/* every head-unit frame since load (creative_ae9_hu_frame_note());
 	 * debugfs state shows them */
 	u64			hu_frames;
-	unsigned int		hu_misses[4];	/* by why: AE9_HU_MISS_* */
+	unsigned int		hu_misses[4];	/* by why: CREATIVE_HU_MISS_* */
 	struct {
 		unsigned long	at;		/* jiffies, 0 = empty */
 		u8		cmd, why;
@@ -680,12 +680,12 @@ struct creative_chip {
 	unsigned int		hu_vol_fails;
 	/* the DMA FIFOs of main playback (SD4) and optical out (SD6), pcm.c
 	 * (last, so no field above moves) */
-	struct ae9_fifo		pb_fifo, opt_fifo;
+	struct creative_fifo		pb_fifo, opt_fifo;
 	/* the card's BAR2 ID registers at the last bring-up (core.c
 	 * ae9_bar2_alive(): 0x8fc, 0xcfc, 0x4; last, so no field above moves) */
 	u32			bar2_id[3];
 	/* the board (creative_ae9_board.h): last, so no field above moves */
-	const struct ae9_board	*board;
+	const struct creative_board	*board;
 	struct ae7_state	ae7;
 	struct mutex		zxr_mutex;
 	spinlock_t		zxr_start_lock; /* PCM START versus route changes */
@@ -760,18 +760,10 @@ struct creative_chip {
 	unsigned int		zxr_dbpro_wakes;
 	unsigned int		zxr_dbpro_gone;
 	unsigned int		zxr_dbpro_hotplug;
-	/*
-	 * Windows-firmware ABI experiment (creative_zxr_dsp.c, under
-	 * zxr_mutex): the Windows image plus its handshake actually loaded, and
-	 * the one-time forced-unmute diagnostic was already logged.
-	 */
-	bool			zxr_winfw_active;
-	bool			zxr_winfw_unmute_logged;
 };
 
-extern const struct ae9_board ae9_board_zxr;
+extern const struct creative_board creative_board_zxr;
 int creative_zxr_load_firmware(struct creative_chip *chip);
-bool creative_zxr_winfw_abi(const struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
 int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);
@@ -793,9 +785,9 @@ int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
 			  unsigned int periods, dma_addr_t addr,
 			  unsigned int max_entries);
 
-static inline bool ae9_is_zxr(const struct creative_chip *chip)
+static inline bool creative_is_zxr(const struct creative_chip *chip)
 {
-	return chip->board == &ae9_board_zxr;
+	return chip->board == &creative_board_zxr;
 }
 
 /*
@@ -849,7 +841,7 @@ static inline bool creative_ae9_gone(struct creative_chip *chip, const char *whe
  * unmapped page and faults (bugzilla 219552). Every DMA buffer gets
  * chip->dma_pad spare bytes after its end so the read-ahead stays mapped.
  */
-static inline size_t ae9_dma_size(struct creative_chip *chip, size_t n)
+static inline size_t creative_dma_size(struct creative_chip *chip, size_t n)
 {
 	return n + chip->dma_pad;
 }
@@ -874,10 +866,10 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 			   int tx_len, u8 *resp, int resp_len);
 void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok);
 /* why a head-unit frame went unanswered (creative_spi_frame_win) */
-#define AE9_HU_MISS_TXFULL	0	/* transmit FIFO stayed full: dropped */
-#define AE9_HU_MISS_NONE	1	/* no reply byte in 20 ms */
-#define AE9_HU_MISS_NOF0	2	/* bytes, but none was f0 */
-#define AE9_HU_MISS_SHORT	3	/* f0, but no f7 at its length */
+#define CREATIVE_HU_MISS_TXFULL	0	/* transmit FIFO stayed full: dropped */
+#define CREATIVE_HU_MISS_NONE	1	/* no reply byte in 20 ms */
+#define CREATIVE_HU_MISS_NOF0	2	/* bytes, but none was f0 */
+#define CREATIVE_HU_MISS_SHORT	3	/* f0, but no f7 at its length */
 void creative_ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
 				u32 a, u32 b);
 int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
@@ -906,7 +898,7 @@ int creative_ae9_hw_reset(struct creative_chip *chip);
  * for the summary line, and the DSP messages that failed or were skipped,
  * for creative_ae9_tail_resend()
  */
-#define AE9_TAIL_RETRY_MAX	64
+#define CREATIVE_TAIL_RETRY_MAX	64
 
 struct ae9_tail_msg {
 	u32 hdr, val;
@@ -916,7 +908,7 @@ struct ae9_tail {
 	unsigned int msgs, msg_err, msg_skipped, msg_dropped, verbs, verb_err;
 	unsigned int consec_err;		/* DSP messages failed in a row */
 	unsigned int nretry;
-	struct ae9_tail_msg *retry;		/* AE9_TAIL_RETRY_MAX, or NULL: none kept */
+	struct ae9_tail_msg *retry;		/* CREATIVE_TAIL_RETRY_MAX, or NULL: none kept */
 };
 
 /* a head-unit frame: f0 <command> <length> <length bytes> f7 (i2c.c; creative_ae9_seq_run.c) */
@@ -927,10 +919,10 @@ struct ae9_hu_frame {
 
 /* creative_ae9_seq.c, creative_ae9_seq_run.c: Windows' command sequences, as code */
 int creative_ae9_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp);
-#define AE9_RAMP_N	7	/* analog ramp status bytes (ae9_ramp_xram) */
-extern const u16 ae9_ramp_xram[];	/* sized by its initializer, checked in seq.c */
-bool ae9_ramp_failed(const int ramp[AE9_RAMP_N]);
-bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[AE9_RAMP_N]);
+#define CREATIVE_RAMP_N	7	/* analog ramp status bytes (creative_ramp_xram) */
+extern const u16 creative_ramp_xram[];	/* sized by its initializer, checked in seq.c */
+bool creative_ramp_failed(const int ramp[CREATIVE_RAMP_N]);
+bool creative_ae9_recovery_pass(struct creative_chip *chip, int ramp[CREATIVE_RAMP_N]);
 void creative_ae9_predownload(struct creative_chip *chip);
 void creative_ae9_dl_prefix(struct creative_chip *chip);
 void creative_ae9_cap_start(struct creative_chip *chip, bool route_vc);
@@ -948,7 +940,7 @@ void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt);
 void creative_ae9_out_jack(struct creative_chip *chip, bool lo);
 void creative_ae9_power_down(struct creative_chip *chip, bool cold);
 void creative_ae9_post_dsp_setup(struct creative_chip *chip);
-#define AE9_HU_POLL_FRAMES	15	/* Windows' head-unit poll: creative_ae9_hu_poll[] */
+#define CREATIVE_HU_POLL_FRAMES	15	/* Windows' head-unit poll: creative_ae9_hu_poll[] */
 /* sized by its initializer, checked in seq_run.c */
 extern const struct ae9_hu_frame *const creative_ae9_hu_poll[];
 int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
@@ -1000,10 +992,10 @@ u32 fx_f32(s32 num, u32 den);
  * volume steps). debug=2: plus the raw head-unit button state. Writable
  * at runtime: /sys/module/snd_hda_codec_creative/parameters/debug
  */
-extern unsigned int ae9_debug;
-extern unsigned int ae9_surround;	/* 5.1 (default on) */
-#define ae9_dbg(chip, fmt, ...) do {					\
-		if (ae9_debug)						\
+extern unsigned int creative_debug;
+extern unsigned int creative_surround;	/* 5.1 (default on) */
+#define creative_dbg(chip, fmt, ...) do {					\
+		if (creative_debug)						\
 			dev_info((chip)->dev, fmt, ##__VA_ARGS__);	\
 	} while (0)
 void creative_ae9_mic_level_apply(struct creative_chip *chip);
@@ -1025,7 +1017,7 @@ void creative_ae9_mic_monitor_apply(struct creative_chip *chip);
  * conns 96 kHz, no route) */
 #define CREATIVE_CAP_STREAM_TAG	1	/* mic capture stream tag (ADC 0x07 bind) */
 #define CREATIVE_PCM_STREAM_TAG	1	/* playback stream tag (converter 0x02 bind) */
-#define AE9_CV_WANT(c)	((c)->cv.on && ((c)->cv.fx[0] || (c)->cv.fx[1] || \
+#define CREATIVE_CV_WANT(c)	((c)->cv.on && ((c)->cv.fx[0] || (c)->cv.fx[1] || \
 			 (c)->cv.fx[2] || (c)->cv.miceq || (c)->cv.voicefx))
 void creative_fx_restore(struct creative_chip *chip);
 void creative_fx_defer(struct creative_chip *chip);
@@ -1046,7 +1038,7 @@ void creative_ae9_rt_dsp_dac_off_all(struct creative_chip *chip, const char *why
 int creative_ae9_streams_drain(struct creative_chip *chip, const char *why);
 void creative_ae9_hu_ae9_hold(struct creative_chip *chip);
 /* the audio router (ChipIO 0x190000..): 1 here applies the table after route changes */
-#define AE9_RT_APPLY		0x19042c
+#define CREATIVE_RT_APPLY		0x19042c
 int creative_dsp_ca0113_list(struct creative_chip *chip, const u8 (*cmds)[3],
 			     size_t n, const char *what);
 int creative_dsp_ca0113_list_quiet(struct creative_chip *chip,
@@ -1168,21 +1160,21 @@ static inline u16 creative_hda_readw(struct creative_chip *chip,
  * and ring registers, BAR2 0x304): the same register read back after the
  * write. Defined after the wrappers above, so they keep the plain writes.
  */
-static inline void ae9_writel_flush(struct creative_chip *chip, u32 v, void __iomem *a)
+static inline void creative_writel_flush(struct creative_chip *chip, u32 v, void __iomem *a)
 {
 	writel(v, a);
 	if (chip->posted_flush)
 		(void)readl(a);
 }
 
-static inline void ae9_writew_flush(struct creative_chip *chip, u16 v, void __iomem *a)
+static inline void creative_writew_flush(struct creative_chip *chip, u16 v, void __iomem *a)
 {
 	writew(v, a);
 	if (chip->posted_flush)
 		(void)readw(a);
 }
 
-static inline void ae9_writeb_flush(struct creative_chip *chip, u8 v, void __iomem *a)
+static inline void creative_writeb_flush(struct creative_chip *chip, u8 v, void __iomem *a)
 {
 	writeb(v, a);
 	if (chip->posted_flush)

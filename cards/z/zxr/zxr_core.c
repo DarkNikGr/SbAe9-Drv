@@ -67,20 +67,6 @@ MODULE_INFO(zxr_revision, "22");
 #define ZXR_MIC_BOOST_MAX	3 /* +30 dB */
 
 /*
- * Windows routes the Mixer/Playback "Speakers" slider through the DSP
- * (module 0x32, requests 2/3/4, float dB) and keeps the DAC amp at unity.
- * Our default keeps the long-standing DAC-amp path; this option selects the
- * Windows path for an A/B on hardware.
- */
-static bool zxr_dsp_volume;
-module_param(zxr_dsp_volume, bool, 0644);
-MODULE_PARM_DESC(zxr_dsp_volume,
-		 "ZxR: Master volume through the DSP 0x32 block like Windows (default: DAC amp)");
-
-static int zxr_dsp_spk_volume(struct creative_chip *chip,
-			      const u8 volume[2]);
-
-/*
  * Direct Stereo follows the output that was selected before it: Headphones
  * routes converter 0x06 to the ACM pin 0x10 (DAC2PORT 0x21, headphone relay),
  * Speakers keeps the front RCA pin 0x0b (DAC2PORT 0x24). This is decided at
@@ -279,22 +265,6 @@ static int zxr_set_dac_volume(struct creative_chip *chip, u8 nid,
 static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 {
 	int err;
-
-	if (zxr_dsp_volume) {
-		u8 unity[2] = { ZXR_VOLUME_MAX, ZXR_VOLUME_MAX };
-
-		/* Windows: DSP 0x32 does the attenuation, DAC amp stays 0 dB. */
-		err = zxr_dsp_spk_volume(chip, volume);
-		err = err ?: zxr_set_dac_volume(chip, ZXR_DAC, unity);
-		err = err ?: zxr_set_dac_volume(chip, ZXR_ACM_PIN_DAC, unity);
-		if (err)
-			return err;
-		err = zxr_set_dac_volume(chip, ZXR_REAR_DAC, unity);
-		if (err)
-			dev_warn_ratelimited(chip->dev,
-					     "ZxR: rear DAC volume not applied (%d)\n", err);
-		return 0;
-	}
 
 	/* Front and Center/Sub were already programmed by the stereo path. */
 	err = zxr_set_dac_volume(chip, ZXR_DAC, volume);
@@ -608,7 +578,7 @@ static int zxr_headphone_config(struct creative_chip *chip);
 
 int creative_zxr_unbind_playback(struct creative_chip *chip)
 {
-	int detach = 0, mute = 0, stop = 0, hold = 0;
+	int detach = 0, mute = 0, stop = 0;
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_direct_cleanup)
@@ -623,14 +593,11 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 		stop = zxr_stop_playback_route(chip);
 		chip->zxr_direct_cleanup = mute || stop;
 	}
-	/* Windows clears 0x18b008 bit 3 at stop (ctHda.sys 0xf637). */
-	if (creative_zxr_winfw_abi(chip))
-		hold = zxr_win_hold_update(chip, false, "playback stop");
-	if (mute || detach || stop || hold)
+	if (mute || detach || stop)
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: unbind failed mute %d detach %d stop %d hold %d\n",
-				     mute, detach, stop, hold);
-	return mute ?: detach ?: stop ?: hold;
+				     "ZxR: unbind failed mute %d detach %d stop %d\n",
+				     mute, detach, stop);
+	return mute ?: detach ?: stop;
 }
 
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
@@ -645,12 +612,6 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	/* Keep RCA off until the Direct clock, tag and routes are ready. */
 	if (chip->zxr_playback_nid && chip->zxr_playback_nid != nid) {
 		err = creative_zxr_unbind_playback(chip);
-		if (err)
-			return err;
-	}
-	/* Windows' 0x18b008 bit-3 set-then-clear pulse at a playback start. */
-	if (creative_zxr_winfw_abi(chip)) {
-		err = zxr_win_hold_pulse(chip, "playback start");
 		if (err)
 			return err;
 	}
@@ -971,7 +932,7 @@ static int zxr_dbg_state_show(struct seq_file *m, void *unused)
 	seq_puts(m, "streams (SD registers):\n");
 	zxr_dbg_sd(m, chip, chip->playback_stream_base, "playback");
 	zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE, "mic capture");
-	zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20 * AE9_WUH_STREAM_IDX,
+	zxr_dbg_sd(m, chip, CREATIVE_CAP_STREAM_BASE + 0x20 * CREATIVE_WUH_STREAM_IDX,
 		   "What U Hear");
 	zxr_dbg_sd(m, chip, CREATIVE_OPT_STREAM_BASE, "optical out");
 	if (CREATIVE_CAP_STREAM_BASE + 0x20 < chip->playback_stream_base)
@@ -1984,7 +1945,7 @@ static int zxr_hda_start(struct creative_chip *chip)
 
 	if (gcap == U16_MAX || !FIELD_GET(AZX_GCAP_OSS, gcap) || !inputs)
 		return -ENODEV;
-	if (chip->zxr_wuh_pcm && inputs <= AE9_WUH_STREAM_IDX)
+	if (chip->zxr_wuh_pcm && inputs <= CREATIVE_WUH_STREAM_IDX)
 		return -ENODEV;
 	chip->playback_stream_base = 0x80 + 0x20 * inputs;
 	chip->playback_stream_tag = 1;
@@ -2061,7 +2022,6 @@ static int zxr_bringup(struct creative_chip *chip)
 	chip->zxr_capture_primed = false;
 	chip->zxr_line_in_prepared = false;
 	chip->zxr_capture_diag_done = false;
-	chip->zxr_winfw_unmute_logged = false;
 	chip->card_hung = false;
 	chip->card_gone = false;
 	chip->corb_to_run = 0;
@@ -2099,22 +2059,6 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (err)
 		goto out;
 	chip->zxr_streams_touched = true;
-	/*
-	 * Windows firmware ABI (zxr_winfw=1, zxr_winfw_abi=1): release the
-	 * stream-engine hold at DSP start and send the two post-load defaults
-	 * before route init, exactly as the Windows DSP-load path does.
-	 */
-	if (creative_zxr_winfw_abi(chip)) {
-		err = zxr_win_hold_pulse(chip, "DSP start");
-		if (!err)
-			err = zxr_win_post_load_defaults(chip);
-		if (err) {
-			dev_err(chip->dev,
-				"ZxR: Windows firmware ABI setup failed (%d)\n",
-				err);
-			goto out;
-		}
-	}
 	err = zxr_route_init(chip, &clock_err);
 	if (err) {
 		dev_err(chip->dev, "ZxR: routing failed (%d)\n", err);
@@ -2206,7 +2150,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	}
 	chip->zxr_monitor_active = false;
 	WRITE_ONCE(chip->dsp_done, 0);
-	ae9_irq_hands_off(chip);
+	creative_irq_hands_off(chip);
 	if (chip->zxr_irq_registered)
 		synchronize_irq(chip->pci->irq);
 	/* Stop the optical-in signal watch before the DBpro powers down. */
@@ -2271,11 +2215,11 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	mutex_unlock(&chip->zxr_mutex);
 }
 
-static const struct ae9_board_ops zxr_ops = {
+static const struct creative_board_ops zxr_ops = {
 	.pcm_init = creative_zxr_pcm_init,
 };
 
-const struct ae9_board ae9_board_zxr = {
+const struct creative_board creative_board_zxr = {
 	.subsys = CREATIVE_SUBSYS_ZXR_PCI,
 	.name = "Sound Blaster ZxR",
 	.ops = &zxr_ops,

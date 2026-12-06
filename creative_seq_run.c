@@ -32,19 +32,19 @@
  * address cache invalidated at the end, one log line: every block at
  * start-up, failures afterwards (debug=1: all).
  */
-struct ae9_blk {
+struct creative_blk {
 	struct creative_chip *chip;
 	unsigned int verbs, errs, msgs, msg_err;
 };
 
-static void blk_begin(struct ae9_blk *b, struct creative_chip *chip)
+static void blk_begin(struct creative_blk *b, struct creative_chip *chip)
 {
-	*b = (struct ae9_blk){ .chip = chip };
+	*b = (struct creative_blk){ .chip = chip };
 	mutex_lock(&chip->replay_mutex);
 }
 
 /* A verb: blk_send() to codec 1, blk_send_c2() to codec 2 */
-static void blk_send_cad(struct ae9_blk *b, u8 cad, u8 nid, u16 verb, u16 parm)
+static void blk_send_cad(struct creative_blk *b, u8 cad, u8 nid, u16 verb, u16 parm)
 {
 	u32 resp = 0;
 
@@ -54,14 +54,14 @@ static void blk_send_cad(struct ae9_blk *b, u8 cad, u8 nid, u16 verb, u16 parm)
 	b->verbs++;
 }
 
-static void blk_send(struct ae9_blk *b, u8 nid, u16 verb, u16 parm)
+static void blk_send(struct creative_blk *b, u8 nid, u16 verb, u16 parm)
 {
-	blk_send_cad(b, AE9_CAD, nid, verb, parm);
+	blk_send_cad(b, CREATIVE_CAD, nid, verb, parm);
 }
 
-static void blk_send_c2(struct ae9_blk *b, u8 nid, u16 verb, u16 parm)
+static void blk_send_c2(struct creative_blk *b, u8 nid, u16 verb, u16 parm)
 {
-	blk_send_cad(b, AE9_CAD2, nid, verb, parm);
+	blk_send_cad(b, CREATIVE_CAD2, nid, verb, parm);
 }
 
 /*
@@ -69,7 +69,7 @@ static void blk_send_c2(struct ae9_blk *b, u8 nid, u16 verb, u16 parm)
  * as ca0132's make_scp_header() builds it: 1 data word, from source 0x20
  * (the host), as every message Windows sends.
  */
-static void blk_scp_set(struct ae9_blk *b, u8 mid, u8 req, u32 val)
+static void blk_scp_set(struct creative_blk *b, u8 mid, u8 req, u32 val)
 {
 	u32 hdr = 1 << 27 | req << 17 | 0x20 << 8 | mid;
 
@@ -78,7 +78,7 @@ static void blk_scp_set(struct ae9_blk *b, u8 mid, u8 req, u32 val)
 	b->msgs++;
 }
 
-static void blk_end(struct ae9_blk *b, const char *what)
+static void blk_end(struct creative_blk *b, const char *what)
 {
 	struct creative_chip *chip = b->chip;
 
@@ -88,7 +88,7 @@ static void blk_end(struct ae9_blk *b, const char *what)
 		dev_info(chip->dev, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
 			 what, b->verbs, b->errs, b->msgs, b->msg_err);
 	else
-		ae9_dbg(chip, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
+		creative_dbg(chip, "%s, %u verbs (%u errors), %u SCP msgs (%u failed)\n",
 			what, b->verbs, b->errs, b->msgs, b->msg_err);
 }
 
@@ -96,13 +96,13 @@ static void blk_end(struct ae9_blk *b, const char *what)
 /* Recording: the head unit's XLR/TRS input, codec 1 ADC 0x07		  */
 /* ------------------------------------------------------------------ */
 
-#define AE9_CAP_FMT_48K		0x0031	/* 48 kHz, 24-bit, 2 ch: Windows' format */
+#define CREATIVE_CAP_FMT_48K		0x0031	/* 48 kHz, 24-bit, 2 ch: Windows' format */
 
 /* DSP levels are IEEE-754 floats, in dB (the kernel has no FPU: the bits) */
-#define AE9_F_MINUS_90		0xc2b40000	/* -90.0 */
-#define AE9_F_MINUS_18_74	0xc195eb85	/* -18.74 */
-#define AE9_F_PLUS_8_99		0x410fd70a	/* 8.99 */
-#define AE9_F_PLUS_9		0x41100000	/* 9.0 */
+#define CREATIVE_F_MINUS_90		0xc2b40000	/* -90.0 */
+#define CREATIVE_F_MINUS_18_74	0xc195eb85	/* -18.74 */
+#define CREATIVE_F_PLUS_8_99		0x410fd70a	/* 8.99 */
+#define CREATIVE_F_PLUS_9		0x41100000	/* 9.0 */
 
 /*
  * One step of Windows' recording level, one channel (its KS volume setter,
@@ -110,12 +110,12 @@ static void blk_end(struct ae9_blk *b, const char *what)
  * amp (gain step = dB + 90, or muted), then the DSP's mic 1 level (module
  * 0x37): mute level 0 (not muted), left and right in dB, both every time.
  */
-static void cap_level_step(struct ae9_blk *b, bool right, u8 fine, u8 amp,
+static void cap_level_step(struct creative_blk *b, bool right, u8 fine, u8 amp,
 			   u32 left_db, u32 right_db)
 {
-	blk_send(b, AE9_NID_ADC, right ? AE9_VERB_SET_FINE_VOL_R : AE9_VERB_SET_FINE_VOL_L,
+	blk_send(b, CREATIVE_NID_ADC, right ? CREATIVE_VERB_SET_FINE_VOL_R : CREATIVE_VERB_SET_FINE_VOL_L,
 		 fine);
-	blk_send(b, AE9_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
+	blk_send(b, CREATIVE_NID_ADC, AC_VERB_SET_AMP_GAIN_MUTE,
 		 AC_AMP_SET_INPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT) | amp);
 	blk_scp_set(b, 0x37, 0x01, 0);
 	blk_scp_set(b, 0x37, 0x02, left_db);
@@ -129,17 +129,17 @@ static void cap_level_step(struct ae9_blk *b, bool right, u8 fine, u8 amp,
  * both muted, both -18.75 dB (amp -19 + 16/64), then left +9 dB, right
  * +8.98 dB (amp +8 + 63/64); the DSP gets -18.74, 9.0 and 8.99.
  */
-static void ae9_cap_level_block(struct creative_chip *chip)
+static void creative_cap_level_block(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	cap_level_step(&b, false, 0, AC_AMP_MUTE, AE9_F_MINUS_90, AE9_F_PLUS_8_99);
-	cap_level_step(&b, true, 0, AC_AMP_MUTE, AE9_F_MINUS_90, AE9_F_MINUS_90);
-	cap_level_step(&b, false, 0x10, 71, AE9_F_MINUS_18_74, AE9_F_MINUS_90);
-	cap_level_step(&b, true, 0x10, 71, AE9_F_MINUS_18_74, AE9_F_MINUS_18_74);
-	cap_level_step(&b, false, 0, 99, AE9_F_PLUS_9, AE9_F_MINUS_18_74);
-	cap_level_step(&b, true, 0x3f, 98, AE9_F_PLUS_9, AE9_F_PLUS_8_99);
+	cap_level_step(&b, false, 0, AC_AMP_MUTE, CREATIVE_F_MINUS_90, CREATIVE_F_PLUS_8_99);
+	cap_level_step(&b, true, 0, AC_AMP_MUTE, CREATIVE_F_MINUS_90, CREATIVE_F_MINUS_90);
+	cap_level_step(&b, false, 0x10, 71, CREATIVE_F_MINUS_18_74, CREATIVE_F_MINUS_90);
+	cap_level_step(&b, true, 0x10, 71, CREATIVE_F_MINUS_18_74, CREATIVE_F_MINUS_18_74);
+	cap_level_step(&b, false, 0, 99, CREATIVE_F_PLUS_9, CREATIVE_F_MINUS_18_74);
+	cap_level_step(&b, true, 0x3f, 98, CREATIVE_F_PLUS_9, CREATIVE_F_PLUS_8_99);
 	blk_end(&b, "capture: level block");
 }
 
@@ -148,7 +148,7 @@ static void ae9_cap_level_block(struct creative_chip *chip)
  * mute (0x3a) = 0.0. Windows sends it whenever a stream pauses, at every
  * start and stop (CtxHda FUN_0001964c).
  */
-static void cap_dsp_unmute(struct ae9_blk *b)
+static void cap_dsp_unmute(struct creative_blk *b)
 {
 	blk_scp_set(b, 0x96, 0x3a, 0);
 }
@@ -158,7 +158,7 @@ static void cap_dsp_unmute(struct ae9_blk *b)
  * the bind (CtxHda FUN_000203a4 -> FUN_00016704: with Voice Clarity off it
  * reads 0 and does nothing more). The answer isn't used here.
  */
-static void cap_vip_source_read(struct ae9_blk *b)
+static void cap_vip_source_read(struct creative_blk *b)
 {
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_GET, CONTROL_PARAM_VIP_SOURCE);
 }
@@ -171,30 +171,30 @@ static void cap_vip_source_read(struct ae9_blk *b)
  */
 static u8 cap_nid(struct creative_chip *chip)
 {
-	return chip->cap_adc ?: AE9_NID_ADC;
+	return chip->cap_adc ?: CREATIVE_NID_ADC;
 }
 
 /*
  * Windows' record start up to the ADC bind (XLR capture, tap seq
  * 7604-7618): the DSP unmuted, the ADC's format, the VIP source read
  */
-static void ae9_cap_start_block(struct creative_chip *chip, u16 format)
+static void creative_cap_start_block(struct creative_chip *chip, u16 format)
 {
 	u8 nid = cap_nid(chip);
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	cap_dsp_unmute(&b);
 	blk_send(&b, nid, AC_VERB_SET_STREAM_FORMAT, format);
-	if (nid == AE9_NID_ADC)
+	if (nid == CREATIVE_NID_ADC)
 		cap_vip_source_read(&b);
 	blk_end(&b, "capture: record start block");
 }
 
 /* The ADC bound to the capture stream, channel 0 (seq 7620) */
-static void ae9_cap_bind(struct creative_chip *chip)
+static void creative_cap_bind(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_send(&b, cap_nid(chip), AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_CAP_STREAM_TAG << 4);
@@ -206,15 +206,15 @@ static void ae9_cap_bind(struct creative_chip *chip)
  * unmuted, the ADC unbound, the VIP source read (Windows read it twice
  * here; the driver once, as the table had it)
  */
-static void ae9_cap_stop_block(struct creative_chip *chip)
+static void creative_cap_stop_block(struct creative_chip *chip)
 {
 	u8 nid = cap_nid(chip);
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	cap_dsp_unmute(&b);
 	blk_send(&b, nid, AC_VERB_SET_CHANNEL_STREAMID, 0);
-	if (nid == AE9_NID_ADC)
+	if (nid == CREATIVE_NID_ADC)
 		cap_vip_source_read(&b);
 	blk_end(&b, "capture: record stop block");
 }
@@ -242,20 +242,20 @@ static void ae9_cap_stop_block(struct creative_chip *chip)
  */
 void creative_ae9_cap_start(struct creative_chip *chip, bool route_vc)
 {
-	u16 format = chip->cap_format ?: AE9_CAP_FMT_48K;
+	u16 format = chip->cap_format ?: CREATIVE_CAP_FMT_48K;
 
 	if (!chip->corb_buf)
 		return;
 	if (!chip->cap_level_sent) {
-		ae9_cap_level_block(chip);
+		creative_cap_level_block(chip);
 		chip->cap_level_sent = true;
 		if (chip->mic_level != 99)
 			creative_ae9_mic_level_apply(chip);
 	}
-	ae9_cap_start_block(chip, format);
+	creative_cap_start_block(chip, format);
 	if (route_vc)
 		creative_ae9_cv_route(chip, true);
-	ae9_cap_bind(chip);
+	creative_cap_bind(chip);
 }
 
 /* Windows' record start (no Voice Clarity route) or stop */
@@ -266,7 +266,7 @@ void creative_ae9_capture_seq(struct creative_chip *chip, bool start)
 	if (start)
 		creative_ae9_cap_start(chip, false);
 	else
-		ae9_cap_stop_block(chip);
+		creative_cap_stop_block(chip);
 }
 
 /* ------------------------------------------------------------------ */
@@ -274,16 +274,16 @@ void creative_ae9_capture_seq(struct creative_chip *chip, bool start)
 /* ------------------------------------------------------------------ */
 
 /* the I2S descriptors at 44.1/48 kHz (Windows' I2S table, notes 08) */
-#define AE9_I2S_CLK_48K		0x0001f100
-#define AE9_I2S_RATE_48K	0x00008005
+#define CREATIVE_I2S_CLK_48K		0x0001f100
+#define CREATIVE_I2S_RATE_48K	0x00008005
 
 /* the card's S/PDIF transmitter for the 44.1 kHz family (CtxHda FUN_00039868;
  * called a sample-rate converter until 0.12.14: it sends the stream as S/PDIF
  * on CA0132 pin 0 to the ES9038's DATA2, which re-times it; the DAC measured
  * 176399.8 Hz on its S/PDIF input at 176.4 kHz, card test 2026-11-19) */
-#define AE9_SRC_CTL		0x18a020	/* (rate multiple k << 6) | 2, then | 3 */
-#define AE9_SRC_CFG		0x18a024
-#define AE9_SRC_DIV		0x18a028
+#define CREATIVE_SRC_CTL		0x18a020	/* (rate multiple k << 6) | 2, then | 3 */
+#define CREATIVE_SRC_CFG		0x18a024
+#define CREATIVE_SRC_DIV		0x18a028
 
 /*
  * Per-rate playback start, as Windows does it (capture 2026-11-03,
@@ -305,8 +305,8 @@ void creative_ae9_capture_seq(struct creative_chip *chip, bool start)
  * Windows never writes BAR2 0x100, connection point 0x70 or the full PLL
  * program for a rate change.
  */
-enum { AE9_ROUTE_DIRECT, AE9_ROUTE_SRC };
-static const struct ae9_pcm_rate {
+enum { CREATIVE_ROUTE_DIRECT, CREATIVE_ROUTE_SRC };
+static const struct creative_pcm_rate {
 	unsigned int rate;
 	u8 route;
 	u8 cp_code;	/* connection point rate code (ca0132's enum) */
@@ -315,23 +315,23 @@ static const struct ae9_pcm_rate {
 	u8 ports;	/* router slots per channel pair (direct route) */
 	u8 dac0a;	/* DAC 48/0a */
 	u32 src[5];	/* converter: 0x18a020, 0x18a020, 0x18a024, 0x18a028, 0x18a020 */
-} ae9_pcm_rates[] = {
-	{  44100, AE9_ROUTE_SRC,    0x08, 0, 0, 0, 0x02,
+} creative_pcm_rates[] = {
+	{  44100, CREATIVE_ROUTE_SRC,    0x08, 0, 0, 0, 0x02,
 	   { 0x02, 0x02, 0x00101204, 0xfb, 0x03 } },
-	{  48000, AE9_ROUTE_DIRECT, 0x09, AE9_I2S_CLK_48K, AE9_I2S_RATE_48K,  2, 0x02 },
-	{  88200, AE9_ROUTE_SRC,    0x0a, 0, 0, 0, 0x02,
+	{  48000, CREATIVE_ROUTE_DIRECT, 0x09, CREATIVE_I2S_CLK_48K, CREATIVE_I2S_RATE_48K,  2, 0x02 },
+	{  88200, CREATIVE_ROUTE_SRC,    0x0a, 0, 0, 0, 0x02,
 	   { 0x02, 0x42, 0x08101204, 0x7b, 0x43 } },
-	{  96000, AE9_ROUTE_DIRECT, 0x0b, 0x0001f101, 0x00014004,  4, 0x02 },
+	{  96000, CREATIVE_ROUTE_DIRECT, 0x0b, 0x0001f101, 0x00014004,  4, 0x02 },
 	/*
 	 * 176.4 kHz through the converter, from Windows' converter table
 	 * (CtxHda.sys 6.0.105.0065: 0x18a020 k = 2, 0x0c101204 / 0x3b);
 	 * rate code 0x0d = ca0132's SR_176_400. Windows never played it in
 	 * our captures.
 	 */
-	{ 176400, AE9_ROUTE_SRC,    0x0d, 0, 0, 0, 0x02,
+	{ 176400, CREATIVE_ROUTE_SRC,    0x0d, 0, 0, 0, 0x02,
 	   { 0x02, 0x82, 0x0c101204, 0x3b, 0x83 } },
-	{ 192000, AE9_ROUTE_DIRECT, 0x0e, 0x0001f102, 0x00022003,  8, 0x02 },
-	{ 384000, AE9_ROUTE_DIRECT, 0x0e, 0x0001f103, 0x00031002, 16, 0x12 },
+	{ 192000, CREATIVE_ROUTE_DIRECT, 0x0e, 0x0001f102, 0x00022003,  8, 0x02 },
+	{ 384000, CREATIVE_ROUTE_DIRECT, 0x0e, 0x0001f103, 0x00031002, 16, 0x12 },
 };
 
 
@@ -349,14 +349,14 @@ module_param(dac_start_skip, bool, 0644);
 MODULE_PARM_DESC(dac_start_skip, "Skip the DAC start commands when rate and output are unchanged (1 = yes, default; 0 = every start, as Windows)");
 
 /* 8051 address, as cold_8051_addr() (mainline chipio_8051_set_address()) */
-static void blk_8051_addr(struct ae9_blk *b, u16 addr)
+static void blk_8051_addr(struct creative_blk *b, u16 addr)
 {
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_LOW, addr & 0xff);
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_HIGH, addr >> 8);
 }
 
 /* One byte of the 8051's XRAM read; the answer isn't used */
-static void blk_xram_read(struct ae9_blk *b, u16 addr)
+static void blk_xram_read(struct creative_blk *b, u16 addr)
 {
 	blk_8051_addr(b, addr);
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_DATA_READ, 0);
@@ -367,20 +367,20 @@ static void blk_xram_read(struct ae9_blk *b, u16 addr)
  * disables the stream. The driver sends the read and then what Windows
  * did in the capture, whatever the answer: it isn't used.
  */
-static void blk_stream_active_read(struct ae9_blk *b, u8 sid)
+static void blk_stream_active_read(struct creative_blk *b, u8 sid)
 {
-	blk_xram_read(b, AE9_XRAM_STREAM_ACTIVE(sid));
+	blk_xram_read(b, CREATIVE_XRAM_STREAM_ACTIVE(sid));
 }
 
 /* An 8051 PLL/PMU register, as cold_pll_pmu_write() */
-static void blk_pll_pmu_write(struct ae9_blk *b, u8 reg, u8 val)
+static void blk_pll_pmu_write(struct creative_blk *b, u8 reg, u8 val)
 {
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_8051_ADDRESS_LOW, reg);
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PLL_PMU_WRITE, val);
 }
 
 /* A ChipIO memory write, as cold_chipio_write(): address, data low, data high */
-static void blk_chipio_write(struct ae9_blk *b, u32 addr, u32 data)
+static void blk_chipio_write(struct creative_blk *b, u32 addr, u32 data)
 {
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_ADDRESS_LOW, addr & 0xffff);
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_ADDRESS_HIGH, addr >> 16);
@@ -395,7 +395,7 @@ static void blk_chipio_write(struct ae9_blk *b, u32 addr, u32 data)
  * wait on its answer). Every parameter in Windows' playback start and stop
  * follows this rule.
  */
-static void blk_ctl_param(struct ae9_blk *b, u8 id, u8 val)
+static void blk_ctl_param(struct creative_blk *b, u8 id, u8 val)
 {
 	if (id < 32 && val < 8) {
 		blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_SET, val << 5 | id);
@@ -410,9 +410,9 @@ static void blk_ctl_param(struct ae9_blk *b, u8 id, u8 val)
  * A converter's output level, one channel, as Windows' KS volume setter
  * sends it (CtxHda FUN_000218dc): the fine step (1/64 dB), then the amp
  */
-static void blk_out_level(struct ae9_blk *b, u8 nid, bool right, u8 fine, u8 amp)
+static void blk_out_level(struct creative_blk *b, u8 nid, bool right, u8 fine, u8 amp)
 {
-	blk_send(b, nid, right ? AE9_VERB_SET_FINE_VOL_R : AE9_VERB_SET_FINE_VOL_L, fine);
+	blk_send(b, nid, right ? CREATIVE_VERB_SET_FINE_VOL_R : CREATIVE_VERB_SET_FINE_VOL_L, fine);
 	blk_send(b, nid, AC_VERB_SET_AMP_GAIN_MUTE,
 		 AC_AMP_SET_OUTPUT | (right ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT) | amp);
 }
@@ -440,35 +440,35 @@ static void blk_out_level(struct ae9_blk *b, u8 nid, bool right, u8 fine, u8 amp
  * six: a 6-channel stream (5.1), 2 otherwise; hp: the output is the
  * headphones.
  */
-static void pb_stream_setup(struct ae9_blk *b, const struct ae9_pcm_rate *row, u16 format,
+static void pb_stream_setup(struct creative_blk *b, const struct creative_pcm_rate *row, u16 format,
 			    bool six, bool hp)
 {
-	u8 cp = row->route == AE9_ROUTE_SRC ? AE9_CP_SRC : AE9_CP_FRONT_DAC;
+	u8 cp = row->route == CREATIVE_ROUTE_SRC ? CREATIVE_CP_SRC : CREATIVE_CP_FRONT_DAC;
 	u8 ch = six ? 6 : 2;
 
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_HIC_READ_DATA, 0);
 	blk_chipio_write(b, 0x18b008, 0x000000f0);
 
-	blk_stream_active_read(b, AE9_STREAM_DSP_OUT);
+	blk_stream_active_read(b, CREATIVE_STREAM_DSP_OUT);
 
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_HOST);
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_HOST);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(b, CONTROL_PARAM_STREAM_DEST_CONN, cp);
 	blk_ctl_param(b, CONTROL_PARAM_STREAMS_CHANNELS, ch);
 	blk_ctl_param(b, CONTROL_PARAM_CONN_POINT_ID, cp);
 	blk_ctl_param(b, CONTROL_PARAM_CONN_POINT_SR, row->cp_code);
 
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(b, CONTROL_PARAM_STREAM_DEST_CONN, 0);
 	blk_ctl_param(b, CONTROL_PARAM_CONN_POINT_ID, 0);
-	blk_ctl_param(b, CONTROL_PARAM_CONN_POINT_SR, AE9_SR_96000);
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
+	blk_ctl_param(b, CONTROL_PARAM_CONN_POINT_SR, CREATIVE_SR_96000);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
 	blk_ctl_param(b, CONTROL_PARAM_STREAMS_CHANNELS, ch);
 
-	blk_send(b, AE9_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
-	blk_ctl_param(b, AE9_CTL_PARAM_DAC2PORT, hp ? 0xa1 : 0xa4);
-	blk_send(b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
+	blk_send(b, CREATIVE_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
+	blk_ctl_param(b, CREATIVE_CTL_PARAM_DAC2PORT, hp ? 0xa1 : 0xa4);
+	blk_send(b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
 }
 
 /*
@@ -480,7 +480,7 @@ static void pb_stream_setup(struct ae9_blk *b, const struct ae9_pcm_rate *row, u
  * every rate). clk/rate: Windows' per-rate values; the 44.1 kHz family
  * keeps the 48 kHz ones.
  */
-static void pb_i2s_clocks(struct ae9_blk *b, u32 clk, u32 rate)
+static void pb_i2s_clocks(struct creative_blk *b, u32 clk, u32 rate)
 {
 	blk_ctl_param(b, CONTROL_PARAM_ASI, 8);
 	blk_pll_pmu_write(b, 0x40, 0xc7);
@@ -501,16 +501,16 @@ static void pb_i2s_clocks(struct ae9_blk *b, u32 clk, u32 rate)
  * 0x04 = 0x80: bit 7 = the 44.1 kHz family; Windows, at both 44.1 and
  * 88.2), its configuration and divider, then running.
  */
-static void pb_src_setup(struct ae9_blk *b, const struct ae9_pcm_rate *row)
+static void pb_src_setup(struct creative_blk *b, const struct creative_pcm_rate *row)
 {
-	blk_chipio_write(b, AE9_SRC_CTL, row->src[0]);
+	blk_chipio_write(b, CREATIVE_SRC_CTL, row->src[0]);
 	blk_pll_pmu_write(b, 0x01, 0x17);
 	blk_pll_pmu_write(b, 0x40, 0x06);
 	blk_pll_pmu_write(b, 0x04, 0x80);
-	blk_chipio_write(b, AE9_SRC_CTL, row->src[1]);
-	blk_chipio_write(b, AE9_SRC_CFG, row->src[2]);
-	blk_chipio_write(b, AE9_SRC_DIV, row->src[3]);
-	blk_chipio_write(b, AE9_SRC_CTL, row->src[4]);
+	blk_chipio_write(b, CREATIVE_SRC_CTL, row->src[1]);
+	blk_chipio_write(b, CREATIVE_SRC_CFG, row->src[2]);
+	blk_chipio_write(b, CREATIVE_SRC_DIV, row->src[3]);
+	blk_chipio_write(b, CREATIVE_SRC_CTL, row->src[4]);
 }
 
 /*
@@ -518,10 +518,10 @@ static void pb_src_setup(struct ae9_blk *b, const struct ae9_pcm_rate *row)
  * Active read, off in the capture: the stream selected, its control 1),
  * then ASI 0xf (FUN_000336d8's last step)
  */
-static void pb_stream_on(struct ae9_blk *b)
+static void pb_stream_on(struct creative_blk *b)
 {
-	blk_stream_active_read(b, AE9_STREAM_DIRECT);
-	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
+	blk_stream_active_read(b, CREATIVE_STREAM_DIRECT);
+	blk_ctl_param(b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
 	blk_ctl_param(b, CONTROL_PARAM_STREAM_CONTROL, 1);
 	blk_ctl_param(b, CONTROL_PARAM_ASI, 0x0f);
 }
@@ -531,11 +531,11 @@ static void pb_stream_on(struct ae9_blk *b)
  * (module 0x32: left and right -36.19 dB, volume update; not in the AE-9's
  * output path, uv44), as Windows' volume setter sends it
  */
-static void pb_dac_level_step(struct ae9_blk *b, bool right)
+static void pb_dac_level_step(struct creative_blk *b, bool right)
 {
-	blk_out_level(b, AE9_NID_DAC, right, 0, AE9_AMP_0DB);
-	blk_scp_set(b, 0x32, 0x03, AE9_F_MINUS_36_19);
-	blk_scp_set(b, 0x32, 0x04, AE9_F_MINUS_36_19);
+	blk_out_level(b, CREATIVE_NID_DAC, right, 0, CREATIVE_AMP_0DB);
+	blk_scp_set(b, 0x32, 0x03, CREATIVE_F_MINUS_36_19);
+	blk_scp_set(b, 0x32, 0x04, CREATIVE_F_MINUS_36_19);
 	blk_scp_set(b, 0x32, 0x02, 0);
 }
 
@@ -547,20 +547,20 @@ static void pb_dac_level_step(struct ae9_blk *b, bool right)
  * 0x02 at 0 dB with the DSP's speaker volume, converters 0x03 and 0x04 at
  * 0 dB.
  */
-static void pb_levels(struct ae9_blk *b, unsigned int mic_boost)
+static void pb_levels(struct creative_blk *b, unsigned int mic_boost)
 {
-	cap_level_step(b, false, 0, 99, AE9_F_PLUS_9, AE9_F_PLUS_9);
-	cap_level_step(b, true, 0, 99, AE9_F_PLUS_9, AE9_F_PLUS_9);
-	blk_send(b, AE9_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
+	cap_level_step(b, false, 0, 99, CREATIVE_F_PLUS_9, CREATIVE_F_PLUS_9);
+	cap_level_step(b, true, 0, 99, CREATIVE_F_PLUS_9, CREATIVE_F_PLUS_9);
+	blk_send(b, CREATIVE_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
 		 AC_AMP_SET_INPUT | AC_AMP_SET_LEFT | mic_boost);
-	blk_send(b, AE9_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
+	blk_send(b, CREATIVE_NID_MIC_XLR, AC_VERB_SET_AMP_GAIN_MUTE,
 		 AC_AMP_SET_INPUT | AC_AMP_SET_RIGHT | mic_boost);
 	pb_dac_level_step(b, false);
 	pb_dac_level_step(b, true);
-	blk_out_level(b, 0x03, false, 0, AE9_AMP_0DB);
-	blk_out_level(b, 0x03, true, 0, AE9_AMP_0DB);
-	blk_out_level(b, 0x04, false, 0, AE9_AMP_0DB);
-	blk_out_level(b, 0x04, true, 0, AE9_AMP_0DB);
+	blk_out_level(b, 0x03, false, 0, CREATIVE_AMP_0DB);
+	blk_out_level(b, 0x03, true, 0, CREATIVE_AMP_0DB);
+	blk_out_level(b, 0x04, false, 0, CREATIVE_AMP_0DB);
+	blk_out_level(b, 0x04, true, 0, CREATIVE_AMP_0DB);
 }
 
 /*
@@ -583,17 +583,17 @@ static void pb_levels(struct ae9_blk *b, unsigned int mic_boost)
  * 0x05's destination and rate, the I2S clocks, 6 channels for a 5.1
  * stream, the port map for headphones, the Mic Gain.
  */
-static void ae9_pb_start_block(struct creative_chip *chip, const struct ae9_pcm_rate *row,
+static void creative_pb_start_block(struct creative_chip *chip, const struct creative_pcm_rate *row,
 			       u16 format, bool six, bool hp)
 {
 	const char *what = hp ? "pcm_windows: playback start block (headphones)" :
 				"pcm_windows: playback start block";
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	pb_stream_setup(&b, row, format, six, hp);
-	if (row->route == AE9_ROUTE_SRC) {
-		pb_i2s_clocks(&b, AE9_I2S_CLK_48K, AE9_I2S_RATE_48K);
+	if (row->route == CREATIVE_ROUTE_SRC) {
+		pb_i2s_clocks(&b, CREATIVE_I2S_CLK_48K, CREATIVE_I2S_RATE_48K);
 		pb_src_setup(&b, row);
 	} else {
 		pb_i2s_clocks(&b, row->i2s_clk, row->i2s_rate);
@@ -601,7 +601,7 @@ static void ae9_pb_start_block(struct creative_chip *chip, const struct ae9_pcm_
 		creative_ae9_rt_direct_walk(chip, six ? 3 * row->ports : row->ports, six);
 		blk_begin(&b, chip);
 		what = "pcm_windows: playback start block, after the router";
-		blk_chipio_write(&b, AE9_RT_APPLY, 1);
+		blk_chipio_write(&b, CREATIVE_RT_APPLY, 1);
 	}
 	pb_stream_on(&b);
 	pb_levels(&b, chip->mic_boost);
@@ -612,7 +612,7 @@ static void ae9_pb_start_block(struct creative_chip *chip, const struct ae9_pcm_
  * The card's front DAC, an ESS ES9038Q2M, behind the CA0113: group 0x48
  * (the card's RCA out and the head unit's headphones). Its registers (ESS datasheet; docs/DECODED-SEQUENCES.md):
  */
-#define AE9_DAC_FRONT		0x48
+#define CREATIVE_DAC_FRONT		0x48
 #define ES9038_INPUT_SELECT	0x01	/* 0xc0 32-bit I2S, 0xc1 S/PDIF (on DATA2) */
 #define ES9038_SYNC_CONFIG	0x0a	/* bits 3:0 lock speed, bit 4 128 fs mode */
 #define ES9038_SPDIF_SELECT	0x0b	/* S/PDIF input: 0x20 = DATA2 */
@@ -624,7 +624,7 @@ static void ae9_pb_start_block(struct creative_chip *chip, const struct ae9_pcm_
 
 static void pb_dac(u8 (*cmds)[3], unsigned int *n, u8 reg, u8 val)
 {
-	cmds[*n][0] = AE9_DAC_FRONT;
+	cmds[*n][0] = CREATIVE_DAC_FRONT;
 	cmds[*n][1] = reg;
 	cmds[*n][2] = val;
 	(*n)++;
@@ -649,7 +649,7 @@ static void pb_dac(u8 (*cmds)[3], unsigned int *n, u8 reg, u8 val)
  * 2026-11-08 (25 of 25 captures: never a 0x00 write); it isn't sent.
  * Returns the number of commands the DAC didn't acknowledge (dsp.c).
  */
-static int ae9_pb_dac_start(struct creative_chip *chip, bool hp, bool fam441, u8 sync)
+static int creative_pb_dac_start(struct creative_chip *chip, bool hp, bool fam441, u8 sync)
 {
 	bool hp_mode = hp && !chip->lo_virt_phys;
 	u8 cmds[13][3];	/* 12, 13 for the 44.1 kHz family */
@@ -688,23 +688,23 @@ static int ae9_pb_dac_start(struct creative_chip *chip, bool hp, bool fam441, u8
  * (2026-11-04: no DSP input, half inputs, outputs to 0xff): 50 ms, inside
  * the block.
  */
-static void ae9_pb_stop_block(struct creative_chip *chip)
+static void creative_pb_stop_block(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
-	blk_stream_active_read(&b, AE9_STREAM_DIRECT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_stream_active_read(&b, CREATIVE_STREAM_DIRECT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_CONTROL, 0);
 	msleep(50);
-	blk_out_level(&b, AE9_NID_DAC, false, 0, AE9_AMP_0DB);
+	blk_out_level(&b, CREATIVE_NID_DAC, false, 0, CREATIVE_AMP_0DB);
 	blk_end(&b, "pcm_windows: playback stop block");
 }
 
 /*
  * A playback start at prepare (pcm.c, once per open, rate or format):
- * - rate: its row of ae9_pcm_rates (none: the 48 kHz one, the block as
+ * - rate: its row of creative_pcm_rates (none: the 48 kHz one, the block as
  *   captured, with a warning);
  * - Direct Mode off, a full start block already run (and no switch to DSP
  *   mode pending): Windows' start is only converter 0x02's format and bind
@@ -714,7 +714,7 @@ static void ae9_pb_stop_block(struct creative_chip *chip)
  * - Direct Mode, the first start since the load or the last DSP mode: no
  *   DSP route may feed a DAC port (the router keeps an earlier load's
  *   until power-off): swept (core.c);
- * - the start block (ae9_pb_start_block()); a 5.1 stream in Direct Mode up
+ * - the start block (creative_pb_start_block()); a 5.1 stream in Direct Mode up
  *   to 192 kHz gets 6 channels and its router slots (not for the DSP-mode
  *   lead-in: one started that way left the DSP with only the front pair
  *   after the switch, 2026-11-04; this said up to 96 kHz until 2026-11-05,
@@ -726,18 +726,18 @@ static void ae9_pb_stop_block(struct creative_chip *chip)
  *   inactive or half-built router entries, silence or crunched audio); the
  *   live switch from a running direct stream works every time.
  */
-static void ae9_pb_start(struct creative_chip *chip, unsigned int rate, u16 format)
+static void creative_pb_start(struct creative_chip *chip, unsigned int rate, u16 format)
 {
 	bool hp = chip->hu_output;
 	unsigned int r = 1;	/* the 48 kHz row: the block as captured */
-	const struct ae9_pcm_rate *row;
+	const struct creative_pcm_rate *row;
 	unsigned int i;
 	bool six;
 
-	for (i = 0; i < ARRAY_SIZE(ae9_pcm_rates); i++)
-		if (ae9_pcm_rates[i].rate == rate)
+	for (i = 0; i < ARRAY_SIZE(creative_pcm_rates); i++)
+		if (creative_pcm_rates[i].rate == rate)
 			r = i;
-	row = &ae9_pcm_rates[r];
+	row = &creative_pcm_rates[r];
 	if (rate && row->rate != rate)
 		dev_warn(chip->dev, "pcm_rates: no setup for %u Hz, using 48 kHz\n", rate);
 	if (!chip->fx.direct && chip->dsp_primed && !chip->dsp_switch_pending) {
@@ -746,12 +746,12 @@ static void ae9_pb_start(struct creative_chip *chip, unsigned int rate, u16 form
 		return;
 	}
 	if (dac_start_skip && chip->dac_start_key == ((r + 1) | hp << 8)) {
-		ae9_dbg(chip, "dac_start_skip: DAC already set for %u Hz, start commands skipped\n",
+		creative_dbg(chip, "dac_start_skip: DAC already set for %u Hz, start commands skipped\n",
 			row->rate);
 	} else {
 		/* the key only when every command got through (dsp.c sent a
 		 * refused one once more): else the next start sends them all */
-		if (!ae9_pb_dac_start(chip, hp, row->route == AE9_ROUTE_SRC, row->dac0a))
+		if (!creative_pb_dac_start(chip, hp, row->route == CREATIVE_ROUTE_SRC, row->dac0a))
 			chip->dac_start_key = (r + 1) | hp << 8;
 	}
 	six = (format & 0xf) == 5 && row->ports <= 8 && chip->fx.direct;
@@ -762,9 +762,9 @@ static void ae9_pb_start(struct creative_chip *chip, unsigned int rate, u16 form
 	if (row->rate != 48000)
 		dev_info(chip->dev, "pcm_rates: playback at %u Hz, format 0x%04x (%s, rate code 0x%02x)\n",
 			 row->rate, format,
-			 row->route == AE9_ROUTE_SRC ? "via the S/PDIF transmitter" : "direct",
+			 row->route == CREATIVE_ROUTE_SRC ? "via the S/PDIF transmitter" : "direct",
 			 row->cp_code);
-	ae9_pb_start_block(chip, row, format, six, hp);
+	creative_pb_start_block(chip, row, format, six, hp);
 	chip->dsp_primed = true;
 	if (!chip->fx.direct)
 		chip->dsp_switch_pending = true;
@@ -781,10 +781,10 @@ void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
 	if (!chip->corb_buf)
 		return;
 	if (start) {
-		ae9_pb_start(chip, rate, format);
+		creative_pb_start(chip, rate, format);
 		return;
 	}
-	ae9_pb_stop_block(chip);
+	creative_pb_stop_block(chip);
 	creative_fx_unmute(chip);	/* Windows: and stop */
 }
 
@@ -796,7 +796,7 @@ void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
  * Windows' Direct Mode switch (capture 6, vm_capture_coldboot_20261103_233115;
  * capture 5, 22:56:39, with music playing; WINDOWS-CAPTURE-ANALYSIS §38) and
  * the blocks the driver adds around it. core.c's creative_ae9_dsp_mode() and
- * ae9_dsp_mode_start() decide when (Direct Mode off or on, a stream's start in
+ * creative_dsp_mode_start() decide when (Direct Mode off or on, a stream's start in
  * DSP mode, stream 0x18's count, the drains, the format check) and keep the
  * state; these are the blocks they send, each one replay_mutex section where
  * the driver's lists were (until 2026-11-16, replayed by
@@ -812,7 +812,7 @@ void creative_ae9_playback_seq(struct creative_chip *chip, bool start,
  * the driver's own blocks select a stream in (mainline and Windows take it
  * only for an id above 31 or a value above 7: blk_ctl_param())
  */
-static void blk_ctl_param_ex(struct ae9_blk *b, u8 id, u8 val)
+static void blk_ctl_param_ex(struct creative_blk *b, u8 id, u8 val)
 {
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_STATUS, 0);
 	blk_send(b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, id);
@@ -821,10 +821,10 @@ static void blk_ctl_param_ex(struct ae9_blk *b, u8 id, u8 val)
 
 /*
  * The selected stream stopped (its control 0), then the wait while the 8051
- * tears its routes down (Windows' 48 ms; see ae9_pb_stop_block()): 50 ms,
+ * tears its routes down (Windows' 48 ms; see creative_pb_stop_block()): 50 ms,
  * inside the block, whether the stop was answered or not
  */
-static void blk_stream_stop(struct ae9_blk *b)
+static void blk_stream_stop(struct creative_blk *b)
 {
 	blk_ctl_param(b, CONTROL_PARAM_STREAM_CONTROL, 0);
 	msleep(50);
@@ -835,7 +835,7 @@ static void blk_stream_stop(struct ae9_blk *b)
  * (tl_i2s_pins(): pin 4 MCLK, 3 BCLK, 5 LRCK, 0 SDO0, 2 SDO1, pin 1
  * function 0xe; the ASI clock pin select 0x51 = 0xdb)
  */
-static void blk_i2s_pins(struct ae9_blk *b)
+static void blk_i2s_pins(struct creative_blk *b)
 {
 	blk_pll_pmu_write(b, 0x44, 0xc8);
 	blk_pll_pmu_write(b, 0x43, 0xcc);
@@ -859,25 +859,25 @@ static void blk_i2s_pins(struct ae9_blk *b)
  */
 static void dm_route_dsp(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
-	blk_stream_active_read(&b, AE9_STREAM_DIRECT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DIRECT);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_stream_active_read(&b, CREATIVE_STREAM_DIRECT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DIRECT);
 	blk_stream_stop(&b);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_HOST);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_HOST);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_HOST);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, 0);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, AE9_CP_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, AE9_CP_FRONT_DAC);
-	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, AE9_CP_FRONT_DAC);
-	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, AE9_SR_96000);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_SOURCE_CONN, CREATIVE_CP_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_DEST_CONN, CREATIVE_CP_FRONT_DAC);
+	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_ID, CREATIVE_CP_FRONT_DAC);
+	blk_ctl_param(&b, CONTROL_PARAM_CONN_POINT_SR, CREATIVE_SR_96000);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAMS_CHANNELS, 6);
-	blk_stream_active_read(&b, AE9_STREAM_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
+	blk_stream_active_read(&b, CREATIVE_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAM_CONTROL, 1);
 	pb_i2s_clocks(&b, 0x0001f101, 0x00014004);
 	blk_end(&b, "SBX: DSP mode (host audio -> DSP -> DAC at 96 kHz)");
@@ -887,11 +887,11 @@ static void dm_route_dsp(struct creative_chip *chip)
  * One reference of a DSP stream given back (the driver's, not a Windows
  * list): the stream selected in the two-verb form, stopped, the 50 ms. The
  * 8051 counts a stream's enables and disables, never below 0, and tears
- * the stream down at 0 (see core.c's ae9_stream_drain()).
+ * the stream down at 0 (see core.c's creative_stream_drain()).
  */
 static void dm_stream_release(struct creative_chip *chip, u8 sid, const char *what)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_ctl_param_ex(&b, CONTROL_PARAM_STREAM_ID, sid);
@@ -905,7 +905,7 @@ static void dm_stream_release(struct creative_chip *chip, u8 sid, const char *wh
  */
 static void dm_i2s_pins(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_i2s_pins(&b);
@@ -924,7 +924,7 @@ static void dm_i2s_pins(struct creative_chip *chip)
  *   where it was;
  * - the front DAC follows the new I2S clock: Windows sends 48/01 and 48/0a
  *   right after the descriptors (captures 5 and 6), as every playback
- *   start does (ae9_pb_dac_start()): 0xc0 (32-bit I2S input) and 0x02 (the
+ *   start does (creative_pb_dac_start()): 0xc0 (32-bit I2S input) and 0x02 (the
  *   sync configuration, master mode), one list (one ca0113_mutex section);
  * - Windows' 17 ms between the descriptors and the pins (seq 10076): 20 ms;
  * - the I2S pins and ASI 0xf (dm_i2s_pins()).
@@ -932,13 +932,13 @@ static void dm_i2s_pins(struct creative_chip *chip)
 void creative_ae9_dsp_route_on(struct creative_chip *chip, bool release18)
 {
 	static const u8 relock[][3] = {
-		{ AE9_DAC_FRONT, ES9038_INPUT_SELECT, 0xc0 },
-		{ AE9_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02 },
+		{ CREATIVE_DAC_FRONT, ES9038_INPUT_SELECT, 0xc0 },
+		{ CREATIVE_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02 },
 	};
 
 	dm_route_dsp(chip);
 	if (release18)
-		dm_stream_release(chip, AE9_STREAM_DSP_OUT, "stream 0x18: already connected");
+		dm_stream_release(chip, CREATIVE_STREAM_DSP_OUT, "stream 0x18: already connected");
 	creative_dsp_ca0113_list_quiet(chip, relock, ARRAY_SIZE(relock));
 	msleep(20);
 	dm_i2s_pins(chip);
@@ -954,12 +954,12 @@ void creative_ae9_dsp_route_on(struct creative_chip *chip, bool release18)
  */
 void creative_ae9_dsp_route_off(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
-	blk_stream_active_read(&b, AE9_STREAM_DSP_OUT);
-	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_DSP_OUT);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_stream_active_read(&b, CREATIVE_STREAM_DSP_OUT);
+	blk_ctl_param(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_DSP_OUT);
 	blk_stream_stop(&b);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_STATUS, 0);
 	blk_end(&b, "SBX: direct mode (DSP stream 0x18 off)");
@@ -973,17 +973,17 @@ void creative_ae9_stream_release(struct creative_chip *chip, u8 sid)
 
 /*
  * Stream 0x05's channel count before a DSP-mode bind (ours, 2026-11-11; see
- * core.c ae9_dsp_mode_start()): the stream selected in the two-verb form,
+ * core.c creative_dsp_mode_start()): the stream selected in the two-verb form,
  * its channels (6 for a 5.1 stream, as Windows' DSP-mode streams, capture 6;
  * else 2), a ChipIO status read (sent, its answer not used). A parameter
  * only: no routing happens at this write.
  */
 void creative_ae9_dsp_in_channels(struct creative_chip *chip, u16 format)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_ctl_param_ex(&b, CONTROL_PARAM_STREAM_ID, AE9_STREAM_HOST);
+	blk_ctl_param_ex(&b, CONTROL_PARAM_STREAM_ID, CREATIVE_STREAM_HOST);
 	blk_ctl_param(&b, CONTROL_PARAM_STREAMS_CHANNELS, (format & 0xf) == 5 ? 6 : 2);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_STATUS, 0);
 	blk_end(&b, "SBX: DSP input stream 0x05 channels");
@@ -999,37 +999,37 @@ void creative_ae9_dsp_in_channels(struct creative_chip *chip, u16 format)
  */
 void creative_ae9_dsp_bind(struct creative_chip *chip, u16 format)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_HIC_READ_DATA, 0);
 	blk_chipio_write(&b, 0x18b008, 0x000000f0);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
 	blk_end(&b, "SBX: playback start in DSP mode");
 }
 
 /*
- * The format check's repair (ours, 2026-11-07; core.c ae9_dsp_mode_start():
+ * The format check's repair (ours, 2026-11-07; core.c creative_dsp_mode_start():
  * the router chip kept the previous stream's format): converter 0x02
  * unbound; once the 8051's queue is idle, its format and the bind again
  */
 void creative_ae9_dsp_unbind(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	blk_end(&b, "SBX: unbind (format repair)");
 }
 
 void creative_ae9_dsp_rebind(struct creative_chip *chip, u16 format)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_STREAM_FORMAT, format);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, CREATIVE_PCM_STREAM_TAG << 4);
 	blk_end(&b, "SBX: bind again (format repair)");
 }
 
@@ -1042,11 +1042,11 @@ void creative_ae9_dsp_rebind(struct creative_chip *chip, u16 format)
  * DACs' reset/enable, 1 DSD mode, 2 unknown, 3 the surround outputs' enable,
  * 4 the card's LED, 5 the head unit's power; docs/DECODED-SEQUENCES.md)
  */
-#define AE9_BAR2_GPIO		0x320
+#define CREATIVE_BAR2_GPIO		0x320
 
 static void hu_gpio(struct creative_chip *chip, u8 pin, bool on)
 {
-	creative_ext_writew(chip, AE9_BAR2_GPIO, (on ? 0x100 : 0) | pin);
+	creative_ext_writew(chip, CREATIVE_BAR2_GPIO, (on ? 0x100 : 0) | pin);
 }
 
 /* One DAC command, as a list of its own (dsp.c: its own ca0113_mutex section, 4 ms settle) */
@@ -1077,13 +1077,13 @@ static const struct ae9_hu_frame hu_blink_off = { 7, { 0xf0, 0x21, 0x03, 0x02, 0
  * The DSP's output mute (module 0x96, speaker tuning mute 0x3a): 1.0 while
  * Windows switches, 0 after
  */
-static void sw_dsp_mute(struct ae9_blk *b, bool on)
+static void sw_dsp_mute(struct creative_blk *b, bool on)
 {
-	blk_scp_set(b, 0x96, 0x3a, on ? AE9_F_ONE : 0);
+	blk_scp_set(b, 0x96, 0x3a, on ? CREATIVE_F_ONE : 0);
 }
 
 /* the DSP speaker volume's update (module 0x32 req 2) */
-static void sw_dsp_vol_update(struct ae9_blk *b)
+static void sw_dsp_vol_update(struct creative_blk *b)
 {
 	blk_scp_set(b, 0x32, 0x02, 0);
 }
@@ -1095,11 +1095,11 @@ static void sw_dsp_vol_update(struct ae9_blk *b)
  * speaker EQ's bypass attenuation 0 (0x8f req 1), no speaker EQ (0x96 req
  * 0x1f), bass redirect off (0x96 req 0x15)
  */
-static void sw_dsp_output(struct ae9_blk *b)
+static void sw_dsp_output(struct creative_blk *b)
 {
-	blk_scp_set(b, 0x80, 0x04, AE9_F_EIGHT);
-	blk_scp_set(b, 0x96, 0x19, AE9_F_HALF);
-	blk_scp_set(b, 0x96, 0x17, AE9_F_EIGHTY);
+	blk_scp_set(b, 0x80, 0x04, CREATIVE_F_EIGHT);
+	blk_scp_set(b, 0x96, 0x19, CREATIVE_F_HALF);
+	blk_scp_set(b, 0x96, 0x17, CREATIVE_F_EIGHTY);
 	blk_scp_set(b, 0x96, 0x18, 0);
 	blk_scp_set(b, 0x8f, 0x01, 0);
 	blk_scp_set(b, 0x96, 0x1f, 0);
@@ -1114,11 +1114,11 @@ static void sw_dsp_output(struct ae9_blk *b)
  */
 static void sw_begin(struct creative_chip *chip, u8 map, const char *what)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	sw_dsp_mute(&b, true);
-	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, AE9_CTL_PARAM_DAC2PORT);
+	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, CREATIVE_CTL_PARAM_DAC2PORT);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, map);
 	blk_end(&b, what);
 }
@@ -1126,7 +1126,7 @@ static void sw_begin(struct creative_chip *chip, u8 map, const char *what)
 /* DAC 48/1d: 0x80 (GPIO2 inverted: the card's RCA out muted) for the headphones, 0x40 */
 static void sw_gpio_invert(struct creative_chip *chip, bool hp)
 {
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_GPIO_INVERT, hp ? 0x80 : 0x40);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_GPIO_INVERT, hp ? 0x80 : 0x40);
 }
 
 /* the head unit's headphone jack on or off: set its register 2, value, mask 0x40 (bit 6) */
@@ -1142,34 +1142,34 @@ static void sw_jack(struct creative_chip *chip, bool on)
 /* Windows' per-output THD compensation table: 5 bytes, C3's high byte 1 in headphone mode */
 static void sw_thd(struct creative_chip *chip, bool hp)
 {
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_THD_BYPASS, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_THD_C2, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_THD_C2 + 1, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_THD_C3, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_THD_C3 + 1, hp ? 0x01 : 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_THD_BYPASS, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_THD_C2, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_THD_C2 + 1, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_THD_C3, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_THD_C3 + 1, hp ? 0x01 : 0x00);
 }
 
 /* the master trim at 0 dB (0x7fffffff, low byte first) */
 static void sw_trim_0db(struct creative_chip *chip)
 {
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
 }
 
 /* one converter channel at 0 dB, as a block of its own */
 static void sw_level(struct creative_chip *chip, u8 nid, bool right, const char *what)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_out_level(&b, nid, right, 0, AE9_AMP_0DB);
+	blk_out_level(&b, nid, right, 0, CREATIVE_AMP_0DB);
 	blk_end(&b, what);
 }
 
 /* the line out's pins: EAPD off, pin 0x0b off, pin 0x0f off or out with its headphone amp */
-static void sw_line_pins(struct ae9_blk *b, bool on)
+static void sw_line_pins(struct creative_blk *b, bool on)
 {
 	blk_send(b, 0x0b, AC_VERB_SET_EAPD_BTLENABLE, 0);
 	blk_send(b, 0x0b, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
@@ -1193,7 +1193,7 @@ static void sw_line_pins(struct ae9_blk *b, bool on)
 static void sw_to_hp(struct creative_chip *chip)
 {
 	const char *what = "head unit: switch to headphones";
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	sw_begin(chip, 0xa1, what);
 	sw_gpio_invert(chip, true);
@@ -1201,25 +1201,25 @@ static void sw_to_hp(struct creative_chip *chip)
 	sw_thd(chip, true);
 
 	blk_begin(&b, chip);
-	blk_out_level(&b, AE9_NID_DAC, false, 0, AE9_AMP_0DB);
+	blk_out_level(&b, CREATIVE_NID_DAC, false, 0, CREATIVE_AMP_0DB);
 	sw_dsp_vol_update(&b);
 	blk_end(&b, what);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
-	sw_level(chip, AE9_NID_DAC, true, what);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
+	sw_level(chip, CREATIVE_NID_DAC, true, what);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
 	sw_level(chip, 0x03, false, what);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
 	sw_level(chip, 0x03, true, what);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
 
 	blk_begin(&b, chip);
 	sw_line_pins(&b, false);
-	blk_out_level(&b, 0x04, false, 0, AE9_AMP_0DB);
+	blk_out_level(&b, 0x04, false, 0, CREATIVE_AMP_0DB);
 	blk_end(&b, what);
 	hu_gpio(chip, 3, false);
 	blk_begin(&b, chip);
 	blk_send(&b, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
-	blk_out_level(&b, 0x04, true, 0, AE9_AMP_0DB);
+	blk_out_level(&b, 0x04, true, 0, CREATIVE_AMP_0DB);
 	blk_end(&b, what);
 	hu_frame(chip, &hu_blink_off);
 
@@ -1245,7 +1245,7 @@ static void sw_to_hp(struct creative_chip *chip)
  */
 static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	sw_begin(chip, lo_virt ? 0xa1 : 0xa4, what);
 	sw_gpio_invert(chip, false);
@@ -1262,16 +1262,16 @@ static void sw_to_sp(struct creative_chip *chip, bool lo_virt, const char *what)
 	}
 	blk_send(&b, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, AC_PINCTL_HP_EN | AC_PINCTL_OUT_EN);
 	sw_dsp_output(&b);
-	blk_out_level(&b, AE9_NID_DAC, false, 0, AE9_AMP_0DB);
+	blk_out_level(&b, CREATIVE_NID_DAC, false, 0, CREATIVE_AMP_0DB);
 	sw_dsp_vol_update(&b);
 	sw_dsp_mute(&b, false);
-	blk_out_level(&b, AE9_NID_DAC, true, 0, AE9_AMP_0DB);
+	blk_out_level(&b, CREATIVE_NID_DAC, true, 0, CREATIVE_AMP_0DB);
 	sw_dsp_vol_update(&b);
-	blk_out_level(&b, 0x03, false, 0, AE9_AMP_0DB);
-	blk_out_level(&b, 0x03, true, 0, AE9_AMP_0DB);
+	blk_out_level(&b, 0x03, false, 0, CREATIVE_AMP_0DB);
+	blk_out_level(&b, 0x03, true, 0, CREATIVE_AMP_0DB);
 	sw_dsp_mute(&b, false);
-	blk_out_level(&b, 0x04, false, 0, AE9_AMP_0DB);
-	blk_out_level(&b, 0x04, true, 0, AE9_AMP_0DB);
+	blk_out_level(&b, 0x04, false, 0, CREATIVE_AMP_0DB);
+	blk_out_level(&b, 0x04, true, 0, CREATIVE_AMP_0DB);
 	blk_end(&b, what);
 	hu_frame(chip, &hu_blink_off);
 }
@@ -1322,11 +1322,11 @@ void creative_ae9_out_jack(struct creative_chip *chip, bool lo)
 {
 	const char *what = lo ? "head unit: headphone mode to the card's RCA out" :
 				"head unit: headphone mode to the headphone jack";
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	sw_gpio_invert(chip, !lo);
 	blk_begin(&b, chip);
-	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, AE9_CTL_PARAM_DAC2PORT);
+	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, CREATIVE_CTL_PARAM_DAC2PORT);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_VALUE_SET, 0xa1);
 	blk_end(&b, what);
 	sw_jack(chip, !lo);
@@ -1351,7 +1351,7 @@ void creative_ae9_out_jack(struct creative_chip *chip, bool lo)
 #define ES9038_SOFT_START	0x0e
 #define ES9038_VOLUME_L		0x0f	/* 0.5 dB steps, 0xff = -127.5 dB */
 #define ES9038_VOLUME_R		0x10
-#define AE9_DAC_REAR		0x49
+#define CREATIVE_DAC_REAR		0x49
 #define SABRE9006_VOLUME(ch)	(ch)	/* channels 0-7, 0.5 dB steps */
 #define SABRE9006_MODE_CTL	0x0a	/* bit 0: mute all (0x07 muted, 0x06 not) */
 #define SABRE9006_VOLUME_CONFIG	0x10
@@ -1363,8 +1363,8 @@ static const struct ae9_hu_frame hu_stop = { 6, { 0xf0, 0x52, 0x02, 0xcc, 0xdd, 
 /* both DACs muted: the front one (48/07 bit 0, with the filter bits) and the rear one */
 static void pd_dacs_mute(struct creative_chip *chip)
 {
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_FILTER_MUTE, 0x01);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_FILTER_MUTE, 0x01);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
 }
 
 /*
@@ -1374,7 +1374,7 @@ static void pd_dacs_mute(struct creative_chip *chip)
  */
 static void pd_stop(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	hu_frame(chip, &hu_stop);
 	blk_begin(&b, chip);
@@ -1391,7 +1391,7 @@ static void pd_stop(struct creative_chip *chip)
  */
 static void pd_stream_0c_off(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_send(&b, WIDGET_CHIP_CTRL, VENDOR_CHIPIO_PARAM_EX_ID_SET, CONTROL_PARAM_STREAM_ID);
@@ -1411,30 +1411,30 @@ static void pd_stream_0c_off(struct creative_chip *chip)
  */
 static void pd_power_down(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	hu_gpio(chip, 1, false);
 	blk_begin(&b, chip);
-	blk_send(&b, WIDGET_CHIP_CTRL, AE9_VERB_CHIPIO_PMU_BIT, 0x83);
+	blk_send(&b, WIDGET_CHIP_CTRL, CREATIVE_VERB_CHIPIO_PMU_BIT, 0x83);
 	blk_end(&b, "shutdown: power-down");
 	pd_dacs_mute(chip);
 	pd_dacs_mute(chip);
 	hu_gpio(chip, 4, false);
 	hu_gpio(chip, 5, false);
 	hu_gpio(chip, 3, false);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x00);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_VOLUME_L, 0xff);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_VOLUME_R, 0xff);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_FILTER_MUTE, 0x01);
-	hu_dac(chip, AE9_DAC_FRONT, ES9038_SOFT_START, 0x0a);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_VOLUME(2), 0xff);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_VOLUME(4), 0xff);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_VOLUME(3), 0xff);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_VOLUME(5), 0xff);
-	hu_dac(chip, AE9_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x00);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_VOLUME_L, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_VOLUME_R, 0xff);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_FILTER_MUTE, 0x01);
+	hu_dac(chip, CREATIVE_DAC_FRONT, ES9038_SOFT_START, 0x0a);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_VOLUME(2), 0xff);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_VOLUME(4), 0xff);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_VOLUME(3), 0xff);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_VOLUME(5), 0xff);
+	hu_dac(chip, CREATIVE_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
 	hu_gpio(chip, 0, false);
 }
 
@@ -1452,11 +1452,11 @@ static void pd_power_down(struct creative_chip *chip)
 static void pd_codecs_d3(struct creative_chip *chip, bool cold)
 {
 	const char *what = cold ? "shutdown: codecs to D3cold" : "shutdown: codecs to D3hot";
-	u8 d3 = cold ? AE9_PWRST_D3COLD : AC_PWRST_D3;
-	struct ae9_blk b;
+	u8 d3 = cold ? CREATIVE_PWRST_D3COLD : AC_PWRST_D3;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send_c2(&b, AE9_NID_AFG, AC_VERB_SET_POWER_STATE, d3);
+	blk_send_c2(&b, CREATIVE_NID_AFG, AC_VERB_SET_POWER_STATE, d3);
 	blk_send(&b, 0x11, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	blk_send(&b, 0x12, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	blk_send_c2(&b, 0x05, AC_VERB_SET_DIGI_CONVERT_3, 0);
@@ -1471,8 +1471,8 @@ static void pd_codecs_d3(struct creative_chip *chip, bool cold)
 	blk_send_c2(&b, 0x11, AC_VERB_SET_POWER_STATE, AC_PWRST_D3);
 	blk_send(&b, 0x0f, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
 	blk_send(&b, 0x10, AC_VERB_SET_PIN_WIDGET_CONTROL, 0);
-	blk_send(&b, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_LO, 0x00);
-	blk_send(&b, AE9_NID_AFG, AE9_VERB_SET_NODE_WORD_HI, 0x53);
+	blk_send(&b, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_LO, 0x00);
+	blk_send(&b, CREATIVE_NID_AFG, CREATIVE_VERB_SET_NODE_WORD_HI, 0x53);
 	blk_end(&b, what);
 	/*
 	 * GPIO pin 0 has been low since pd_power_down(): the DACs are in reset
@@ -1484,7 +1484,7 @@ static void pd_codecs_d3(struct creative_chip *chip, bool cold)
 	pd_dacs_mute(chip);
 	chip->dac_i2c.expect = false;
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_AFG, AC_VERB_SET_POWER_STATE, d3);
+	blk_send(&b, CREATIVE_NID_AFG, AC_VERB_SET_POWER_STATE, d3);
 	blk_end(&b, what);
 }
 
@@ -1507,7 +1507,7 @@ static void pd_codecs_d3(struct creative_chip *chip, bool cold)
  */
 void creative_ae9_power_down(struct creative_chip *chip, bool cold)
 {
-	AE9_HOOK(chip, power_down, chip, cold);
+	CREATIVE_HOOK(chip, power_down, chip, cold);
 	pd_stop(chip);
 	if (creative_ae9_streams_drain(chip, "shutdown") < 0)
 		pd_stream_0c_off(chip);
@@ -1526,31 +1526,31 @@ void creative_ae9_power_down(struct creative_chip *chip, bool cold)
  * writes #2480-2842): 333 steps, each a DAC command, a BAR2 write or a
  * head-unit frame. The driver checks before each step that the card is still
  * on the bus (an ASMedia-bridge card went quiet here, bugzilla 219552 round
- * 3c) and names the step it stopped at; struct ae9_post counts them (and
- * checks the count at the end against AE9_POST_STEPS, the number its log
+ * 3c) and names the step it stopped at; struct creative_post counts them (and
+ * checks the count at the end against CREATIVE_POST_STEPS, the number its log
  * line prints).
  */
-#define AE9_POST_STEPS		333
+#define CREATIVE_POST_STEPS		333
 
 /* BAR2 registers of the set-up (docs/DECODED-SEQUENCES.md) */
-#define AE9_BAR2_PIN_FN		0x100	/* bits 3:0: pins 4-7 alternate function (1) or GPIO (0) */
-#define AE9_BAR2_CA0113_CMD	0x20c	/* the CA0113 command register (dsp.c ca0113_cmd()) */
-#define AE9_BAR2_GPIO_OE	0x304	/* GPIO output enable, a bit per pin */
-#define AE9_BAR2_I2C_CON	0x800	/* the DACs' I2C master (Synopsys DW_apb_i2c): IC_CON */
-#define AE9_BAR2_I2C_TAR	0x804	/* IC_TAR: the DAC's address = the CA0113 group */
-#define AE9_BAR2_I2C_ENABLE	0x86c	/* IC_ENABLE */
-#define AE9_BAR2_UART_DATA	0xc00	/* the head unit's UART (DW_apb_uart): data; divisor low */
-#define AE9_BAR2_UART_IER	0xc04	/* interrupt enable; divisor high */
-#define AE9_BAR2_UART_LSR	0xc14	/* line status: bit 0 = a byte received */
-#define AE9_BAR2_UART_LCR	0xc0c	/* line control: bit 7 = divisor latch */
+#define CREATIVE_BAR2_PIN_FN		0x100	/* bits 3:0: pins 4-7 alternate function (1) or GPIO (0) */
+#define CREATIVE_BAR2_CA0113_CMD	0x20c	/* the CA0113 command register (dsp.c ca0113_cmd()) */
+#define CREATIVE_BAR2_GPIO_OE	0x304	/* GPIO output enable, a bit per pin */
+#define CREATIVE_BAR2_I2C_CON	0x800	/* the DACs' I2C master (Synopsys DW_apb_i2c): IC_CON */
+#define CREATIVE_BAR2_I2C_TAR	0x804	/* IC_TAR: the DAC's address = the CA0113 group */
+#define CREATIVE_BAR2_I2C_ENABLE	0x86c	/* IC_ENABLE */
+#define CREATIVE_BAR2_UART_DATA	0xc00	/* the head unit's UART (DW_apb_uart): data; divisor low */
+#define CREATIVE_BAR2_UART_IER	0xc04	/* interrupt enable; divisor high */
+#define CREATIVE_BAR2_UART_LSR	0xc14	/* line status: bit 0 = a byte received */
+#define CREATIVE_BAR2_UART_LCR	0xc0c	/* line control: bit 7 = divisor latch */
 
 /*
  * the head unit's first frame: up to ~1 s of tries, 100 ms apart (a card
  * without a head unit pays this once at load)
  */
-#define AE9_HU_FIRST_TRIES	10
+#define CREATIVE_HU_FIRST_TRIES	10
 
-struct ae9_post {
+struct creative_post {
 	struct creative_chip *chip;
 	unsigned int step;		/* steps sent */
 	char type;			/* the last one: 'C' DAC command, 'W' write, 'S' frame */
@@ -1561,7 +1561,7 @@ struct ae9_post {
 };
 
 /* the next step may go: false once the card is gone (said once, naming the step) */
-static bool post_step(struct ae9_post *p, char type, u16 off, u32 val)
+static bool post_step(struct creative_post *p, char type, u16 off, u32 val)
 {
 	if (p->gone)
 		return false;
@@ -1574,7 +1574,7 @@ static bool post_step(struct ae9_post *p, char type, u16 off, u32 val)
 		}
 		dev_err(p->chip->dev,
 			"post_windows: card gone before step %u of %u; last step sent: %c 0x%x = 0x%x\n",
-			p->step + 1, AE9_POST_STEPS, p->type, p->off, p->val);
+			p->step + 1, CREATIVE_POST_STEPS, p->type, p->off, p->val);
 		return false;
 	}
 	p->step++;
@@ -1585,7 +1585,7 @@ static bool post_step(struct ae9_post *p, char type, u16 off, u32 val)
 }
 
 /* a DAC command step */
-static void post_dac(struct ae9_post *p, u8 group, u8 reg, u8 val)
+static void post_dac(struct creative_post *p, u8 group, u8 reg, u8 val)
 {
 	if (!post_step(p, 'C', group, reg << 8 | val))
 		return;
@@ -1594,7 +1594,7 @@ static void post_dac(struct ae9_post *p, u8 group, u8 reg, u8 val)
 }
 
 /* BAR2 write steps: 8, 16, 32 bits */
-static void post_write8(struct ae9_post *p, u16 off, u8 val)
+static void post_write8(struct creative_post *p, u16 off, u8 val)
 {
 	if (!post_step(p, 'W', off, val))
 		return;
@@ -1602,7 +1602,7 @@ static void post_write8(struct ae9_post *p, u16 off, u8 val)
 	p->writes++;
 }
 
-static void post_write32(struct ae9_post *p, u16 off, u32 val)
+static void post_write32(struct creative_post *p, u16 off, u32 val)
 {
 	if (!post_step(p, 'W', off, val))
 		return;
@@ -1611,13 +1611,13 @@ static void post_write32(struct ae9_post *p, u16 off, u32 val)
 }
 
 /* a GPIO step (16 bits, as hu_gpio()) */
-static void post_gpio(struct ae9_post *p, u8 pin, bool on)
+static void post_gpio(struct creative_post *p, u8 pin, bool on)
 {
 	u16 val = (on ? 0x100 : 0) | pin;
 
-	if (!post_step(p, 'W', AE9_BAR2_GPIO, val))
+	if (!post_step(p, 'W', CREATIVE_BAR2_GPIO, val))
 		return;
-	creative_ext_writew(p->chip, AE9_BAR2_GPIO, val);
+	creative_ext_writew(p->chip, CREATIVE_BAR2_GPIO, val);
 	p->writes++;
 }
 
@@ -1631,8 +1631,8 @@ static unsigned int hu_drain(struct creative_chip *chip)
 {
 	unsigned int n = 0;
 
-	while (n < 64 && (creative_ext_readl(chip, AE9_BAR2_UART_LSR) & 0x01)) {
-		creative_ext_readl(chip, AE9_BAR2_UART_DATA);
+	while (n < 64 && (creative_ext_readl(chip, CREATIVE_BAR2_UART_LSR) & 0x01)) {
+		creative_ext_readl(chip, CREATIVE_BAR2_UART_DATA);
 		n++;
 	}
 	return n;
@@ -1649,7 +1649,7 @@ static unsigned int hu_drain(struct creative_chip *chip)
  * a reply is remembered (its number and command, the first 8: debugfs
  * "state"). Returns whether the step went.
  */
-static bool post_frame(struct ae9_post *p, const struct ae9_hu_frame *f)
+static bool post_frame(struct creative_post *p, const struct ae9_hu_frame *f)
 {
 	struct creative_chip *chip = p->chip;
 	int n;
@@ -1667,7 +1667,7 @@ static bool post_frame(struct ae9_post *p, const struct ae9_hu_frame *f)
 	if (!p->frames && n < 0) {
 		unsigned int tries = 1;
 
-		while (n < 0 && tries < AE9_HU_FIRST_TRIES) {
+		while (n < 0 && tries < CREATIVE_HU_FIRST_TRIES) {
 			msleep(100);
 			n = hu_frame(chip, f);
 			tries++;
@@ -1781,11 +1781,11 @@ const struct ae9_hu_frame *const creative_ae9_hu_poll[] = {
 };
 
 /* every user loops to the count: a frame left out would be a NULL one */
-static_assert(ARRAY_SIZE(creative_ae9_hu_poll) == AE9_HU_POLL_FRAMES);
+static_assert(ARRAY_SIZE(creative_ae9_hu_poll) == CREATIVE_HU_POLL_FRAMES);
 
 /* the poll's frames 1-4: the marker read with its unlock and relock */
-#define AE9_HU_POLL_MARKER	1
-#define AE9_HU_POLL_MARKER_N	4
+#define CREATIVE_HU_POLL_MARKER	1
+#define CREATIVE_HU_POLL_MARKER_N	4
 
 /*
  * Steps 1-37 (#2480-): the front DAC's speaker THD table, the master trim
@@ -1796,39 +1796,39 @@ static_assert(ARRAY_SIZE(creative_ae9_hu_poll) == AE9_HU_POLL_FRAMES);
  * GPIO pin 5 on (the head unit's power); both DACs muted; pin 2 off, DAC
  * 48/1d = 0x40, pin 3 on, pin 1 off
  */
-static void post_gpio_i2c(struct ae9_post *p)
+static void post_gpio_i2c(struct creative_post *p)
 {
 	unsigned int i;
 
-	post_dac(p, AE9_DAC_FRONT, ES9038_THD_BYPASS, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_THD_C2, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_THD_C2 + 1, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_THD_C3, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_THD_C3 + 1, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
-	post_dac(p, AE9_DAC_FRONT, ES9038_GPIO_INVERT, 0x80);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_THD_BYPASS, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_THD_C2, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_THD_C2 + 1, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_THD_C3, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_THD_C3 + 1, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_GPIO_INVERT, 0x80);
 	post_gpio(p, 3, true);
 	post_gpio(p, 3, true);
 	for (i = 0; i < 4; i++)
-		post_write8(p, AE9_BAR2_GPIO_OE, 0xff);
+		post_write8(p, CREATIVE_BAR2_GPIO_OE, 0xff);
 	for (i = 0; i < 4; i++) {
-		post_write8(p, AE9_BAR2_PIN_FN, 0x00);
-		post_write8(p, AE9_BAR2_GPIO_OE, 0xff);
+		post_write8(p, CREATIVE_BAR2_PIN_FN, 0x00);
+		post_write8(p, CREATIVE_BAR2_GPIO_OE, 0xff);
 	}
-	post_write32(p, AE9_BAR2_I2C_ENABLE, 0);
-	post_write32(p, AE9_BAR2_I2C_CON, 0x6b);
-	post_write32(p, AE9_BAR2_I2C_ENABLE, 1);
-	post_write32(p, AE9_BAR2_I2C_CON, 0x6b);
-	post_write32(p, AE9_BAR2_I2C_TAR, AE9_DAC_FRONT);
-	post_write32(p, AE9_BAR2_CA0113_CMD, 0x00800005);
+	post_write32(p, CREATIVE_BAR2_I2C_ENABLE, 0);
+	post_write32(p, CREATIVE_BAR2_I2C_CON, 0x6b);
+	post_write32(p, CREATIVE_BAR2_I2C_ENABLE, 1);
+	post_write32(p, CREATIVE_BAR2_I2C_CON, 0x6b);
+	post_write32(p, CREATIVE_BAR2_I2C_TAR, CREATIVE_DAC_FRONT);
+	post_write32(p, CREATIVE_BAR2_CA0113_CMD, 0x00800005);
 	post_gpio(p, 5, true);
-	post_dac(p, AE9_DAC_FRONT, ES9038_FILTER_MUTE, 0x81);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_FILTER_MUTE, 0x81);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
 	post_gpio(p, 2, false);
-	post_dac(p, AE9_DAC_FRONT, ES9038_GPIO_INVERT, 0x40);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_GPIO_INVERT, 0x40);
 	post_gpio(p, 3, true);
 	post_gpio(p, 1, false);
 }
@@ -1842,36 +1842,36 @@ static void post_gpio_i2c(struct ae9_post *p)
  * rear DAC (SABRE9006A): master trim ff ff 00 70 (-1.16 dB), channels 0, 1,
  * 6, 7 at -127.5 dB (not wired to a jack, uv53), volume config 0x7f, muted.
  */
-static void post_dac_setup(struct ae9_post *p)
+static void post_dac_setup(struct creative_post *p)
 {
-	post_dac(p, AE9_DAC_FRONT, ES9038_INPUT_SELECT, 0xc0);
-	post_dac(p, AE9_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02);
-	post_dac(p, AE9_DAC_FRONT, ES9038_SPDIF_SELECT, 0x20);
-	post_dac(p, AE9_DAC_FRONT, ES9038_AUTOMUTE_TIME, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_DEEMPH_RAMP, 0x40);
-	post_dac(p, AE9_DAC_FRONT, ES9038_GPIO_CONFIG, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_GPIO_INVERT, 0x40);
-	post_dac(p, AE9_DAC_FRONT, ES9038_SYNC_CONFIG, 0x06);
-	post_dac(p, AE9_DAC_FRONT, ES9038_DPLL, 0x5f);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
-	post_dac(p, AE9_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
-	post_dac(p, AE9_DAC_FRONT, ES9038_SOFT_START, 0x8a);
-	post_dac(p, AE9_DAC_FRONT, ES9038_FILTER_MUTE, 0x81);
-	post_dac(p, AE9_DAC_FRONT, ES9038_VOLUME_L, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_VOLUME_R, 0x00);
-	post_dac(p, AE9_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MASTER_TRIM, 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MASTER_TRIM + 1, 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MASTER_TRIM + 2, 0x00);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MASTER_TRIM + 3, 0x70);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(0), 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(1), 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(6), 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(7), 0xff);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME_CONFIG, 0x7f);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_INPUT_SELECT, 0xc0);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_SPDIF_SELECT, 0x20);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_AUTOMUTE_TIME, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_DEEMPH_RAMP, 0x40);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_GPIO_CONFIG, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_GPIO_INVERT, 0x40);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_SYNC_CONFIG, 0x06);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_DPLL, 0x5f);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 1, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 2, 0xff);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_MASTER_TRIM + 3, 0x7f);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_SOFT_START, 0x8a);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_FILTER_MUTE, 0x81);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_VOLUME_L, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_VOLUME_R, 0x00);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_SYNC_CONFIG, 0x02);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MASTER_TRIM, 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MASTER_TRIM + 1, 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MASTER_TRIM + 2, 0x00);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MASTER_TRIM + 3, 0x70);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(0), 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(1), 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(6), 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(7), 0xff);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME_CONFIG, 0x7f);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MODE_CTL, 0x07);
 }
 
 /*
@@ -1879,15 +1879,15 @@ static void post_dac_setup(struct ae9_post *p)
  * the divisor latch on, divisor 0x000d (24 MHz / (16 x 13) = 115384 baud),
  * 8 data bits, no parity, 1 stop; GPIO pin 5 on
  */
-static void post_uart(struct ae9_post *p)
+static void post_uart(struct creative_post *p)
 {
 	/* not busy before the latch goes on, as Windows' set-baud (i2c.c; 0.12.13) */
 	if (!p->gone)
 		creative_uart_wait_idle(p->chip, true);
-	post_write32(p, AE9_BAR2_UART_LCR, 0x83);
-	post_write32(p, AE9_BAR2_UART_DATA, 0x0d);
-	post_write32(p, AE9_BAR2_UART_IER, 0x00);
-	post_write32(p, AE9_BAR2_UART_LCR, 0x03);
+	post_write32(p, CREATIVE_BAR2_UART_LCR, 0x83);
+	post_write32(p, CREATIVE_BAR2_UART_DATA, 0x0d);
+	post_write32(p, CREATIVE_BAR2_UART_IER, 0x00);
+	post_write32(p, CREATIVE_BAR2_UART_LCR, 0x03);
 	post_gpio(p, 5, true);
 }
 
@@ -1901,7 +1901,7 @@ static void post_uart(struct ae9_post *p)
  * when the display was switched off before a sleep; else held 4.6 s, as
  * Windows); the knob LED steady; status queries 2 and 7
  */
-static void post_hu_setup(struct ae9_post *p)
+static void post_hu_setup(struct creative_post *p)
 {
 	bool display = p->chip->hu_display;
 
@@ -1935,17 +1935,17 @@ static void post_hu_setup(struct ae9_post *p)
  * volume at -36 dB (0x48: the front pair, the rear DAC's 4/5 = C/Sub and
  * 2/3 = Rear, uv53); the knob LED steady
  */
-static void post_unmute(struct ae9_post *p)
+static void post_unmute(struct creative_post *p)
 {
 	post_gpio(p, 4, true);
-	post_dac(p, AE9_DAC_FRONT, ES9038_FILTER_MUTE, 0x80);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_MODE_CTL, 0x06);
-	post_dac(p, AE9_DAC_FRONT, ES9038_VOLUME_L, 0x48);
-	post_dac(p, AE9_DAC_FRONT, ES9038_VOLUME_R, 0x48);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(4), 0x48);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(5), 0x48);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(2), 0x48);
-	post_dac(p, AE9_DAC_REAR, SABRE9006_VOLUME(3), 0x48);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_FILTER_MUTE, 0x80);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_MODE_CTL, 0x06);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_VOLUME_L, 0x48);
+	post_dac(p, CREATIVE_DAC_FRONT, ES9038_VOLUME_R, 0x48);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(4), 0x48);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(5), 0x48);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(2), 0x48);
+	post_dac(p, CREATIVE_DAC_REAR, SABRE9006_VOLUME(3), 0x48);
 	post_frame(p, &hu_blink_off);
 }
 
@@ -1958,14 +1958,14 @@ static void post_unmute(struct ae9_post *p)
  * (the driver's table already left them out; the heartbeat shows the name
  * after its own hold; sent back to back here they hid "AE-9" at once).
  */
-static void post_poll(struct ae9_post *p, bool marker)
+static void post_poll(struct creative_post *p, bool marker)
 {
 	unsigned int i;
 
 	post_gpio(p, 5, true);
-	for (i = 0; i < AE9_HU_POLL_FRAMES; i++) {
-		if (!marker && i >= AE9_HU_POLL_MARKER &&
-		    i < AE9_HU_POLL_MARKER + AE9_HU_POLL_MARKER_N)
+	for (i = 0; i < CREATIVE_HU_POLL_FRAMES; i++) {
+		if (!marker && i >= CREATIVE_HU_POLL_MARKER &&
+		    i < CREATIVE_HU_POLL_MARKER + CREATIVE_HU_POLL_MARKER_N)
 			continue;
 		post_frame(p, creative_ae9_hu_poll[i]);
 	}
@@ -2026,7 +2026,7 @@ int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jac
  */
 void creative_ae9_post_dsp_setup(struct creative_chip *chip)
 {
-	struct ae9_post p = { .chip = chip };
+	struct creative_post p = { .chip = chip };
 	unsigned int i;
 
 	post_gpio_i2c(&p);
@@ -2038,7 +2038,7 @@ void creative_ae9_post_dsp_setup(struct creative_chip *chip)
 		post_poll(&p, i != 9 && i != 12);
 	if (p.gone)
 		return;
-	WARN_ON_ONCE(p.step != AE9_POST_STEPS);
+	WARN_ON_ONCE(p.step != CREATIVE_POST_STEPS);
 	chip->hu_boot_frames = p.frames;
 	chip->hu_noreply_n = p.noreply;
 	dev_info(chip->dev,
@@ -2051,23 +2051,23 @@ void creative_ae9_post_dsp_setup(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 
 /* more BAR2 registers (docs/DECODED-SEQUENCES.md, "BAR2 init") */
-#define AE9_BAR2_ID		0x004	/* the card's ID register (Windows reads 0x7172000a) */
+#define CREATIVE_BAR2_ID		0x004	/* the card's ID register (Windows reads 0x7172000a) */
 /*
  * bit 9: codec 2 (SDI2) off, must stay 0 on the AE-9 (set, the next link
  * reset drops codec 2, uv62); bits 23:16: Creative's MX_BSIZE byte 0x80 | 8
  * (registry HW_CTL_MX_BSIZE); bit 7: the UART's enable; reads 0x880480 on
  * every AE-9 seen, before and after
  */
-#define AE9_BAR2_CTL		0x01c
-#define AE9_BAR2_I2S		0x400	/* the I2S block (Synopsys DW_apb_i2s v1.04a, uv42) */
+#define CREATIVE_BAR2_CTL		0x01c
+#define CREATIVE_BAR2_I2S		0x400	/* the I2S block (Synopsys DW_apb_i2s v1.04a, uv42) */
 #define DW_I2S_IER		0x00	/* its enable */
 #define DW_I2S_ITER		0x08	/* transmitter block enable */
 #define DW_I2S_CER		0x0c	/* clock enable */
 #define DW_I2S_CCR		0x10	/* clock configuration */
 #define DW_I2S_TER(ch)		(0x2c + 0x40 * (ch))	/* channel ch's transmit enable */
 #define DW_I2S_IMR(ch)		(0x3c + 0x40 * (ch))	/* channel ch's interrupt mask */
-#define AE9_BAR2_I2C_INTR_MASK	0x830	/* the DACs' I2C master: IC_INTR_MASK */
-#define AE9_BAR2_UART_FCR	0xc08	/* the head unit's UART: FIFO control */
+#define CREATIVE_BAR2_I2C_INTR_MASK	0x830	/* the DACs' I2C master: IC_INTR_MASK */
+#define CREATIVE_BAR2_UART_FCR	0xc08	/* the head unit's UART: FIFO control */
 
 /* one write of Windows' BAR2 init, read back (as the driver always has: the value isn't used) */
 static void bar2_init_w(struct creative_chip *chip, u16 reg, u32 val)
@@ -2095,50 +2095,50 @@ void creative_ae9_bar2_init_windows(struct creative_chip *chip)
 {
 	unsigned int ch;
 
-	AE9_HOOK(chip, bar2_init, chip);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_IER, 1);
+	CREATIVE_HOOK(chip, bar2_init, chip);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_IER, 1);
 	for (ch = 0; ch < 4; ch++)
-		bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_TER(ch), 0);
+		bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_TER(ch), 0);
 	for (ch = 0; ch < 4; ch++)
-		bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_IMR(ch), 0);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_ITER, 1);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x600);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_CCR, 0x14);
-	bar2_init_w(chip, AE9_BAR2_I2S + DW_I2S_CER, 1);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x60f);
-	bar2_init_w(chip, AE9_BAR2_PIN_FN, 0x70f);
+		bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_IMR(ch), 0);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_ITER, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x600);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_CCR, 0x14);
+	bar2_init_w(chip, CREATIVE_BAR2_I2S + DW_I2S_CER, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x60f);
+	bar2_init_w(chip, CREATIVE_BAR2_PIN_FN, 0x70f);
 
-	bar2_init_w(chip, AE9_BAR2_I2C_INTR_MASK, 0xaff);
-	bar2_init_w(chip, AE9_BAR2_I2C_ENABLE, 0);
-	bar2_init_w(chip, AE9_BAR2_I2C_CON, 0x6b);
-	bar2_init_w(chip, AE9_BAR2_I2C_ENABLE, 1);
-	bar2_init_w(chip, AE9_BAR2_I2C_CON, 0x6b);
-	bar2_init_w(chip, AE9_BAR2_I2C_TAR, 0x57);
-	bar2_init_w(chip, AE9_BAR2_CA0113_CMD, 0x00800000);
-	bar2_init_w(chip, AE9_BAR2_CTL, 0x00880480);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_INTR_MASK, 0xaff);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_ENABLE, 0);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_CON, 0x6b);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_ENABLE, 1);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_CON, 0x6b);
+	bar2_init_w(chip, CREATIVE_BAR2_I2C_TAR, 0x57);
+	bar2_init_w(chip, CREATIVE_BAR2_CA0113_CMD, 0x00800000);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, 0x00880480);
 
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x80);
-	bar2_init_w(chip, AE9_BAR2_UART_DATA, 0x30);
-	bar2_init_w(chip, AE9_BAR2_UART_IER, 0x00);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x00);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_LCR, 0x03);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0x01);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xf1);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0x01);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xc7);
-	bar2_init_w(chip, AE9_BAR2_UART_FCR, 0xc1);
-	bar2_init_w(chip, AE9_BAR2_UART_IER, 0x80);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x80);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_DATA, 0x30);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_IER, 0x00);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x00);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_LCR, 0x03);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0x01);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xf1);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0x01);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xc7);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_FCR, 0xc1);
+	bar2_init_w(chip, CREATIVE_BAR2_UART_IER, 0x80);
 
-	bar2_init_w(chip, AE9_BAR2_CTL, 0x00000480);
-	bar2_init_w(chip, AE9_BAR2_CTL, 0x00880480);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, 0x00000480);
+	bar2_init_w(chip, CREATIVE_BAR2_CTL, 0x00880480);
 	/*
 	 * 0x1c: Windows keeps the low half (bit 9 set lost codec 2 on one
 	 * AE-9); every AE-9 seen reads 0x880480 before and after
 	 */
 	dev_info(chip->dev, "bar2_first: Windows BAR2 init done, BAR2+0x4=0x%08x (Windows: 0x7172000a), 0x1c=0x%08x (Windows: 0x00880480)\n",
-		 creative_ext_readl(chip, AE9_BAR2_ID), creative_ext_readl(chip, AE9_BAR2_CTL));
+		 creative_ext_readl(chip, CREATIVE_BAR2_ID), creative_ext_readl(chip, CREATIVE_BAR2_CTL));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2164,14 +2164,14 @@ void creative_ae9_gpio_set(struct creative_chip *chip, u8 pin, bool on)
 }
 
 /* the 88.2 kHz row: DSD64 runs the link at 88.2 kHz */
-static const struct ae9_pcm_rate *ae9_dsd_row(void)
+static const struct creative_pcm_rate *creative_dsd_row(void)
 {
 	unsigned int i;
 
-	for (i = 0; i < ARRAY_SIZE(ae9_pcm_rates); i++)
-		if (ae9_pcm_rates[i].rate == 88200)
-			return &ae9_pcm_rates[i];
-	return &ae9_pcm_rates[0];	/* not reached: the table has it */
+	for (i = 0; i < ARRAY_SIZE(creative_pcm_rates); i++)
+		if (creative_pcm_rates[i].rate == 88200)
+			return &creative_pcm_rates[i];
+	return &creative_pcm_rates[0];	/* not reached: the table has it */
 }
 
 /*
@@ -2189,12 +2189,12 @@ static const struct ae9_pcm_rate *ae9_dsd_row(void)
  */
 void creative_ae9_dsd_start_block(struct creative_chip *chip, u16 format, bool hp)
 {
-	const struct ae9_pcm_rate *row = ae9_dsd_row();
-	struct ae9_blk b;
+	const struct creative_pcm_rate *row = creative_dsd_row();
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	pb_stream_setup(&b, row, format, true, hp);
-	pb_i2s_clocks(&b, AE9_I2S_CLK_48K, AE9_I2S_RATE_48K);
+	pb_i2s_clocks(&b, CREATIVE_I2S_CLK_48K, CREATIVE_I2S_RATE_48K);
 	pb_src_setup(&b, row);
 	blk_end(&b, "DSD64: start block (88.2 kHz Direct, 6 channels)");
 }
@@ -2205,14 +2205,14 @@ void creative_ae9_dsd_start_block(struct creative_chip *chip, u16 format, bool h
  */
 void creative_ae9_dsd_rearm_block(struct creative_chip *chip)
 {
-	unsigned int v = ae9_dsd_row()->src[4];
-	struct ae9_blk b;
+	unsigned int v = creative_dsd_row()->src[4];
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	creative_dsp_chipio_addr_invalidate();
-	if (creative_dsp_chipio_read(chip, AE9_SRC_CTL, &v) < 0)
-		v = ae9_dsd_row()->src[4];
-	blk_chipio_write(&b, AE9_SRC_CTL, v);
+	if (creative_dsp_chipio_read(chip, CREATIVE_SRC_CTL, &v) < 0)
+		v = creative_dsd_row()->src[4];
+	blk_chipio_write(&b, CREATIVE_SRC_CTL, v);
 	blk_end(&b, "DSD64: converter re-enabled");
 }
 
@@ -2222,7 +2222,7 @@ void creative_ae9_dsd_rearm_block(struct creative_chip *chip)
  */
 void creative_ae9_dsd_asi_block(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
 	blk_ctl_param(&b, CONTROL_PARAM_ASI, 0x0f);
@@ -2237,10 +2237,10 @@ void creative_ae9_dsd_asi_block(struct creative_chip *chip)
  */
 void creative_ae9_dsd_stop_block(struct creative_chip *chip)
 {
-	struct ae9_blk b;
+	struct creative_blk b;
 
 	blk_begin(&b, chip);
-	blk_send(&b, AE9_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
+	blk_send(&b, CREATIVE_NID_DAC, AC_VERB_SET_CHANNEL_STREAMID, 0);
 	msleep(50);
 	blk_end(&b, "DSD64: stop block (converter 0x02 unbound)");
 }

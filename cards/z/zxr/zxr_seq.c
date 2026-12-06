@@ -535,70 +535,6 @@ static int zxr_pmr1(struct creative_chip *chip)
 	return err;
 }
 
-/*
- * Windows' stream-engine hold bit. ctHda.sys reads chip register 0x18b008,
- * sets bit 3, writes it back and then writes it with bit 3 cleared (the
- * set-then-clear pulse at a playback/output transition; VA 0x1a085 / RVA
- * 0xa085), and clears bit 3 at stop (VA 0x1f637 / RVA 0xf637). The default
- * ctefx.bin path never writes this register; the Windows image can leave the
- * engine held after boot, which fits "handshake OK, card registers, no
- * audio". Only called through creative_zxr_winfw_abi().
- */
-#define ZXR_WIN_HOLD_REG	0x18b008
-#define ZXR_WIN_HOLD_BIT	3
-
-static int zxr_win_hold_update(struct creative_chip *chip, bool set,
-			       const char *stage)
-{
-	u32 reg, new;
-	int err;
-
-	err = creative_dsp_chipio_read(chip, ZXR_WIN_HOLD_REG, &reg);
-	if (err || reg == U32_MAX)
-		return err ?: -EIO;
-	new = set ? (reg | BIT(ZXR_WIN_HOLD_BIT)) :
-		    (reg & ~BIT(ZXR_WIN_HOLD_BIT));
-	err = creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG, new);
-	if (err) {
-		dev_warn(chip->dev,
-			 "ZxR winfw-abi: %s 0x%06x %#x -> %#x failed (%d)\n",
-			 stage, ZXR_WIN_HOLD_REG, reg, new, err);
-		return err;
-	}
-	dev_info(chip->dev,
-		 "ZxR winfw-abi: %s 0x%06x %#x -> %#x (bit %u %s)\n",
-		 stage, ZXR_WIN_HOLD_REG, reg, new, ZXR_WIN_HOLD_BIT,
-		 set ? "set" : "clear");
-	return 0;
-}
-
-/* The exact Windows read / OR 0x08 / write / AND ~0x08 / write pulse. */
-static int zxr_win_hold_pulse(struct creative_chip *chip, const char *stage)
-{
-	u32 reg, set_val, clear_val;
-	int err;
-
-	err = creative_dsp_chipio_read(chip, ZXR_WIN_HOLD_REG, &reg);
-	if (err || reg == U32_MAX)
-		return err ?: -EIO;
-	set_val = reg | BIT(ZXR_WIN_HOLD_BIT);
-	clear_val = set_val & ~BIT(ZXR_WIN_HOLD_BIT);
-	err = creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG, set_val);
-	err = err ?: creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG,
-					      clear_val);
-	if (err) {
-		dev_warn(chip->dev,
-			 "ZxR winfw-abi: %s 0x%06x pulse %#x -> %#x -> %#x failed (%d)\n",
-			 stage, ZXR_WIN_HOLD_REG, reg, set_val, clear_val, err);
-		return err;
-	}
-	dev_info(chip->dev,
-		 "ZxR winfw-abi: %s 0x%06x pulse %#x -> %#x -> %#x (bit %u set then clear)\n",
-		 stage, ZXR_WIN_HOLD_REG, reg, set_val, clear_val,
-		 ZXR_WIN_HOLD_BIT);
-	return 0;
-}
-
 static int zxr_prepare_codec(struct creative_chip *chip)
 {
 	/*
@@ -786,7 +722,7 @@ static void zxr_monitor_sync(struct creative_chip *chip)
 /* For the ZxR PCM close path, which does not hold zxr_mutex. */
 void creative_zxr_monitor_sync(struct creative_chip *chip)
 {
-	if (!ae9_is_zxr(chip))
+	if (!creative_is_zxr(chip))
 		return;
 	mutex_lock(&chip->zxr_mutex);
 	zxr_monitor_sync(chip);
@@ -803,62 +739,6 @@ static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
 	return err;
 }
 
-/*
- * The Windows DSP-load function (ctHda.sys VA 0x12a8f .. 0x12b49) sends two
- * defaults after the transfer: 0x96/0x3c = 0 (headroom) and
- * 0x31/0x00 = 0x40000000 (What U Hear source 2.0). Linux's ZxR path sends
- * neither at boot; 0x32/0x00 = 0x40000000 is already sent by
- * zxr_route_init() and stays there. Only called through
- * creative_zxr_winfw_abi().
- */
-static int zxr_win_post_load_defaults(struct creative_chip *chip)
-{
-	int err;
-
-	dev_info(chip->dev,
-		 "ZxR winfw-abi: post-load defaults after handshake: 0x96/0x3c=0 (headroom), 0x31/0=0x40000000 (WUH source 2.0); 0x32/0 stays with route init\n");
-	err = zxr_effect_scp(chip, 0x96, 0x3c, 0);
-	if (err) {
-		dev_warn(chip->dev,
-			 "ZxR winfw-abi: 0x96/0x3c=0 (headroom) failed (%d)\n",
-			 err);
-		return err;
-	}
-	err = zxr_effect_scp(chip, 0x31, 0x00, 0x40000000);
-	if (err)
-		dev_warn(chip->dev,
-			 "ZxR winfw-abi: 0x31/0=0x40000000 (WUH source) failed (%d)\n",
-			 err);
-	return err;
-}
-
-/*
- * The Windows ZxR user-mode never reads 0x96/0x3a back; the GET in
- * creative_dsp_out_mute_get() is documented from the AE-9 driver. Under the
- * Windows ABI the unmute is a write-only forced 0 (report stage 2) and is
- * logged once so an A/B run shows the exact command.
- */
-static int zxr_win_unmute(struct creative_chip *chip, const char *stage)
-{
-	int err = zxr_effect_scp(chip, 0x96, 0x3a, 0);
-
-	if (err) {
-		dev_warn(chip->dev,
-			 "ZxR winfw-abi: %s forced 0x96/0x3a=0 failed (%d)\n",
-			 stage, err);
-		return err;
-	}
-	if (!chip->zxr_winfw_unmute_logged) {
-		chip->zxr_winfw_unmute_logged = true;
-		dev_info(chip->dev,
-			 "ZxR winfw-abi: %s forced 0x96/0x3a=0 (no GET readback, logged once)\n",
-			 stage);
-	} else {
-		dev_dbg(chip->dev, "ZxR winfw-abi: %s 0x96/0x3a=0\n", stage);
-	}
-	return 0;
-}
-
 static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
 {
 	u32 target = muted ? 0x3f800000 : 0;
@@ -866,25 +746,6 @@ static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
 	int attempt, err;
 
 	lockdep_assert_held(&chip->zxr_mutex);
-	/*
-	 * Windows ZxR only writes 0x96/0x3a and never reads it, so skip the
-	 * AE-9-derived GET verification under the winfw ABI. The unmute is the
-	 * one-time forced write-only check; the mute is a plain write.
-	 */
-	if (creative_zxr_winfw_abi(chip) && !muted)
-		return zxr_win_unmute(chip, "output unmute");
-	if (creative_zxr_winfw_abi(chip)) {
-		err = zxr_effect_scp(chip, 0x96, 0x3a, target);
-		if (err)
-			dev_warn_ratelimited(chip->dev,
-					     "ZxR winfw-abi: output mute 0x96/0x3a=%#x failed (%d)\n",
-					     target, err);
-		else
-			dev_dbg(chip->dev,
-				"ZxR winfw-abi: output mute 0x96/0x3a=%#x (no GET readback)\n",
-				target);
-		return err;
-	}
 	/* Verify the DSP applied the requested state before changing the layout. */
 	for (attempt = 0; attempt < 3; attempt++) {
 		if (attempt)
@@ -954,7 +815,7 @@ static int zxr_remap(struct creative_chip *chip, u8 stream,
 	 * The Linux table addresses words relative to the first slot.
 	 * Check that those words belong to this stream before writing.
 	 */
-	err = read_poll_timeout(ae9_8051_xram_byte, head, head != 0xff,
+	err = read_poll_timeout(creative_8051_xram_byte, head, head != 0xff,
 				25000, 500000, false, chip, 0x1578 + stream);
 	if (err || head < 0)
 		return err ?: head;
@@ -966,7 +827,7 @@ static int zxr_remap(struct creative_chip *chip, u8 stream,
 			return slot;
 		if (test_and_set_bit(slot, slots))
 			return -EIO;
-		slot = ae9_8051_xram_byte(chip, 0x1478 + slot);
+		slot = creative_8051_xram_byte(chip, 0x1478 + slot);
 	}
 	for (i = 0; i < count; i++) {
 		unsigned int target = head + map[i].slot;
@@ -1026,13 +887,13 @@ static void zxr_log_stream_routes(struct creative_chip *chip, const char *stage,
 	u32 word;
 	int slot, refs;
 
-	slot = ae9_8051_xram_byte(chip, 0x1578 + stream);
+	slot = creative_8051_xram_byte(chip, 0x1578 + stream);
 	if (slot < 0) {
 		dev_warn(chip->dev, "ZxR diag %s stream=0x%02x head error=%d\n",
 			 stage, stream, slot);
 		return;
 	}
-	refs = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(stream));
+	refs = creative_8051_xram_byte(chip, CREATIVE_XRAM_STREAM_REFS(stream));
 	dev_info(chip->dev, "ZxR diag %s stream=0x%02x head=0x%02x xram_refs=%d\n",
 		 stage, stream, slot, refs);
 	bitmap_zero(seen, ZXR_ROUTE_WORDS);
@@ -1050,7 +911,7 @@ static void zxr_log_stream_routes(struct creative_chip *chip, const char *stage,
 			 "src=0x%02x dst=0x%02x state=%u\n",
 			 stage, stream, slot, word, word & 0xff, (word >> 8) & 0xff,
 			 (word >> 16) & 3);
-		slot = ae9_8051_xram_byte(chip, 0x1478 + slot);
+		slot = creative_8051_xram_byte(chip, 0x1478 + slot);
 		if (slot < 0) {
 			dev_warn(chip->dev,
 				 "ZxR diag %s stream=0x%02x next slot error=%d\n",
@@ -1142,24 +1003,12 @@ static int zxr_set_mic_boost(struct creative_chip *chip, u8 boost)
 				AC_AMP_SET_INPUT | AC_AMP_SET_RIGHT | boost);
 }
 
-/* Master volume through the DSP, as Windows' Mixer/Playback slider does. */
-static int zxr_dsp_spk_volume(struct creative_chip *chip, const u8 volume[2])
-{
-	u32 left = ae9_int_f32((int)volume[0] - ZXR_CAPTURE_ZERO_DB);
-	u32 right = ae9_int_f32((int)volume[1] - ZXR_CAPTURE_ZERO_DB);
-	int err;
-
-	err = zxr_scp(chip, 0x32, 0x02, 0);
-	err = err ?: zxr_scp(chip, 0x32, 0x03, left);
-	return err ?: zxr_scp(chip, 0x32, 0x04, right);
-}
-
 static int zxr_set_capture(struct creative_chip *chip, const u8 volume[2],
 			   bool enabled)
 {
 	const u16 adc = AC_AMP_SET_INPUT | (enabled ? 0 : AC_AMP_MUTE);
-	u32 left = ae9_int_f32((int)volume[0] - ZXR_CAPTURE_ZERO_DB);
-	u32 right = ae9_int_f32((int)volume[1] - ZXR_CAPTURE_ZERO_DB);
+	u32 left = creative_int_f32((int)volume[0] - ZXR_CAPTURE_ZERO_DB);
+	u32 right = creative_int_f32((int)volume[1] - ZXR_CAPTURE_ZERO_DB);
 	int err;
 
 	/* Windows clears fractional gain before programming each channel. */
@@ -1397,8 +1246,6 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
 	if (err)
 		return err;
-	if (creative_zxr_winfw_abi(chip))
-		return zxr_win_unmute(chip, "headphone unmute");
 	return zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
 }
 
@@ -1526,7 +1373,7 @@ static int zxr_check_idle_queue(struct creative_chip *chip)
 	int depth;
 
 	lockdep_assert_held(&chip->replay_mutex);
-	depth = ae9_8051_queue_depth(chip);
+	depth = creative_8051_queue_depth(chip);
 	return depth > 0 ? -ETIMEDOUT : depth;
 }
 
@@ -1535,20 +1382,20 @@ static int zxr_idle_stream_refs(struct creative_chip *chip, u16 address)
 	int refs;
 
 	/* A timed-out START may still be queued with the count at zero. */
-	refs = ae9_8051_wait_idle_q(chip, "ZxR playback reference", true);
+	refs = creative_8051_wait_idle_q(chip, "ZxR playback reference", true);
 	if (refs)
 		return refs;
 	mutex_lock(&chip->replay_mutex);
 	refs = zxr_check_idle_queue(chip);
 	if (!refs)
-		refs = ae9_8051_xram_byte_locked(chip, address);
+		refs = creative_8051_xram_byte_locked(chip, address);
 	mutex_unlock(&chip->replay_mutex);
 	return refs;
 }
 
 static int zxr_stop_playback_route(struct creative_chip *chip)
 {
-	const u16 address = AE9_XRAM_STREAM_REFS(ZXR_PLAYBACK_STREAM);
+	const u16 address = CREATIVE_XRAM_STREAM_REFS(ZXR_PLAYBACK_STREAM);
 	int refs, err;
 
 	refs = zxr_idle_stream_refs(chip, address);
@@ -1559,7 +1406,7 @@ static int zxr_stop_playback_route(struct creative_chip *chip)
 	err = zxr_stream(chip, ZXR_PLAYBACK_STREAM, false);
 	if (err)
 		return err;
-	err = read_poll_timeout(ae9_8051_xram_byte, refs, refs <= 0,
+	err = read_poll_timeout(creative_8051_xram_byte, refs, refs <= 0,
 				1000, 100000, false, chip, address);
 	return err ?: refs;
 }
@@ -1576,11 +1423,11 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	/* Binds of DAC 0x02 and What U Hear can each contribute one ref.
 	 * zxr_mutex excludes new binds once their firmware work is idle.
 	 */
-	refs = zxr_idle_stream_refs(chip, AE9_XRAM_STREAM0C_REFS);
+	refs = zxr_idle_stream_refs(chip, CREATIVE_XRAM_STREAM0C_REFS);
 	if (refs < 0 || refs >= U8_MAX)
 		return refs < 0 ? refs : -EIO;
-	host = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(0x05));
-	wuh = ae9_8051_xram_byte(chip, AE9_XRAM_STREAM_REFS(0x0b));
+	host = creative_8051_xram_byte(chip, CREATIVE_XRAM_STREAM_REFS(0x05));
+	wuh = creative_8051_xram_byte(chip, CREATIVE_XRAM_STREAM_REFS(0x0b));
 	if (host < 0 || wuh < 0 || host == U8_MAX || wuh == U8_MAX ||
 	    refs < !!host + !!wuh)
 		return -EIO;
@@ -1610,11 +1457,11 @@ static int zxr_set_dsp_playback_ref(struct creative_chip *chip, bool on)
 	chip->zxr_dsp_ref_floor = on ? refs : expected;
 	chip->zxr_dsp_ref_bindings = bindings;
 	command_err = zxr_stream(chip, ZXR_DSP_PLAYBACK_STREAM, on);
-	err = read_poll_timeout(ae9_8051_xram_byte, actual,
+	err = read_poll_timeout(creative_8051_xram_byte, actual,
 				actual == expected || creative_ae9_dead(chip), 1000, 100000,
-				false, chip, AE9_XRAM_STREAM0C_REFS);
+				false, chip, CREATIVE_XRAM_STREAM0C_REFS);
 	if (!err && command_err && actual == expected)
-		actual = zxr_idle_stream_refs(chip, AE9_XRAM_STREAM0C_REFS);
+		actual = zxr_idle_stream_refs(chip, CREATIVE_XRAM_STREAM0C_REFS);
 	if (!err && actual == expected && !creative_ae9_dead(chip)) {
 		chip->zxr_dsp_playback_ref = target;
 		return 0;
@@ -1648,7 +1495,7 @@ static int zxr_write_src_clock(struct creative_chip *chip, u8 target)
 	int err;
 
 	err = creative_dsp_chipio_write(chip, ZXR_RCA_SRC_CTL, target);
-	err = err ?: ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
+	err = err ?: creative_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
 	return err ?: (active == target ? 0 : -EIO);
 }
 
@@ -1666,7 +1513,7 @@ static int zxr_direct_clock(struct creative_chip *chip, bool high_rate)
 	 * on a live card; the Windows INF's 192KSR_SelPin (GPIO 4) is part of
 	 * the rate switch, so drive it after the clock write.
 	 */
-	err = ae9_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
+	err = creative_chipio_read_pair(chip, ZXR_RCA_SRC_CTL, &active, &unsteady);
 	if (err || active == U32_MAX)
 		return err ?: -EIO;
 	chip->zxr_src_clock = 0;
@@ -1689,7 +1536,7 @@ static int zxr_direct_copy_routes(struct creative_chip *chip, unsigned int pairs
 	int src, dest, err;
 
 	bitmap_zero(seen, ZXR_ROUTE_WORDS);
-	err = ae9_8051_wait_idle_q(chip, "ZxR Direct router", true);
+	err = creative_8051_wait_idle_q(chip, "ZxR Direct router", true);
 	if (err)
 		return err;
 	mutex_lock(&chip->replay_mutex);
@@ -1697,21 +1544,21 @@ static int zxr_direct_copy_routes(struct creative_chip *chip, unsigned int pairs
 	if (err)
 		goto out;
 	err = -EIO;
-	src = ae9_8051_xram_byte_locked(chip, 0x1578 + ZXR_DIRECT_REF_STREAM);
-	dest = ae9_8051_xram_byte_locked(chip, 0x1578 + ZXR_PLAYBACK_STREAM);
+	src = creative_8051_xram_byte_locked(chip, 0x1578 + ZXR_DIRECT_REF_STREAM);
+	dest = creative_8051_xram_byte_locked(chip, 0x1578 + ZXR_PLAYBACK_STREAM);
 	while (src != 0xff && dest != 0xff) {
 		u32 from, to;
 
 		if (src < 0 || dest < 0 || n >= ARRAY_SIZE(entries) ||
 		    test_and_set_bit(src, seen) || test_and_set_bit(dest, seen))
 			goto out;
-		if (ae9_chipio_read_pair(chip, 0x190000 + 4 * src, &from, &unsteady) ||
-		    ae9_chipio_read_pair(chip, 0x190000 + 4 * dest, &to, &unsteady) ||
+		if (creative_chipio_read_pair(chip, 0x190000 + 4 * src, &from, &unsteady) ||
+		    creative_chipio_read_pair(chip, 0x190000 + 4 * dest, &to, &unsteady) ||
 		    (from >> 18) || (to >> 18) || !(from & BIT(16)) || !(to & BIT(16)))
 			goto out;
 		entries[n++] = (struct zxr_route_entry){ dest, (to & ~0xffU) | (from & 0xff) };
-		src = ae9_8051_xram_byte_locked(chip, AE9_XRAM_SLOT_NEXT + src);
-		dest = ae9_8051_xram_byte_locked(chip, AE9_XRAM_SLOT_NEXT + dest);
+		src = creative_8051_xram_byte_locked(chip, CREATIVE_XRAM_SLOT_NEXT + src);
+		dest = creative_8051_xram_byte_locked(chip, CREATIVE_XRAM_SLOT_NEXT + dest);
 	}
 	/* At 192 kHz the reference list ends before the destination does. */
 	if (n != pairs || src != 0xff || dest < 0 ||
@@ -1722,11 +1569,11 @@ static int zxr_direct_copy_routes(struct creative_chip *chip, unsigned int pairs
 		u32 actual;
 
 		if (creative_dsp_chipio_write(chip, addr, entries[i].value) ||
-		    ae9_chipio_read_pair(chip, addr, &actual, &unsteady) ||
+		    creative_chipio_read_pair(chip, addr, &actual, &unsteady) ||
 		    actual != entries[i].value)
 			goto out;
 	}
-	err = creative_dsp_chipio_write(chip, AE9_RT_APPLY, 1);
+	err = creative_dsp_chipio_write(chip, CREATIVE_RT_APPLY, 1);
 out:
 	creative_dsp_chipio_addr_invalidate();
 	mutex_unlock(&chip->replay_mutex);

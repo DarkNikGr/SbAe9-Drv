@@ -58,34 +58,34 @@ d=%{buildroot}/usr/src/%{modname}-%{version}
 install -d $d
 install -m 644 Makefile *.c *.h $d/
 sed 's/^PACKAGE_VERSION=.*/PACKAGE_VERSION="%{version}"/' dkms.conf > $d/dkms.conf
-install -D -m 644 config/00-ae9-override.rules %{buildroot}/usr/lib/udev/rules.d/00-ae9-override.rules
-install -D -m 644 config/89-ae9-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-ae9-pipewire.rules
-install -D -m 644 config/ae9-override.conf %{buildroot}/usr/lib/modprobe.d/ae9-override.conf
-install -D -m 644 config/ae9-omit.conf %{buildroot}/usr/lib/dracut/dracut.conf.d/ae9-omit.conf
-install -D -m 644 config/ae9-modules-load.conf %{buildroot}/usr/lib/modules-load.d/creative-ae9.conf
-install -D -m 644 config/creative-ae9.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
+install -D -m 644 config/ae/ae9/00-ae9-override.rules %{buildroot}/usr/lib/udev/rules.d/00-ae9-override.rules
+install -D -m 644 config/ae/ae9/89-ae9-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-ae9-pipewire.rules
+install -D -m 644 config/ae/ae9/ae9-override.conf %{buildroot}/usr/lib/modprobe.d/ae9-override.conf
+install -D -m 644 config/ae/ae9/ae9-omit.conf %{buildroot}/usr/lib/dracut/dracut.conf.d/ae9-omit.conf
+install -D -m 644 config/ae/ae9/ae9-modules-load.conf %{buildroot}/usr/lib/modules-load.d/creative-ae9.conf
+install -D -m 644 config/ae/ae9/creative-ae9.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
 # the Sound Blaster AE-7 (experimental): its profile set, active for an AE-7
 # this driver runs; the opt-in pair inactive until ae9-ae7-enable
-install -D -m 644 config/89-ae7-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-ae7-pipewire.rules
-install -D -m 644 config/creative-ae7.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
-install -D -m 644 config/ae7/00-ae7-override.rules %{buildroot}/usr/share/creative-ae9/ae7/00-ae7-override.rules
-install -D -m 644 config/ae7/ae7-override.conf %{buildroot}/usr/share/creative-ae9/ae7/ae7-override.conf
-install -D -m 644 config/50-ae9-safe-volume.conf %{buildroot}/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
+install -D -m 644 config/ae/ae7/89-ae7-pipewire.rules %{buildroot}/usr/lib/udev/rules.d/89-ae7-pipewire.rules
+install -D -m 644 config/ae/ae7/creative-ae7.conf %{buildroot}/usr/share/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
+install -D -m 644 config/ae/ae7/00-ae7-override.rules %{buildroot}/usr/share/creative-ae9/ae7/00-ae7-override.rules
+install -D -m 644 config/ae/ae7/ae7-override.conf %{buildroot}/usr/share/creative-ae9/ae7/ae7-override.conf
+install -D -m 644 config/ae/ae9/50-ae9-safe-volume.conf %{buildroot}/usr/share/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
 %if %{wp04}
-install -D -m 644 config/51-ae9-safe-volume.lua %{buildroot}/usr/share/wireplumber/main.lua.d/51-ae9-safe-volume.lua
+install -D -m 644 config/ae/ae9/51-ae9-safe-volume.lua %{buildroot}/usr/share/wireplumber/main.lua.d/51-ae9-safe-volume.lua
 %endif
-install -D -m 755 scripts/ae9-get-firmware.sh %{buildroot}/usr/bin/ae9-get-firmware
-install -D -m 755 scripts/ae9-full-dump.sh %{buildroot}/usr/bin/ae9-full-dump
-install -D -m 755 scripts/ae9-dsp-snapshot.sh %{buildroot}/usr/bin/ae9-dsp-snapshot
-install -D -m 755 scripts/ae9-read-stress.sh %{buildroot}/usr/bin/ae9-read-stress
-install -D -m 755 scripts/ae9-optical-passthrough %{buildroot}/usr/bin/ae9-optical-passthrough
-install -D -m 755 scripts/ae9-reload.sh %{buildroot}/usr/bin/ae9-reload
-install -D -m 755 scripts/ae9-hp-profile %{buildroot}/usr/bin/ae9-hp-profile
-install -D -m 755 scripts/ae9-ae7-enable %{buildroot}/usr/bin/ae9-ae7-enable
+install -D -m 755 scripts/ae/ae9/ae9-get-firmware.sh %{buildroot}/usr/bin/ae9-get-firmware
+install -D -m 755 scripts/ae/ae9/ae9-full-dump.sh %{buildroot}/usr/bin/ae9-full-dump
+install -D -m 755 scripts/ae/ae9/ae9-dsp-snapshot.sh %{buildroot}/usr/bin/ae9-dsp-snapshot
+install -D -m 755 scripts/ae/ae9/ae9-read-stress.sh %{buildroot}/usr/bin/ae9-read-stress
+install -D -m 755 scripts/ae/ae9/ae9-optical-passthrough %{buildroot}/usr/bin/ae9-optical-passthrough
+install -D -m 755 scripts/ae/ae9/ae9-reload.sh %{buildroot}/usr/bin/ae9-reload
+install -D -m 755 scripts/ae/ae9/ae9-hp-profile %{buildroot}/usr/bin/ae9-hp-profile
+install -D -m 755 scripts/ae/ae7/ae7-enable %{buildroot}/usr/bin/ae9-ae7-enable
 install -d %{buildroot}/usr/share/creative-ae9/examples
 install -m 644 extract_firmware.py extract_overlay.py extract_hpeq.py %{buildroot}/usr/share/creative-ae9/
 for f in ae9-options.conf 60-ae9-headroom.conf 61-ae9-names.conf ae9-optical-in.conf ae9-what-u-hear.conf ae9-rear-rca-in.conf ae9-clean-mic.conf; do
-	install -m 644 config/$f %{buildroot}/usr/share/creative-ae9/examples/
+	install -m 644 config/ae/ae9/$f %{buildroot}/usr/share/creative-ae9/examples/
 done
 
 %post

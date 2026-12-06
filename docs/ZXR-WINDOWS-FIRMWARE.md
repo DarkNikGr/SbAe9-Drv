@@ -85,7 +85,7 @@ sha256 6171afae64edf4af1a526820439f4dc17414fbdb53b1d8c3543baade77b99c4a
 Run the extractor from the driver source tree:
 
 ```
-sudo scripts/zxr-extract-win-firmware.py /path/to/ctHda.sys
+sudo scripts/z/zxr/zxr-extract-win-firmware.py /path/to/ctHda.sys
 ```
 
 It walks every FLS chain, matches both images by size, segment layout and
@@ -99,8 +99,8 @@ SHA-256, prints the offsets and writes:
 A dry run (no write) and a custom directory work too:
 
 ```
-scripts/zxr-extract-win-firmware.py --dry-run /path/to/ctHda.sys
-scripts/zxr-extract-win-firmware.py --out-dir /tmp/zxr /path/to/ctHda.sys
+scripts/z/zxr/zxr-extract-win-firmware.py --dry-run /path/to/ctHda.sys
+scripts/z/zxr/zxr-extract-win-firmware.py --out-dir /tmp/zxr /path/to/ctHda.sys
 ```
 
 Expected images:
@@ -223,7 +223,7 @@ prints the manual playback/capture and A/B-recovery steps.
   stop.
 * `creative_ae9_dsp.c` — `dspxfr_image_chan()` so the overlay can use the
   channel allocated with `0x0a`; the existing callers still pass 0.
-* `scripts/zxr-extract-win-firmware.py` — the extractor.
+* `scripts/z/zxr/zxr-extract-win-firmware.py` — the extractor.
 * `tests/zxr-v7-fwabi.sh` — read-only ABI/log test and manual A/B notes.
 
 ## Live result (2026-12-06, this machine)

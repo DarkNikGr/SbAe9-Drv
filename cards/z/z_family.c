@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Z family core unit: the ZxR (and the Z/Zx/Z SE quirks) share this
+// translation unit. The ZxR file is card-local; the Z file holds the
+// remaining Z-family quirks.
+#include "zxr/zxr_core.c"
+#include "z/z.c"

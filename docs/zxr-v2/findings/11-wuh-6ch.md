@@ -62,7 +62,7 @@ used a 4 KiB period, which is not frame-aligned for 6-channel S32.
     (including `tests/zxr-testsuite.sh`) are unchanged.
   * A `Capture Channel Map` control is added with the Windows order
     FL FR FC LFE RL RR.
-* `config/creative-zxr.conf`
+* `config/z/zxr/creative-zxr.conf`
   * New `what_u_hear_51` input mapping (FL FR FC LFE RL RR), used only by
     the 5.1 duplex profile. Stereo profiles keep the 2-channel mapping.
 * `tests/zxr-v3-wuh.sh`

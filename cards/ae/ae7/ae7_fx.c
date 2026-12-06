@@ -105,7 +105,7 @@ void creative_ae7_fx_out_block(struct creative_chip *chip)
 		chip->ae7.block_kind = chip->hu_output ? "headphones without virtualization, DSP mode" :
 				       "speakers, DSP mode";
 		/* the speakers' levels and delays (kit 12: the speaker setup's,
-		 * AE9_CAP_SPK_SETUP; at their defaults 0 dB, and 0 / 100 us,
+		 * CREATIVE_CAP_SPK_SETUP; at their defaults 0 dB, and 0 / 100 us,
 		 * Windows' first block after a select), and after a change that
 		 * was only stored (spk_stale: set in Direct Mode, say; review F1).
 		 * The flag is cleared before the values are read, so a change

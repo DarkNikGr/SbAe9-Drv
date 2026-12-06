@@ -231,7 +231,7 @@ park_head() {
 #
 # To remove it: "sudo ae9-ae7-enable" (this driver runs the AE-7), or
 # "sudo ae9-ae7-enable --disable --stock" (snd_hda_intel takes it). With the
-# driver removed: "sudo bash scripts/ae9-ae7-enable --disable --stock" from
+# driver removed: "sudo bash scripts/ae/ae7/ae7-enable --disable --stock" from
 # its source, or delete /etc/udev/rules.d/00-ae7-park.rules and
 # /etc/modprobe.d/ae7-park.conf and reboot. Those hand the AE-7 to
 # snd_hda_intel: only for a Tsi381 bridge (10e3:8111).
@@ -673,7 +673,7 @@ put() {	# write one generated file unless it is already the same: put <generator
 unpark_hint() {
 	echo "Only with a Tsi381 bridge: on an ASMedia bridge the in-tree driver hangs the PC at boot."
 	echo "To hand it to the in-tree driver anyway: sudo $ME --disable --stock"
-	echo "(with the driver removed: sudo bash scripts/ae9-ae7-enable --disable --stock from its source, or delete $PARK_RULES and $PARK_CONF and reboot)"
+	echo "(with the driver removed: sudo bash scripts/ae/ae7/ae7-enable --disable --stock from its source, or delete $PARK_RULES and $PARK_CONF and reboot)"
 }
 rm_one() {	# remove one file from /etc; false if it wasn't there
 	if [ -e "$ROOT$1" ] || [ -L "$ROOT$1" ]; then
@@ -743,7 +743,7 @@ warning: the AE-7 at $pci is behind $(bridge_words "$ba" "$bid" "$bn"), not a
 Tsi381: the in-tree driver can hang the PC at boot on it. If it does, add
 module_blacklist=snd_hda_intel to the kernel's line at the boot menu for one
 boot, then park it: sudo $ME --disable (with the driver removed: sudo bash
-scripts/ae9-ae7-enable --disable from its source; docs/AE7.md).
+scripts/ae/ae7/ae7-enable --disable from its source; docs/AE7.md).
 MSG
 		done <<< "$cards"
 		;;

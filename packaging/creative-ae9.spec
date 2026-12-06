@@ -47,29 +47,29 @@ The firmware itself is Creative's and not included.
 %build
 
 %install
-install -D -m 644 config/00-ae9-override.rules %{buildroot}%{_udevrulesdir}/00-ae9-override.rules
-install -D -m 644 config/89-ae9-pipewire.rules %{buildroot}%{_udevrulesdir}/89-ae9-pipewire.rules
-install -D -m 644 config/ae9-override.conf %{buildroot}%{_modprobedir}/ae9-override.conf
-install -D -m 644 config/ae9-omit.conf %{buildroot}%{_prefix}/lib/dracut/dracut.conf.d/ae9-omit.conf
-install -D -m 644 config/ae9-modules-load.conf %{buildroot}%{_prefix}/lib/modules-load.d/creative-ae9.conf
-install -D -m 644 config/creative-ae9.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
+install -D -m 644 config/ae/ae9/00-ae9-override.rules %{buildroot}%{_udevrulesdir}/00-ae9-override.rules
+install -D -m 644 config/ae/ae9/89-ae9-pipewire.rules %{buildroot}%{_udevrulesdir}/89-ae9-pipewire.rules
+install -D -m 644 config/ae/ae9/ae9-override.conf %{buildroot}%{_modprobedir}/ae9-override.conf
+install -D -m 644 config/ae/ae9/ae9-omit.conf %{buildroot}%{_prefix}/lib/dracut/dracut.conf.d/ae9-omit.conf
+install -D -m 644 config/ae/ae9/ae9-modules-load.conf %{buildroot}%{_prefix}/lib/modules-load.d/creative-ae9.conf
+install -D -m 644 config/ae/ae9/creative-ae9.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae9.conf
 # the Sound Blaster AE-7 (experimental): its profile set, active for an AE-7
 # this driver runs; the opt-in pair inactive until ae9-ae7-enable
-install -D -m 644 config/89-ae7-pipewire.rules %{buildroot}%{_udevrulesdir}/89-ae7-pipewire.rules
-install -D -m 644 config/creative-ae7.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
-install -D -m 644 config/ae7/00-ae7-override.rules %{buildroot}%{_datadir}/%{name}/ae7/00-ae7-override.rules
-install -D -m 644 config/ae7/ae7-override.conf %{buildroot}%{_datadir}/%{name}/ae7/ae7-override.conf
-install -D -m 644 config/50-ae9-safe-volume.conf %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
+install -D -m 644 config/ae/ae7/89-ae7-pipewire.rules %{buildroot}%{_udevrulesdir}/89-ae7-pipewire.rules
+install -D -m 644 config/ae/ae7/creative-ae7.conf %{buildroot}%{_datadir}/alsa-card-profile/mixer/profile-sets/creative-ae7.conf
+install -D -m 644 config/ae/ae7/00-ae7-override.rules %{buildroot}%{_datadir}/%{name}/ae7/00-ae7-override.rules
+install -D -m 644 config/ae/ae7/ae7-override.conf %{buildroot}%{_datadir}/%{name}/ae7/ae7-override.conf
+install -D -m 644 config/ae/ae9/50-ae9-safe-volume.conf %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/50-ae9-safe-volume.conf
 # no 51-ae9-safe-volume.lua: Fedora's WirePlumber 0.5 reads the .conf and
 # only warns about a .lua ("Old configuration file detected")
-install -D -m 755 scripts/ae9-get-firmware.sh %{buildroot}%{_bindir}/ae9-get-firmware
-install -D -m 755 scripts/ae9-full-dump.sh %{buildroot}%{_bindir}/ae9-full-dump
-install -D -m 755 scripts/ae9-dsp-snapshot.sh %{buildroot}%{_bindir}/ae9-dsp-snapshot
-install -D -m 755 scripts/ae9-read-stress.sh %{buildroot}%{_bindir}/ae9-read-stress
-install -D -m 755 scripts/ae9-optical-passthrough %{buildroot}%{_bindir}/ae9-optical-passthrough
-install -D -m 755 scripts/ae9-reload.sh %{buildroot}%{_bindir}/ae9-reload
-install -D -m 755 scripts/ae9-hp-profile %{buildroot}%{_bindir}/ae9-hp-profile
-install -D -m 755 scripts/ae9-ae7-enable %{buildroot}%{_bindir}/ae9-ae7-enable
+install -D -m 755 scripts/ae/ae9/ae9-get-firmware.sh %{buildroot}%{_bindir}/ae9-get-firmware
+install -D -m 755 scripts/ae/ae9/ae9-full-dump.sh %{buildroot}%{_bindir}/ae9-full-dump
+install -D -m 755 scripts/ae/ae9/ae9-dsp-snapshot.sh %{buildroot}%{_bindir}/ae9-dsp-snapshot
+install -D -m 755 scripts/ae/ae9/ae9-read-stress.sh %{buildroot}%{_bindir}/ae9-read-stress
+install -D -m 755 scripts/ae/ae9/ae9-optical-passthrough %{buildroot}%{_bindir}/ae9-optical-passthrough
+install -D -m 755 scripts/ae/ae9/ae9-reload.sh %{buildroot}%{_bindir}/ae9-reload
+install -D -m 755 scripts/ae/ae9/ae9-hp-profile %{buildroot}%{_bindir}/ae9-hp-profile
+install -D -m 755 scripts/ae/ae7/ae7-enable %{buildroot}%{_bindir}/ae9-ae7-enable
 install -D -m 644 extract_firmware.py %{buildroot}%{_datadir}/%{name}/extract_firmware.py
 install -D -m 644 extract_overlay.py %{buildroot}%{_datadir}/%{name}/extract_overlay.py
 install -D -m 644 extract_hpeq.py %{buildroot}%{_datadir}/%{name}/extract_hpeq.py

@@ -88,7 +88,7 @@ static int ae7_pcm_ready(struct creative_chip *chip)
  */
 static int ae7_pcm_fence(struct creative_chip *chip, const char *why)
 {
-	if (chip->card_gone || ae9_sd_wait_stopped(chip, chip->playback_stream_base, why))
+	if (chip->card_gone || creative_sd_wait_stopped(chip, chip->playback_stream_base, why))
 		return 0;
 	pci_clear_master(chip->pci);
 	WRITE_ONCE(chip->card_hung, true);
@@ -133,7 +133,7 @@ static int creative_ae7_pcm_open(struct snd_pcm_substream *substream)
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_PERIOD_BYTES, 128);
 	snd_pcm_hw_constraint_step(runtime, 0, SNDRV_PCM_HW_PARAM_BUFFER_BYTES, 128);
-	err = ae9_whole_periods(runtime, 128, true);
+	err = creative_whole_periods(runtime, 128, true);
 	if (err < 0)
 		return err;
 	chip->pcm_bits = 24;
@@ -188,12 +188,12 @@ static int creative_ae7_pcm_hw_free(struct snd_pcm_substream *substream)
 	int err = ae7_pcm_fence(chip, "AE-7 playback hw_free");
 
 	chip->pb_format = 0;
-	ae9_spdif_out_apply(chip);	/* a mirror of this stream off */
+	creative_spdif_out_apply(chip);	/* a mirror of this stream off */
 	if (!err && !ae7_pcm_ready(chip))
 		creative_ae7_play_stop(chip);
 	chip->pcm_start_sent = 0;
 	if (chip->playback_bdl_raw) {
-		if (!err && ae9_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
+		if (!err && creative_bdl_may_free(chip, chip->playback_stream_base, chip->playback_bdl_dma,
 					     "AE-7 playback hw_free"))
 			dma_free_coherent(chip->dev, chip->playback_bdl_size,
 					  chip->playback_bdl_raw, chip->playback_bdl_dma);
@@ -214,7 +214,7 @@ static int creative_ae7_pcm_hw_free(struct snd_pcm_substream *substream)
  * DAC has locked, before the trigger, else the heartbeat's). A start the card refused (the DAC's mute
  * not confirmed) fails the prepare: nothing was switched.
  *
- * The DMA FIFO readout (ae9_fifo_*() above, debugfs only): the format
+ * The DMA FIFO readout (creative_fifo_*() above, debugfs only): the format
  * noted here, SDnFIFOS read at the trigger's START, as the AE-9's main
  * playback, so debugfs state's "DMA FIFO" line and "readahead" show the
  * AE-7's playback too. The pointer is the AE-9's (creative_ae9_pcm_pointer():
@@ -257,15 +257,15 @@ static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
 	ctl = readl(chip->hda_regs + base + AZX_REG_SD_CTL);
 	ctl &= ~(0xf << 20);
 	ctl |= (CREATIVE_PCM_STREAM_TAG & 0xf) << 20;
-	ae9_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
+	creative_writel_flush(chip, ctl & SD_CTL_WMASK, chip->hda_regs + base + AZX_REG_SD_CTL);
 	wmb();
 	creative_hda_writel(chip, base + AZX_REG_SD_CBL, buf_size);
 	creative_hda_writew(chip, base + AZX_REG_SD_LVI, runtime->periods - 1);
 	creative_hda_writew(chip, base + AZX_REG_SD_FORMAT, format);
-	ae9_fifo_prepare(&chip->pb_fifo, format, frames_to_bytes(runtime, 1), runtime->rate);
+	creative_fifo_prepare(&chip->pb_fifo, format, frames_to_bytes(runtime, 1), runtime->rate);
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPL, lower_32_bits(chip->playback_bdl_dma));
 	creative_hda_writel(chip, base + AZX_REG_SD_BDLPU, upper_32_bits(chip->playback_bdl_dma));
-	ae9_dma_trace_prep(chip, "AE-7 playback", base, substream, chip->playback_bdl_dma);
+	creative_dma_trace_prep(chip, "AE-7 playback", base, substream, chip->playback_bdl_dma);
 
 	if (!chip->pcm_start_sent || chip->pcm_start_fmt != format ||
 	    chip->pcm_start_rate != runtime->rate) {
@@ -277,7 +277,7 @@ static int creative_ae7_pcm_prepare(struct snd_pcm_substream *substream)
 		chip->pcm_start_fmt = format;
 	}
 	chip->pb_format = format;
-	ae9_spdif_out_apply(chip);	/* the optical mirror follows (kit 12) */
+	creative_spdif_out_apply(chip);	/* the optical mirror follows (kit 12) */
 	return 0;
 }
 
@@ -294,7 +294,7 @@ static int creative_ae7_pcm_trigger(struct snd_pcm_substream *substream, int cmd
 			return -ENODEV;
 		creative_ae9_stream_start(chip, base);
 		if (cmd == SNDRV_PCM_TRIGGER_START)
-			ae9_fifo_start(chip, &chip->pb_fifo, base);
+			creative_fifo_start(chip, &chip->pb_fifo, base);
 		break;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
@@ -337,7 +337,7 @@ static const struct snd_pcm_ops creative_ae7_pcm_ops = {
  * processor in before the bind, the release out ~30 ms after the unbind
  * (creative_ae9_cap_start(), creative_ae9_cap_hw_free()), both under
  * path_mutex, as a control's change (creative_ae9_cv_apply(), the fx_lock
- * op). No mic monitor (AE9_CAP_MIC_MON): nothing recorded reaches an
+ * op). No mic monitor (CREATIVE_CAP_MIC_MON): nothing recorded reaches an
  * output.
  */
 #define AE7_CAP_RATES	(SNDRV_PCM_RATE_16000 | SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 | \
@@ -386,7 +386,7 @@ static int creative_ae7_cap_open(struct snd_pcm_substream *substream)
 	if (!err)
 		chip->cap_adc = line ? AE7_NID_LINE_ADC : 0;
 	mutex_unlock(&chip->ae7.path_mutex);
-	if (err < 0 || (!line && AE9_CV_WANT(chip)))
+	if (err < 0 || (!line && CREATIVE_CV_WANT(chip)))
 		return err;
 	runtime->hw.rates = AE7_CAP_RATES;
 	runtime->hw.rate_min = 16000;
@@ -454,7 +454,7 @@ static const struct snd_pcm_ops creative_ae7_cap_ops = {
 
 /*
  * What U Hear (kit 10): PCM device 2, as the AE-9's (hw:AE7,2), on the
- * AE-9's extra-capture code and row (ae9_xcaps[AE9_XCAP_WUH]: codec 1's
+ * AE-9's extra-capture code and row (creative_xcaps[CREATIVE_XCAP_WUH]: codec 1's
  * ADC 0x0a, input stream 2, tag 3). Windows' AE-7 What U Hear (W3 part 2,
  * seven streams, DSP and Direct Mode): the DSP's output unmuted (0x96/0x3a
  * = 0), ADC 0x0a's format, the bind; the stop: unmuted, unbound. No VIP
@@ -527,20 +527,20 @@ static void creative_ae7_wuh_new(struct creative_chip *chip)
 	struct snd_pcm *pcm;
 	int ret;
 
-	ret = snd_pcm_new(chip->card, "AE-7 What U Hear", AE9_XCAP_WUH + 1, 0, 1, &pcm);
+	ret = snd_pcm_new(chip->card, "AE-7 What U Hear", CREATIVE_XCAP_WUH + 1, 0, 1, &pcm);
 	if (ret < 0) {
 		dev_warn(chip->dev, "AE-7: What U Hear device not added (%d)\n", ret);
 		return;
 	}
 	pcm->private_data = chip;
-	ae9_pcm_track(chip, pcm);
+	creative_pcm_track(chip, pcm);
 	pcm->private_free = creative_ae9_xcap_pcm_free;
-	chip->xcap[AE9_XCAP_WUH].chip = chip;
+	chip->xcap[CREATIVE_XCAP_WUH].chip = chip;
 	strscpy(pcm->name, "AE-7 What U Hear", sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &creative_ae7_wuh_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX),
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX));
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX),
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX));
 	dev_info(chip->dev, "AE-7: PCM device 2: What U Hear (ADC 0x0a) at 44.1/48 kHz\n");
 }
 
@@ -562,23 +562,23 @@ int creative_ae7_pcm_init(struct creative_chip *chip)
 		return ret;
 	}
 	pcm->private_data = chip;
-	ae9_pcm_track(chip, pcm);
+	creative_pcm_track(chip, pcm);
 	strscpy(pcm->name, "AE-7 Analog", sizeof(pcm->name));
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &creative_ae7_pcm_ops);
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &creative_ae7_cap_ops);
 	snd_pcm_lib_preallocate_pages_for_all(pcm, SNDRV_DMA_TYPE_DEV, chip->dev,
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX),
-					      ae9_dma_size(chip, CREATIVE_PCM_BUF_MAX));
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX),
+					      creative_dma_size(chip, CREATIVE_PCM_BUF_MAX));
 	chip->pcm = pcm;
 	pcm->private_free = creative_ae9_pcm_free;
-	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK, ae9_chmaps, 6, 0, NULL);
+	ret = snd_pcm_add_chmap_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK, creative_chmaps, 6, 0, NULL);
 	if (ret < 0)
 		dev_warn(chip->dev, "channel map control not added (%d)\n", ret);
 	ret = snd_ctl_add(chip->card, snd_ctl_new1(&cap_bits_control, chip));
 	if (ret < 0)
 		dev_warn(chip->dev, "Capture Bit Depth control not added (%d)\n", ret);
 	/* optical out (kit 12, W7): the AE-9's device 4 and its switch, on
-	 * codec 1's converter 0x05 (ae9_spdif_cad()). No mirror: 0x05 joining
+	 * codec 1's converter 0x05 (creative_spdif_cad()). No mirror: 0x05 joining
 	 * the main stream's tag played nothing on an AE-7 (kit 14, s3boun3t,
 	 * 2026-12-03, 48 kHz DSP mode), so no "Optical Out Mirror Switch" and
 	 * optical_mirror is ignored here; spdif_mirror stays false */

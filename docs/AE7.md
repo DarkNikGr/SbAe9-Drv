@@ -146,7 +146,7 @@ until you run `ae9-ae7-enable`, the AE-7 stays with the kernel's driver.
 3. Then install the driver and turn the AE-7 on (`sudo ae9-ae7-enable`,
    below), or park it (`sudo ae9-ae7-enable --disable`), and reboot
    normally. Parking needs no driver: from a copy of the source,
-   `sudo bash scripts/ae9-ae7-enable --disable` writes the park files too.
+   `sudo bash scripts/ae/ae7/ae7-enable --disable` writes the park files too.
 
 To set up before fitting a new AE-7: install the driver and the firmware,
 run `sudo ae9-ae7-enable --force` (it installs the files without an AE-7 in
@@ -303,7 +303,7 @@ the hand-over fallback must read `works`.
   replaces them (this driver runs the AE-7);
   `sudo ae9-ae7-enable --disable --stock` removes them (the kernel's driver
   takes it). Without the driver installed, run
-  `sudo bash scripts/ae9-ae7-enable --disable --stock` from a copy of the
+  `sudo bash scripts/ae/ae7/ae7-enable --disable --stock` from a copy of the
   source, or delete them by hand and reboot:
   ```sh
   sudo rm /etc/udev/rules.d/00-ae7-park.rules /etc/modprobe.d/ae7-park.conf

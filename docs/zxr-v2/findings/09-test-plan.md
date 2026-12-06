@@ -991,7 +991,7 @@ They are **off by default**; CI runs them on a dedicated box only.
   1. `systemctl --user stop ae9-headroom.service
      sbae9-sbc-encoder.service pipewire.socket pipewire-pulse.socket
      pipewire-pulse.service pipewire.service wireplumber.service`
-     (the two helper units are what `scripts/ae9-reload.sh:34` stops too)
+     (the two helper units are what `scripts/ae/ae9/ae9-reload.sh:34` stops too)
   2. `sudo systemctl stop alsa-state`
   3. `sudo fuser -v /dev/snd/*` (expect no holder; if any, stop it or SKIP)
   4. `sudo modprobe -r snd_hda_codec_creative`

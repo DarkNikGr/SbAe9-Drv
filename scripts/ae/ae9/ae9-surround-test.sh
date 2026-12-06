@@ -6,7 +6,7 @@
 # so you can hear which jack each one comes out of. Run it once per speaker
 # position (front RCA, rear jack, center/sub jack) and note what you hear.
 #
-#   scripts/ae9-surround-test.sh [--direct] [loops]   (default 4 loops)
+#   scripts/ae/ae9/ae9-surround-test.sh [--direct] [loops]   (default 4 loops)
 #
 # --direct tests 5.1 in Direct Mode (no DSP; Speaker Config doesn't apply).
 # RATE=96000 or RATE=192000 (with --direct) tests 5.1 at that rate

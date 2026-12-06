@@ -18,7 +18,7 @@
 #   ae9-full-dump --card AE7   -> that card (an ALSA id or number) when the
 #       driver runs two; the default is the one its debugfs reads
 # The options combine (--report --card AE7).
-# From a development checkout (scripts/ae9-full-dump.sh with a .tmp folder
+# From a development checkout (scripts/ae/ae9/ae9-full-dump.sh with a .tmp folder
 # next to it) the default is .tmp/logs instead. ~ is the home of the user who
 # ran sudo, and the folder and file belong to that user.
 #
@@ -522,7 +522,7 @@ command -v rpm >/dev/null && rpm -qa 2>/dev/null | grep -i creative-ae9
 command -v dpkg-query >/dev/null && dpkg-query -W 2>/dev/null | grep -i creative-ae9
 command -v pacman >/dev/null && pacman -Q 2>/dev/null | grep -i creative-ae9
 echo "--- firmware"
-fw=$(command -v ae9-get-firmware || echo "$REPO/scripts/ae9-get-firmware.sh")
+fw=$(command -v ae9-get-firmware || echo "$REPO/scripts/ae/ae9/ae9-get-firmware.sh")
 if [ -x "$fw" ]; then "$fw" --check 2>&1; else echo "(ae9-get-firmware not found)"; fi
 echo "--- audio stack"
 asuser pipewire --version 2>/dev/null | tail -1

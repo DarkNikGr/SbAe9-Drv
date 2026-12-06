@@ -33,6 +33,19 @@ is on `main`; it is not a tagged release yet. The fork reports version
   "Fine-tuned for" preset is offered. Mic EQ (`0x95/0x13..0x1b`) and
   PMR1 `0x18b030` are documented gaps, not guessed writes.
 
+- **Wave 6 adds per-speaker polarity and the PMR1 PDSNS boot write.**
+  Six `Speaker Polarity Invert Front L/R, Center, Sub, Rear L/R Switch`
+  controls write `0x96/0x29`..`0x2e` with 0.0 normal / 1.0 inverted in
+  the Windows speaker order, default normal, and are sent with the
+  speaker block inside the `0x96/0x3a` mute (after levels, before
+  delays). The command positions are proven; the 0/1 payload still needs
+  one Windows SCP trace, so the default is the conservative normal state.
+  At codec init PMR1 `0x18b030` now gets a read-modify-write of bit 4
+  (PDSNS, set by the ZxR INF) while bit 3 (SNSP) is left alone; there is
+  no module parameter and the AE-9's value is not reused. CenterEQ
+  `0x96/0x20` remains a documented gap because its Above/Below value
+  encoding is not decoded.
+
 - **The source install now installs the ZxR boot wiring.** When a ZxR is
   present, `scripts/dkms-install.sh` detects its PCI address with
   `lspci -D -d 1102:0012` (subsystem `1102:0033`) and writes

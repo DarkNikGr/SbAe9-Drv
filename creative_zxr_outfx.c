@@ -60,11 +60,22 @@ struct zxr_outfx_param {
 #define ZXR_SPK_FULL_REAR	(ZXR_SPK_FULL_FRONT + 1)
 #define ZXR_SPK_SUB_BOOST	(ZXR_SPK_FULL_REAR + 1)
 #define ZXR_SPK_EQ		(ZXR_SPK_SUB_BOOST + 1)
-#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_EQ + 1)
+/*
+ * Per-speaker polarity invert. The six requests sit between the level block
+ * (0x21..0x26) and the delay block (0x31..0x36) in the Windows playback
+ * table, in the FL, FR, FC, LFE, RL, RR order. That order is independently
+ * confirmed by the SpeakerCalibrator parameter IDs (inverts 9..14) and by the
+ * panel's own parameter names ("SpeakerCal FL Invert" ...). The command
+ * positions are [E]; the payload, 0.0 normal / 1.0 inverted, is [D] and still
+ * needs one Windows SCP trace, so the evidence-backed default is normal (0).
+ */
+#define ZXR_SPK_POLARITY_FIRST	(ZXR_SPK_EQ + 1)
+#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
 
 struct zxr_speaker_state {
 	s16 level[ZXR_SPK_CHANNELS];	/* dB, -12..+12 */
 	s16 distance[ZXR_SPK_CHANNELS];	/* cm above the firmware base delay */
+	s16 polarity[ZXR_SPK_CHANNELS];	/* 0 normal, 1 inverted */
 	s16 xover;			/* bass-redirect crossover, Hz */
 	s16 bass_redirect;
 	s16 sub_boost;			/* Bass Management "Subwoofer Gain" */
@@ -156,6 +167,22 @@ static const struct zxr_outfx_param zxr_outfx_params[] = {
 	 * bit; there is deliberately no curve/preset selector yet.
 	 */
 	[ZXR_SPK_EQ] = { "Speaker EQ Switch", ZXR_FX_SWITCH },
+	/*
+	 * Per-speaker polarity invert, 0x96/0x29..0x2e. The payload is the
+	 * Windows SpeakerCalibrator 0/1 flag, not the sign of the level.
+	 */
+	[ZXR_SPK_POLARITY_FIRST + 0] = {
+		"Speaker Polarity Invert Front L Switch", ZXR_FX_SWITCH },
+	[ZXR_SPK_POLARITY_FIRST + 1] = {
+		"Speaker Polarity Invert Front R Switch", ZXR_FX_SWITCH },
+	[ZXR_SPK_POLARITY_FIRST + 2] = {
+		"Speaker Polarity Invert Center Switch", ZXR_FX_SWITCH },
+	[ZXR_SPK_POLARITY_FIRST + 3] = {
+		"Speaker Polarity Invert Sub Switch", ZXR_FX_SWITCH },
+	[ZXR_SPK_POLARITY_FIRST + 4] = {
+		"Speaker Polarity Invert Rear L Switch", ZXR_FX_SWITCH },
+	[ZXR_SPK_POLARITY_FIRST + 5] = {
+		"Speaker Polarity Invert Rear R Switch", ZXR_FX_SWITCH },
 };
 
 /* Scout Mode's curve, as the AE-9's fx_scout sends it (tenths of a dB). */
@@ -300,10 +327,15 @@ static u32 zxr_spk_delay_val(const struct zxr_speaker_state *spk, unsigned int i
  * (0x96/0x3a = 1.0), as Windows and upstream do. Only the speakers output
  * calls it; headphones and Direct Stereo keep the values for later.
  *
- * Levels and delays go first, then bass redirection (only in a layout with
- * an LFE channel), then the full-range pairs. Upstream stores zero for
- * full-range and one for "redirect"; the center/LFE pair follows the rear
- * pair. The speaker config (0x80/0x04) is sent by the caller.
+ * Levels, polarity and delays go first, then bass redirection (only in a
+ * layout with an LFE channel), then the full-range pairs. Upstream stores
+ * zero for full-range and one for "redirect"; the center/LFE pair follows
+ * the rear pair. The speaker config (0x80/0x04) is sent by the caller.
+ *
+ * 0x96/0x20 (the SpeakerCalibrator CenterEQ / front-centre Above/Below
+ * position) is deliberately not sent: its command is proven, but the
+ * Above/Below value encoding is not decoded and there is no trace, so the
+ * driver exposes no guessed enum.
  *
  * The DSP refuses the crossover (0x16) at boot, so a refusal there is
  * logged but does not fail the whole speaker setup (the AE-9 treats 0x16
@@ -328,6 +360,12 @@ static int zxr_speaker_tuning(struct creative_chip *chip,
 	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
 		err = zxr_effect_scp(chip, 0x96, 0x21 + i,
 				     fx_f32(spk->level[i], 1));
+		if (err)
+			return err;
+	}
+	for (i = 0; i < ZXR_SPK_CHANNELS; i++) {
+		err = zxr_effect_scp(chip, 0x96, 0x29 + i,
+				     fx_f32(spk->polarity[i], 1));
 		if (err)
 			return err;
 	}
@@ -656,6 +694,10 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		val->value.integer.value[0] = fx->spk.full_range[1];
 	else if (id == ZXR_SPK_SUB_BOOST)
 		val->value.integer.value[0] = fx->spk.sub_boost;
+	else if (id >= ZXR_SPK_POLARITY_FIRST &&
+		 id < ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
+		val->value.integer.value[0] =
+			fx->spk.polarity[id - ZXR_SPK_POLARITY_FIRST];
 	else if (id == ZXR_SPK_EQ)
 		val->value.integer.value[0] = fx->speaker_eq;
 	else if (zxr_outfx_params[id].type == ZXR_FX_MODE)
@@ -671,6 +713,12 @@ static int zxr_outfx_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
  * Direct Stereo bypasses the DSP, and headphones use their own block; both
  * keep the new value for the next Speakers selection.
  */
+static bool zxr_is_speaker_control(unsigned int id)
+{
+	return (id >= ZXR_SPK_LEVEL_FIRST && id <= ZXR_SPK_SUB_BOOST) ||
+	       (id >= ZXR_SPK_POLARITY_FIRST && id < ZXR_OUTFX_CONTROLS);
+}
+
 static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 				  long value, const struct zxr_outfx_state *old)
 {
@@ -684,6 +732,9 @@ static int zxr_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 	else if (id >= ZXR_SPK_DIST_FIRST &&
 		 id < ZXR_SPK_DIST_FIRST + ZXR_SPK_CHANNELS)
 		fx->spk.distance[id - ZXR_SPK_DIST_FIRST] = value;
+	else if (id >= ZXR_SPK_POLARITY_FIRST &&
+		 id < ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
+		fx->spk.polarity[id - ZXR_SPK_POLARITY_FIRST] = !!value;
 	else if (id == ZXR_SPK_REDIRECT)
 		fx->spk.bass_redirect = !!value;
 	else if (id == ZXR_SPK_XOVER)
@@ -751,7 +802,7 @@ static int zxr_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val
 		goto out;
 	}
 	old = *fx;
-	if (id >= ZXR_SPK_LEVEL_FIRST && id <= ZXR_SPK_SUB_BOOST) {
+	if (zxr_is_speaker_control(id)) {
 		err = zxr_speaker_put_locked(chip, id, value, &old);
 		goto out;
 	}

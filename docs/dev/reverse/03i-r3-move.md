@@ -1,15 +1,19 @@
-# 03i — R3: move ZxR-only data to `cards/z/zxr/zxr_data.c`
+# 03i — R3 data move: ZxR-only data to `cards/z/zxr/zxr_data.c`
 
-Apply-checkable R3 patch from [RENAMES.md](RENAMES.md). No live source
-edits, no QEMU/VM. The patch was applied and built in temporary archives.
+Apply-checkable R3 data-move patch from [RENAMES.md](RENAMES.md). No live
+source edits, no QEMU/VM. The patch was applied and built in temporary
+archives of the current HEAD.
 
-Basis: current HEAD `b0b9ac7` (`docs: add R1 rename plan and status`),
-which contains C7b/C7c as commit `5b840f3`. The task note says C7b/C7c is
-uncommitted; it was uncommitted when R3 was planned and is committed now.
-R3 was verified both on `b0b9ac7` and on `9424d73` + the C7b/C7c patch, so
-it works in either arrangement. R3 touches none of the C7b/C7c hunks.
+Basis: `7f782ec` (`docs: record R2 rename, C6c/C8b integration and R1/R3
+status`), which has C7b/C7c as `5b840f3` and R2 as `b358a62`.
 
-Legend: **[E]** observed (build/apply/grep), **[D]** derived, **[?]**
+Prompt note: C7b/C7c was uncommitted when this workstream was issued; it is
+now committed. R3 is therefore stacked on **C7b/C7c + R2** (current family
+function/type names). R1 is still pending and is not part of this patch.
+If a reviewer still has C7b/C7c uncommitted, apply the R2 changes first;
+this patch's context uses the R2 names.
+
+Legend: **[E]** observed (apply/build/grep), **[D]** derived, **[?]**
 unverified (hardware).
 
 ---
@@ -22,7 +26,7 @@ entries; only the objects they point at move.
 
 | Item | Result |
 |---|---|
-| `cards/z/zxr/zxr_data.c` | **new, 322 lines** |
+| `cards/z/zxr/zxr_data.c` | **new, 324 lines** |
 | `cards/z/z_cards.c` | 167 → **122** lines |
 | `cards/z/z_fx.c` | 1620 → **1421** lines |
 | `cards/z/z_core.c` | 1451 → **1445** lines |
@@ -31,13 +35,31 @@ entries; only the objects they point at move.
 | `cards/z/zxr/zxr_fx.c` | 38 → **deleted** |
 | `cards/z/zxr/zxr.h` | 48 → **52** lines |
 | `cards/z/z_family.c` | 10 → **11** lines |
-| Patch | 765 lines; `+330 / -315` |
-| `git apply --check` on `b0b9ac7` | **rc 0** [E] |
-| `git apply --check` on `9424d73` + C7b/C7c patch | **rc 0** [E] |
-| clean module build (both trees) | **rc 0**, ~9.22 MB `.ko` [E] |
+| Patch | 762 lines; `+331 / -314` |
+| `git apply --check` on `7f782ec` | **rc 0** [E] |
+| clean module build | **rc 0**, ~9.22 MB `.ko` [E] |
 | `make W=1` | **rc 0**; only the pre-existing `ae9_core.c:593` warning [E] |
 | `git diff --check` | **rc 0** [E] |
 | QEMU/hardware | not run |
+
+### 0.1 Scope boundary
+
+The current RENAMES.md R3 paragraph also asks for the `zxr_pcm.c` /
+`zxr_seq.c` direct includes to be removed and for `tests/z-family-names.sh`
+to pass. **This patch is the data-ownership half only**:
+
+* It moves the ZxR tables/profiles/defaults and the card-only line-in
+  kcontrol.
+* It leaves the two direct card includes in `z_pcm.c`/`z_seq.c` in place.
+  Removing `zxr_pcm.c` from `z_pcm.c` would move it out of `pcm.o`, where
+  it uses the static `cards/common/pcm.c` helpers (`creative_xcap_*`,
+  `creative_pcm_*`); that is an include-order/ownership change, not a
+  behavior-preserving data move.
+* It leaves family `zxr_*`/`ZXR_*` names to R1/R2/R4. The names audit still
+  fails (see §7); R1 is not applied in this tree.
+
+This is deliberate: the task asks for the data move with no behavior
+change and an apply-checkable build, not the whole final rename audit.
 
 ---
 
@@ -45,14 +67,14 @@ entries; only the objects they point at move.
 
 ### 1.1 From `z_cards.c` to `zxr_data.c`
 
-| Symbol/data | Lines | New home |
-|---|---:|---|
-| `zxr_pincfgs[]` (9 INF20 pin defaults) | 15-27 | `zxr_data.c` |
-| `zxr_optical` (DBpro codec 2: 0x0c out / 0x0e in) | 29 | `zxr_data.c` |
-| `zxr_seq_hw` (ZxR pins/streams/PMR1 profile) | 54-78 | `zxr_data.c` |
+| Symbol/data | New home |
+|---|---|
+| `zxr_pincfgs[]` (9 INF20 pin defaults) | `zxr_data.c` |
+| `zxr_optical` (DBpro codec 2: 0x0c out / 0x0e in) | `zxr_data.c` |
+| `zxr_seq_hw` (ZxR pins/streams/PMR1 profile) | `zxr_data.c` |
 
-The ZxR descriptor row itself stays in `z_cards.c`. Its pointers still
-read `.fx = &zxr_fx_profile`, `.pcm = &zxr_pcm_profile`,
+The ZxR descriptor row stays in `z_cards.c`. Its pointers still read
+`.fx = &zxr_fx_profile`, `.pcm = &zxr_pcm_profile`,
 `.seq_hw = &zxr_seq_hw`, `.pincfg = zxr_pincfgs`,
 `.optical = &zxr_optical`, so the family table remains the single owner of
 the descriptor topology.
@@ -61,7 +83,7 @@ the descriptor topology.
 
 The following ZxR OutFX schema and data moved:
 
-* `enum zxr_outfx_type`, `struct zxr_outfx_param`
+* `enum z_outfx_type`, `struct z_outfx_param` (R2 names)
 * `ZXR_EQ_*`, `ZXR_SBX_MASTER`, `ZXR_EQ_PRESET`, `ZXR_SPEAKER_CFG`,
   `ZXR_SCOUT`
 * speaker schema macros: `ZXR_SPK_CHANNELS`, `ZXR_SPK_WIRE_CHANNELS`,
@@ -74,15 +96,15 @@ The following ZxR OutFX schema and data moved:
   `zxr_spk_names[]`, `zxr_spk_cfgs[]`, `zxr_eq_curves[]`,
   `zxr_eq_names[]`, `zxr_outfx_ranges[]`, with their `static_assert`s.
 
-Family implementation stays in `z_fx.c`: the `zxr_speaker_state` /
-`zxr_outfx_state` / `zxr_outfx` types, the TLV tables, the InFX control
-array, and all FX functions. They see the moved data because `zxr_data.c`
-is included earlier in the same translation unit.
+Family implementation stays in `z_fx.c`: the `z_speaker_state` /
+`z_outfx_state` / `z_outfx` types, the TLV tables, the InFX control array,
+and all FX functions. They see the moved data because `zxr_data.c` is
+included earlier in the same translation unit.
 
 ### 1.3 From `z_core.c` to `zxr_data.c`
 
 The ZxR-only `Rear RCA In Mute Switch` entry was removed from the family
-`zxr_capture_controls[]` array and is now a separate card control:
+`z_capture_controls[]` array and is now a separate card control:
 
 ```c
 static const struct snd_kcontrol_new zxr_line_in_mute_control = {
@@ -98,7 +120,7 @@ Card `zxr_add_controls()` adds it immediately after the remaining family
 capture controls:
 
 ```c
-for (i = 0; !err && i < ARRAY_SIZE(zxr_capture_controls); i++)
+for (i = 0; !err && i < ARRAY_SIZE(z_capture_controls); i++)
 	err = snd_ctl_add(...);
 err = err ?: snd_ctl_add(chip->card,
 			 snd_ctl_new1(&zxr_line_in_mute_control, chip));
@@ -116,7 +138,7 @@ family/Zx type table; the 20-dword ZxR table is already card-local in
 consumes (`zxr_seq_hw`) was in `z_cards.c` and moved to `zxr_data.c`.
 `z_seq.c` itself is unchanged.
 
-### 1.5 From `z_cards.c` / `zxr_pcm.c` / `zxr_fx.c` profiles
+### 1.5 Profiles and empty card file
 
 | Symbol | Old location | New location |
 |---|---|---|
@@ -170,21 +192,21 @@ pointer moves.
 ## 3. Behavior preservation
 
 The moved blocks were compared token-by-token after whitespace
-normalization against `HEAD`:
+normalization against current `HEAD`:
 
 | Block | Result |
 |---|---|
 | ZxR pincfgs | MATCH (654 normalized chars) |
 | `zxr_seq_hw` | MATCH (707) |
-| `zxr_infx_defaults` / `zxr_outfx_defaults` / `zxr_fx_profile` | MATCH (861) |
+| `zxr_infx_defaults` / `zxr_outfx_defaults` / `zxr_fx_profile` | MATCH (859) |
 | `zxr_pcm_profile` | MATCH (569) |
-| OutFX schema/types/macros | MATCH (3142) |
-| `zxr_outfx_params[]` | MATCH (4469) |
+| OutFX schema/types/macros | MATCH (3136) |
+| `zxr_outfx_params[]` | MATCH (4467) |
 | Scout/speaker/EQ names/cfgs | MATCH (544 + 889) |
 | `zxr_outfx_ranges[]` | MATCH (526) |
 
 The only non-verbatim data change is splitting the line-in kcontrol out of
-`zxr_capture_controls[]` (§1.3), which preserves its name, callbacks and
+`z_capture_controls[]` (§1.3), which preserves its name, callbacks and
 registration position.
 
 Expected runtime invariants:
@@ -271,13 +293,13 @@ index 9f32092..1b227dc 100644
  	/* Sound Blaster Z: three PCI/codec subsystem pairs, one board. */
  	Z_PROFILE_ROW(Z_CARD_Z,   0x0023, 0x11020023, "Sound Blaster Z",
 diff --git a/cards/z/z_core.c b/cards/z/z_core.c
-index 297b5af..720e6cd 100644
+index da14c6c..6d0dd83 100644
 --- a/cards/z/z_core.c
 +++ b/cards/z/z_core.c
-@@ -1441,11 +1441,5 @@ static const struct snd_kcontrol_new zxr_capture_controls[] = {
+@@ -1441,11 +1441,5 @@ static const struct snd_kcontrol_new z_capture_controls[] = {
  		.info = snd_ctl_boolean_mono_info,
- 		.get = zxr_capture_switch_get,
- 		.put = zxr_capture_switch_put,
+ 		.get = z_capture_switch_get,
+ 		.put = z_capture_switch_put,
 -	}, {
 -		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
 -		.name = "Rear RCA In Mute Switch",
@@ -299,27 +321,22 @@ index 7da7f33..f2989ef 100644
  #include "zse/zse.c"
  #include "z_core.c"
 diff --git a/cards/z/z_fx.c b/cards/z/z_fx.c
-index a399769..203837e 100644
+index 5cd3e66..6a7cd9d 100644
 --- a/cards/z/z_fx.c
 +++ b/cards/z/z_fx.c
-@@ -504,81 +504,10 @@ static const struct snd_kcontrol_new zxr_infx_controls[] = {
- /*
-  * OutFX: ZxR stereo headphone/speaker effects. The implementation is
-  * family code; the ZxR control defaults/profile live in
-- * cards/z/zxr/zxr_fx.c. A card without an outfx profile exposes no
-+ * cards/z/zxr/zxr_data.c. A card without an outfx profile exposes no
+@@ -508,77 +508,6 @@ static const struct snd_kcontrol_new z_infx_controls[] = {
   * controls and applies no requests (Z/Zx/Z SE until measured).
   */
  
--enum zxr_outfx_type {
+-enum z_outfx_type {
 -	ZXR_FX_SWITCH, ZXR_FX_PERCENT, ZXR_FX_MODE, ZXR_FX_XOVER,
 -	ZXR_FX_DB, ZXR_FX_PRESET, ZXR_FX_SPKCFG, ZXR_FX_SPKLVL,
 -	ZXR_FX_SPKDIST, ZXR_FX_REDIR_XOVER,
 -};
 -
--struct zxr_outfx_param {
+-struct z_outfx_param {
 -	const char *name;
--	enum zxr_outfx_type type;
+-	enum z_outfx_type type;
 -	u8 gate;	/* effect switch that enables this parameter */
 -	s16 initial;
 -};
@@ -382,14 +399,14 @@ index a399769..203837e 100644
 -#define ZXR_SPK_POLARITY_FIRST	(ZXR_SPK_EQ + 1)
 -#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
 -
- struct zxr_speaker_state {
+ struct z_speaker_state {
  	s16 level[ZXR_SPK_CHANNELS];	/* dB, -12..+12 */
  	s16 distance[ZXR_SPK_CHANNELS];	/* cm above the firmware base delay */
-@@ -613,137 +542,9 @@ struct zxr_outfx {
+@@ -613,137 +542,9 @@ struct z_outfx {
  	s16 xbass_hp[3];
  };
  
--static const struct zxr_outfx_param zxr_outfx_params[] = {
+-static const struct z_outfx_param zxr_outfx_params[] = {
 -	[0x00] = { "FX Surround Switch", ZXR_FX_SWITCH, 0, 1 },
 -	[0x01] = { "FX Surround Volume", ZXR_FX_PERCENT, 0x00, 67 },
 -	[0x02] = { "FX Dialog Plus Switch", ZXR_FX_SWITCH },
@@ -482,8 +499,8 @@ index a399769..203837e 100644
 -static const u32 zxr_spk_cfgs[] = { 1, 2, 5, 6, 8 };
 -static_assert(ARRAY_SIZE(zxr_spk_names) == ZXR_SPK_COUNT);
 -static_assert(ARRAY_SIZE(zxr_spk_cfgs) == ZXR_SPK_COUNT);
- static const DECLARE_TLV_DB_SCALE(zxr_eq_tlv, -1200, 10, 0);
- static const DECLARE_TLV_DB_SCALE(zxr_spk_tlv, ZXR_SPK_LVL_MIN * 100, 100, 0);
+ static const DECLARE_TLV_DB_SCALE(z_eq_tlv, -1200, 10, 0);
+ static const DECLARE_TLV_DB_SCALE(z_spk_tlv, ZXR_SPK_LVL_MIN * 100, 100, 0);
  
 -/* The Z-series curves used by Linux ca0132, in tenths of a dB. */
 -static const s16 zxr_eq_curves[][ZXR_EQ_VALUES] = {
@@ -520,14 +537,14 @@ index a399769..203837e 100644
 -				 ZXR_SPK_XOVER_STEP },
 -};
 -
- static int zxr_outfx_init(struct creative_chip *chip)
+ static int z_outfx_init(struct creative_chip *chip)
  {
  	const struct z_fx_profile *p = z_fx_profile(chip);
 diff --git a/cards/z/zxr/zxr.h b/cards/z/zxr/zxr.h
-index 2ffe43f..04f282f 100644
+index 4ce517c..cfdec93 100644
 --- a/cards/z/zxr/zxr.h
 +++ b/cards/z/zxr/zxr.h
-@@ -21,6 +21,10 @@ struct zxr_outfx;
+@@ -21,6 +21,10 @@ struct z_outfx;
  #define ZXR_XCAP_LINE_IN	4
  #define ZXR_OPTICAL_IN_PCM	3
  #define ZXR_LINE_IN_PCM		6
@@ -539,11 +556,11 @@ index 2ffe43f..04f282f 100644
  
  /* ZxR-only runtime state (chip->zxr); the family state is struct z_state. */
 diff --git a/cards/z/zxr/zxr_core.c b/cards/z/zxr/zxr_core.c
-index b864e51..4a297e1 100644
+index f539c4b..49b62d5 100644
 --- a/cards/z/zxr/zxr_core.c
 +++ b/cards/z/zxr/zxr_core.c
-@@ -280,7 +280,6 @@ static int zxr_outfx_restore(struct creative_chip *chip, bool speakers);
- static int zxr_headphone_config(struct creative_chip *chip);
+@@ -280,7 +280,6 @@ static int z_outfx_restore(struct creative_chip *chip, bool speakers);
+ static int z_headphone_config(struct creative_chip *chip);
  
  #include "../z_seq.c"
 -#include "zxr_fx.c"
@@ -551,20 +568,20 @@ index b864e51..4a297e1 100644
  
  /* Direct Stereo's own output, independent of the Output Select value. */
 @@ -571,6 +570,8 @@ static int zxr_add_controls(struct creative_chip *chip)
- 	for (i = 0; !err && i < ARRAY_SIZE(zxr_capture_controls); i++)
+ 	for (i = 0; !err && i < ARRAY_SIZE(z_capture_controls); i++)
  		err = snd_ctl_add(chip->card,
- 				  snd_ctl_new1(&zxr_capture_controls[i], chip));
+ 				  snd_ctl_new1(&z_capture_controls[i], chip));
 +	err = err ?: snd_ctl_add(chip->card,
 +				snd_ctl_new1(&zxr_line_in_mute_control, chip));
  	if (z_fx_infx_available(chip))
- 		for (i = 0; !err && i < ARRAY_SIZE(zxr_infx_controls); i++)
+ 		for (i = 0; !err && i < ARRAY_SIZE(z_infx_controls); i++)
  			err = snd_ctl_add(chip->card,
 diff --git a/cards/z/zxr/zxr_data.c b/cards/z/zxr/zxr_data.c
 new file mode 100644
-index 0000000..3d0cda9
+index 0000000..2f15068
 --- /dev/null
 +++ b/cards/z/zxr/zxr_data.c
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,324 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +// ZxR-only data: pin defaults, optical/sequence hardware, PCM/FX profiles,
 +// OutFX defaults and the mixer metadata that is specific to this card.
@@ -593,6 +610,7 @@ index 0000000..3d0cda9
 +
 +/* ZxR codec 2 (DBpro): 0x0c out, 0x0e in. */
 +static const struct z_optical zxr_optical = { 2, 0x0c, 0, 0x0e };
++
 +
 +/* ZxR family sequence hardware profile (C6b2). */
 +static const struct z_seq_hw zxr_seq_hw = {
@@ -623,7 +641,8 @@ index 0000000..3d0cda9
 +	.pmr1_pdsns = 1,
 +};
 +
-+static const struct zxr_infx_state zxr_infx_defaults = {
++
++static const struct z_infx_state zxr_infx_defaults = {
 +	.value = {
 +		[ZXR_INFX_NR] = 1,
 +		[ZXR_INFX_AEC] = 1,
@@ -675,15 +694,15 @@ index 0000000..3d0cda9
 +	.xcap_desc = creative_zxr_xcap_desc,
 +};
 +
-+enum zxr_outfx_type {
++enum z_outfx_type {
 +	ZXR_FX_SWITCH, ZXR_FX_PERCENT, ZXR_FX_MODE, ZXR_FX_XOVER,
 +	ZXR_FX_DB, ZXR_FX_PRESET, ZXR_FX_SPKCFG, ZXR_FX_SPKLVL,
 +	ZXR_FX_SPKDIST, ZXR_FX_REDIR_XOVER,
 +};
 +
-+struct zxr_outfx_param {
++struct z_outfx_param {
 +	const char *name;
-+	enum zxr_outfx_type type;
++	enum z_outfx_type type;
 +	u8 gate;	/* effect switch that enables this parameter */
 +	s16 initial;
 +};
@@ -746,7 +765,7 @@ index 0000000..3d0cda9
 +#define ZXR_SPK_POLARITY_FIRST	(ZXR_SPK_EQ + 1)
 +#define ZXR_OUTFX_CONTROLS	(ZXR_SPK_POLARITY_FIRST + ZXR_SPK_CHANNELS)
 +
-+static const struct zxr_outfx_param zxr_outfx_params[] = {
++static const struct z_outfx_param zxr_outfx_params[] = {
 +	[0x00] = { "FX Surround Switch", ZXR_FX_SWITCH, 0, 1 },
 +	[0x01] = { "FX Surround Volume", ZXR_FX_PERCENT, 0x00, 67 },
 +	[0x02] = { "FX Dialog Plus Switch", ZXR_FX_SWITCH },
@@ -889,7 +908,7 @@ index 0000000..3d0cda9
 +};
 diff --git a/cards/z/zxr/zxr_fx.c b/cards/z/zxr/zxr_fx.c
 deleted file mode 100644
-index 7ea2bea..0000000
+index 37c6127..0000000
 --- a/cards/z/zxr/zxr_fx.c
 +++ /dev/null
 @@ -1,38 +0,0 @@
@@ -900,7 +919,7 @@ index 7ea2bea..0000000
 -// (Z/Zx/Z SE until measured) exposes no InFX controls and applies no
 -// requests. The ZxR keeps the existing 19 controls and defaults.
 -
--static const struct zxr_infx_state zxr_infx_defaults = {
+-static const struct z_infx_state zxr_infx_defaults = {
 -	.value = {
 -		[ZXR_INFX_NR] = 1,
 -		[ZXR_INFX_AEC] = 1,
@@ -932,7 +951,7 @@ index 7ea2bea..0000000
 -	.outfx_xbass_hp = { 8, 1, 50 },
 -};
 diff --git a/cards/z/zxr/zxr_pcm.c b/cards/z/zxr/zxr_pcm.c
-index b3685c3..1c15681 100644
+index e72215a..1f76515 100644
 --- a/cards/z/zxr/zxr_pcm.c
 +++ b/cards/z/zxr/zxr_pcm.c
 @@ -5,11 +5,7 @@
@@ -981,39 +1000,25 @@ index b3685c3..1c15681 100644
 All commands ran in temp trees; the live checkout was not touched.
 
 ```sh
-# clean HEAD b0b9ac7
-rm -rf /tmp/opencode/03i-check
-mkdir -p /tmp/opencode/03i-check
-git -C /home/darknik/work/zxr-final archive b0b9ac7 | \
-    tar -x -C /tmp/opencode/03i-check
-cd /tmp/opencode/03i-check
+# current HEAD: C7b/C7c (5b840f3) + R2 (b358a62)
+rm -rf /tmp/opencode/03i-r2check
+mkdir -p /tmp/opencode/03i-r2check
+git -C /home/darknik/work/zxr-final archive 7f782ec | \
+    tar -x -C /tmp/opencode/03i-r2check
+cd /tmp/opencode/03i-r2check
 git init -q && git add -A && git commit -qm base
-git apply --check /tmp/opencode/03i-r3.patch     # rc 0
-git apply /tmp/opencode/03i-r3.patch
+git apply --check /tmp/opencode/03i-r3-r2.patch     # rc 0
+git apply /tmp/opencode/03i-r3-r2.patch
 make -s -C /lib/modules/$(uname -r)/build M=$PWD modules  # rc 0
 make -s -C /lib/modules/$(uname -r)/build M=$PWD W=1 modules # rc 0
-
-# "C7b/c still uncommitted" arrangement: 9424d73 + C7b/c patch
-rm -rf /tmp/opencode/03i-uncommitted
-mkdir -p /tmp/opencode/03i-uncommitted
-git -C /home/darknik/work/zxr-final archive 9424d73 | \
-    tar -x -C /tmp/opencode/03i-uncommitted
-cd /tmp/opencode/03i-uncommitted
-git init -q && git add -A && git commit -qm base
-git apply /tmp/opencode/03i-c7bc-commit.patch
-git apply --check /tmp/opencode/03i-r3.patch     # rc 0
-git apply /tmp/opencode/03i-r3.patch
-make -s -C /lib/modules/$(uname -r)/build M=$PWD modules  # rc 0
 ```
 
 Observed:
 
 | Check | Result |
 |---|---|
-| `git apply --check` on `b0b9ac7` | rc 0 |
-| build on `b0b9ac7` | rc 0, ~9.22 MB `.ko` |
-| `git apply --check` on `9424d73` + C7b/C7c | rc 0 |
-| build on `9424d73` + C7b/C7c | rc 0, ~9.22 MB `.ko` |
+| `git apply --check` on `7f782ec` | rc 0 |
+| build on `7f782ec` | rc 0, ~9.22 MB `.ko` |
 | `git diff --check` | rc 0 |
 | `make W=1` | rc 0; only pre-existing `ae9_core.c:593` warning |
 | new warnings/errors | none |
@@ -1021,22 +1026,26 @@ Observed:
 Patch identity and size:
 
 ```text
-sha256  90a16bc9f341296502e151625fb153558b7493936cd486dd461525644b7e546a
-lines   765
-stat   9 files changed, 330 insertions(+), 315 deletions(-)
-       new: cards/z/zxr/zxr_data.c (322)
+sha256  482b96ccb68b77d5ecdfb68ca8e77437e5d643731f366efe8810fd8148b65231
+lines   762
+stat   9 files changed, 331 insertions(+), 314 deletions(-)
+       new: cards/z/zxr/zxr_data.c (324)
        del: cards/z/zxr/zxr_fx.c (38)
 ```
 
 The new-file/deleted-file hunks are part of the patch; reversing it recreates
 `zxr_fx.c`.
 
+An earlier pre-R2 attempt was generated against `b0b9ac7`; R2 landed during
+this workstream and changed the family function/type names. The patch here
+is regenerated against `7f782ec` and is the one to use.
+
 ---
 
 ## 6. ZxR acceptance gate, invariants, rollback
 
-Not run here (no QEMU/hardware). R3 is a data move, but C5/C6/C6b2/C7 also
-changed the PCM/seq/core layers, so the full gate must be rerun.
+Not run here (no QEMU/hardware). R3 is a data move, but C5/C6/C6b2/C7/R2
+also changed the PCM/seq/core layers, so the full gate must be rerun.
 
 ### 6.1 Commands
 
@@ -1056,7 +1065,7 @@ tests/zxr-testsuite.sh --strict-parity
 
 | Suite | Expected |
 |---|---|
-| `tests/zxr-acceptance.sh` | last recorded **288 PASS / 0 FAIL** at `9b484f9`; rerun after C3–C7/C6b2/R3 |
+| `tests/zxr-acceptance.sh` | last recorded **288 PASS / 0 FAIL** at `9b484f9`; rerun after C3–C7/C6b2/R2/R3 |
 | `tests/z-family-smoke.sh` | PASS on ZxR: **74 controls**, 48 kHz playback, **4 capture devices** |
 | strict-parity suite | prior baseline **79 PASS / 0 FAIL / 3 SKIP**; rerun |
 | SBC | 612 tests OK |
@@ -1105,44 +1114,58 @@ changes; only the ZxR path is affected.
 
 ---
 
-## 7. Remaining leaks / next steps
+## 7. Remaining leaks / RENAMES gap
 
-R3 moves data only; it does not rename family symbols. `tests/z-family-names.sh`
-therefore still reports the expected R1/R2 debt:
+R3 moves data only; it does not finish the naming audit. At the R2+R3 tree:
 
-| File | `zxr_`/`ZXR_` occurrences after R3 (incl. comments) |
+| File | `zxr_`/`ZXR_` occurrences (incl. comments) |
 |---|---:|
-| `cards/z/z.h` | 59 |
-| `cards/z/z_core.c` | 341 |
-| `cards/z/z_seq.c` | 181 |
-| `cards/z/z_fx.c` | 585 |
-| `cards/z/z_pcm.c` | 225 |
+| `cards/z/z.h` | 43 |
+| `cards/z/z_core.c` | 141 |
+| `cards/z/z_seq.c` | 12 |
+| `cards/z/z_fx.c` | 335 |
+| `cards/z/z_pcm.c` | 107 |
 | `cards/z/z_cards.c` | 6 |
-| `cards/z/z/z_route.c` | 34 |
-| `cards/z/zxr/zxr_data.c` | 215 (card folder, allowed) |
+| `cards/z/z/z_route.c` | 11 |
+| `cards/z/zxr/zxr_data.c` | 210 (card folder, allowed) |
 
-`tests/z-family-names.sh` at the R3 tree: **FAIL**, 9 files checked, 2
-clean, 1245 offending lines. This is the R1/R2 baseline, not an R3
-regression; R3 must not be gated on that script alone.
+`tests/z-family-names.sh` at the R2+R3 tree: **FAIL**, 9 files checked,
+2 clean, 572 offending lines. R1 is still pending, and the two direct
+includes remain:
+
+```text
+cards/z/z_pcm.c:1059:#include "zxr/zxr_pcm.c"
+cards/z/z_seq.c:1219:#include "zxr/zxr_seq.c"
+```
+
+RENAMES.md's full R3 expects the audit to PASS after include-order cleanup.
+That is **not** this data-move patch. The blockers are concrete:
+
+1. `zxr_pcm.c` is included by `z_pcm.c` in `pcm.o`; it uses the static
+   `cards/common/pcm.c` xcap/PCM helpers. Moving the include to
+   `z_family.c` would move the card code into `creative_core.o` and lose
+   those statics unless the common PCM layer is reorganised.
+2. `zxr_seq.c` is included by `z_seq.c`; moving it requires moving
+   `z_seq.c`/its prototypes into the family include order and forward
+   declarations for the card hooks.
+3. R1 (`ZXR_*` → `Z_*`) has not landed; the family files still carry the
+   tokens above.
 
 Other remaining items:
 
-1. R1/R2 still need to rename family `ZXR_*`/`zxr_*` to `Z_*`/`z_*`; the
-   descriptor pointers in `z_cards.c` still spell the card objects
-   `zxr_pincfgs`, `zxr_optical`, `zxr_seq_hw`, `zxr_fx_profile`,
-   `zxr_pcm_profile` (six references).
-2. `Z_ZXR_Z_CAPS` remains a scalar in `z_cards.c`; it is card-only data
-   embedded in the descriptor row, not a pointer object.
-3. `chip->zxr.*` (15 fields) remains ZxR card state and is intentionally
-   not moved.
-4. `zxr_fx.c` is gone. Future ZxR FX *code* should go to `zxr_core.c` or a
-   new `zxr_fx.c`; the data belongs in `zxr_data.c`.
-5. `zxr_pcm_profile` moved from pcm.o to creative_core.o. This is safe:
-   `z_pcm.c` uses the descriptor pointer through `z_pcm_profile(chip)`, and
-   only `z_cards.c` references the profile object.
-6. C7b/C7c is committed as `5b840f3` in the current HEAD. If a reviewer
-   still has it uncommitted, apply R3 after that worktree change; the
-   apply-check on `9424d73` + C7b/C7c proves that arrangement.
+* The descriptor pointers in `z_cards.c` still spell `zxr_pincfgs`,
+  `zxr_optical`, `zxr_seq_hw`, `zxr_fx_profile`, `zxr_pcm_profile`
+  (six references). They point at card data by design; R1/R4 can either
+  keep them as card-owned names or add family aliases.
+* `Z_ZXR_Z_CAPS` remains a scalar in `z_cards.c`; it is card-only data
+  embedded in the descriptor row, not a pointer object.
+* `chip->zxr.*` (15 fields) remains ZxR card state and is intentionally
+  not moved.
+* `zxr_fx.c` is gone. Future ZxR FX *code* should go to `zxr_core.c` or a
+  new `zxr_fx.c`; data belongs in `zxr_data.c`.
+* `zxr_pcm_profile` moved from `pcm.o` to `creative_core.o`. This is safe:
+  `z_pcm.c` uses the descriptor pointer through `z_pcm_profile(chip)`, and
+  only `z_cards.c` references the profile object.
 
 R3 safe properties:
 
@@ -1157,7 +1180,7 @@ R3 safe properties:
 
 ```sh
 cd /home/darknik/work/zxr-final
-git archive b0b9ac7 | tar -x -C /tmp/opencode/03i-final
+git archive 7f782ec | tar -x -C /tmp/opencode/03i-final
 cd /tmp/opencode/03i-final
 git init -q && git add -A && git commit -qm base
 awk '/^```diff$/{f=1;next} f&&/^```$/{exit} f' \

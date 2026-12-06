@@ -9,7 +9,8 @@ packages (COPR, PPA, .deb) do all of this for you; see the
 2. [Build and install the driver](#2-build-and-install-the-driver)
 3. [Hand the card to this driver](#3-hand-the-card-to-this-driver)
 4. [PipeWire profiles](#4-pipewire-profiles-stereo-and-51)
-5. [Testing a new build](#testing-a-new-build)
+5. [DDL bridge (optional)](#5-ddl-bridge-optional)
+6. [Testing a new build](#testing-a-new-build)
 
 Reboot after setup. A full power-off (PSU off) is the safest first start.
 
@@ -58,6 +59,10 @@ version). It also:
   `/usr/local/bin`; SbAe9-SBC's "Make custom profile…" needs `ae9-hp-profile`;
 - puts the firmware extractors `ae9-get-firmware` uses in
   `/usr/local/share/creative-ae9/` (since 0.13.1);
+- installs the optional user-space DDL bridge as
+  `/usr/local/bin/zxr-ddl-bridge` (mode 755) and records it in the
+  installed-files manifest; it never installs or enables a service, so the
+  bridge stays manually startable ([section 5](#5-ddl-bridge-optional));
 - installs `/etc/modules-load.d/creative-ae9.conf` (since 0.12.10), so the
   driver loads early at boot as with the packages (an existing file is left
   alone);
@@ -72,9 +77,10 @@ version). It also:
   copy that is this project's is updated; a file the user wrote is left
   alone. If a write fails, the files written in that run are rolled back;
 - `--dry-run` prints every write and command without touching the system,
-  `--check` verifies the module, the boot wiring and the ZxR firmware (and
-  exits non-zero if a required piece is missing or wrong), and `--remove`
-  removes exactly what the script installed.
+  `--check` verifies the module, the boot wiring, the ZxR firmware and the
+  optional DDL bridge (installed copy, ffmpeg encoders, free PCM 5, all
+  read-only; it exits non-zero if a required driver piece is missing or
+  wrong), and `--remove` removes exactly what the script installed.
 
 The ZxR uses `/lib/firmware/ctefx.bin` (the in-tree CA0132 image from
 linux-firmware), not the AE-9's
@@ -224,7 +230,54 @@ into `/usr/share/wireplumber/wireplumber.conf.d/`) or
 an AE-7 with an ASMedia bridge, or one the script doesn't recognise, is
 parked, `--stock` hands it to the stock driver).
 
-## Testing a new build
+## 5. DDL bridge (optional)
+
+`dkms-install.sh` also installs the user-space 6-channel What U Hear to
+S/PDIF AC-3/DTS bridge as `/usr/local/bin/zxr-ddl-bridge` (mode 755) and
+records it in `/var/lib/creative-ae9/installed-files`. It installs no
+service and enables nothing: the bridge stays a manual command, and
+`--remove` deletes only the installed copy. This is not Creative Dolby
+Digital Live and not DTS Connect; see
+[the bridge document](zxr-v2/ddl-bridge.md) for the signal path, the
+encoders and the limitations.
+
+```sh
+zxr-ddl-bridge --check                 # read-only: script, encoders, PCM 5
+zxr-ddl-bridge --dry-run --codec ac3   # print the pipeline, open nothing
+zxr-ddl-bridge --start --codec ac3 --bitrate 640k
+zxr-ddl-bridge --status
+zxr-ddl-bridge --stop
+```
+
+`dkms-install.sh --check` reports the bridge separately from the driver:
+whether the installed copy is current and in the manifest, whether ffmpeg
+has the `ac3`/`dca` encoders and the `spdif` muxer, and whether PCM 5 is
+free. All of it is read-only; no PCM is opened. The bridge itself refuses to
+start while either PCM is busy, and never stops PipeWire or desktop audio.
+
+### Start it at login (opt-in, no root)
+
+`config/zxr-ddl-bridge.service` is a `systemd --user` unit template. The
+installer does not copy or enable it: run from `sudo`, it would target the
+wrong user manager. Install it in your own session:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp config/zxr-ddl-bridge.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now zxr-ddl-bridge.service
+systemctl --user status zxr-ddl-bridge.service
+journalctl --user -u zxr-ddl-bridge.service -f
+# stop and disable:
+systemctl --user disable --now zxr-ddl-bridge.service
+```
+
+The unit runs `zxr-ddl-bridge foreground --codec ac3 --bitrate 640k`; edit
+the copy for DTS (`--codec dts --bitrate 1411k`) or other options. Because it
+is not started by `--start`, its pid file is not used: use
+`systemctl --user status`/`stop` rather than `zxr-ddl-bridge --status`/`--stop`.
+
+## 6. Testing a new build
 
 The bus reset at every load (`bus_reset`, on by default) makes a module
 reload behave close to a cold start, which is good for a quick check of a new

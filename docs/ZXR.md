@@ -567,7 +567,9 @@ Passthrough indicator reads PCM 4 and can stay Off during a real PCM 5
 stream; use the Encoder page or the passthrough script as the status.
 
 For a 5.1 software encode from the six-channel What U Hear, use
-`scripts/zxr-ddl-bridge.sh`. It captures PCM 2 (6 ch S32 48 kHz, Windows order
+`zxr-ddl-bridge` (installed by `dkms-install.sh` as
+`/usr/local/bin/zxr-ddl-bridge`; the source tree copy is
+`scripts/zxr-ddl-bridge.sh`). It captures PCM 2 (6 ch S32 48 kHz, Windows order
 FL FR FC LFE RL RR), encodes with the system FFmpeg AC-3 or DTS encoder, and
 writes the IEC 61937 bitstream to PCM 5. It is a user-space bridge, not
 Creative's licensed Dolby Digital Live/DTS Connect, and has no Dolby/DTS

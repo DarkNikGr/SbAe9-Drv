@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 3xHelix
+#
+# Optional systemd --user unit for the user-space DDL bridge. This is a
+# template only: scripts/dkms-install.sh never installs or enables it, because
+# a root-run installer cannot safely write to the invoking user's session.
+# Copy it to ~/.config/systemd/user/ yourself; see
+# docs/INSTALL-FROM-SOURCE.md and docs/zxr-v2/ddl-bridge.md.
+#
+# The bridge needs the ZxR driver and a free PCM 5, and it is exclusive with
+# desktop audio on that optical output. Stop it before using PCM 4/5 normally.
+# `zxr-ddl-bridge --status`/`--stop` use a pid file and do not see a unit
+# started this way; use `systemctl --user status`/`stop` instead.
+
+[Unit]
+Description=ZxR 6-channel What U Hear to S/PDIF AC-3 bridge (user space)
+After=pipewire.service wireplumber.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/zxr-ddl-bridge foreground --codec ac3 --bitrate 640k
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

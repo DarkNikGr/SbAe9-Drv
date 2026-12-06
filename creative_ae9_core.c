@@ -39,15 +39,14 @@ MODULE_DESCRIPTION(CREATIVE_AE9_DRV_DESC);
 MODULE_LICENSE("GPL");
 MODULE_VERSION(CREATIVE_AE9_DRV_VERSION);
 
-#define CREATIVE_SUBSYS_ZXR_PCI	0x0010
-#define CREATIVE_SUBSYS_ZXR_PCI_ALT	0x0033
+#define CREATIVE_SUBSYS_ZXR_PCI	0x0033	/* ctHda.inf: SUBSYS_00331102 */
 
 /* The 0x0010 subsystem ID is shared with the Z series. Require an
  * explicit BDF and verify the codec for both PCI subsystem IDs.
  */
 static char *zxr;
 module_param(zxr, charp, 0444);
-MODULE_PARM_DESC(zxr, "Experimental ZxR takeover at this PCI address");
+MODULE_PARM_DESC(zxr, "Optional: only claim the ZxR at this PCI address (default: auto-detect by PCI subsystem ID)");
 
 static int zxr_bringup(struct creative_chip *chip);
 static int zxr_add_controls(struct creative_chip *chip);
@@ -322,11 +321,25 @@ static const struct {
 
 static bool zxr_pci_match(const struct pci_dev *pdev)
 {
-	return pdev->vendor == PCI_VENDOR_ID_CREATIVE &&
-	       pdev->device == DEVICE_Z_AE5 &&
-	       pdev->subsystem_vendor == PCI_VENDOR_ID_CREATIVE &&
-	       (pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI ||
-		pdev->subsystem_device == CREATIVE_SUBSYS_ZXR_PCI_ALT);
+	/*
+	 * The PCI subsystem only says "Z family": Creative's 2014/2020
+	 * ctHda.inf and the in-tree ca0132 quirk table map 0x0010, 0x0023,
+	 * 0x0024, 0x0025, 0x0027, 0x0028 and 0x0033 to the same Sound Blaster
+	 * Z driver.  The board is decided by the codec subsystem ID
+	 * (0x11020033 = ZxR, 0x1102003f = DBpro; anything else is a plain Z),
+	 * exactly like sbz_detect_quirk() in the in-tree driver.
+	 */
+	if (pdev->vendor != PCI_VENDOR_ID_CREATIVE ||
+	    pdev->device != DEVICE_Z_AE5 ||
+	    pdev->subsystem_vendor != PCI_VENDOR_ID_CREATIVE)
+		return false;
+	switch (pdev->subsystem_device) {
+	case 0x0010: case 0x0023: case 0x0024: case 0x0025:
+	case 0x0027: case 0x0028: case 0x0033:
+		return true;
+	default:
+		return false;
+	}
 }
 
 /* the AE-9's BAR layout, or NULL (logged) for any other device */
@@ -341,9 +354,16 @@ ae9_board_lookup(struct pci_dev *pdev, bool zxr_candidate)
 	unsigned int i;
 
 	if (zxr_candidate) {
-		if (!zxr || strcmp(zxr, pci_name(pdev))) {
+		/*
+		 * The PCI subsystem says "Z family"; the codec SSID read in
+		 * zxr_identify() then confirms the ZxR (0x11020033). zxr=BDF
+		 * is only an override that restricts the takeover to one slot
+		 * (e.g. two Z-series cards in one machine).
+		 */
+		if (zxr && strcmp(zxr, pci_name(pdev))) {
 			dev_info(&pdev->dev,
-				 "Creative Z-series card: this slot was not selected for ZxR support\n");
+				 "Creative ZxR: zxr=%s selects another slot, leaving this one alone\n",
+				 zxr);
 			return NULL;
 		}
 		if (pci_resource_len(pdev, 0) < 0x4000 ||

@@ -116,13 +116,16 @@ set_paths() {
 
 # The fallback runtime directory is under /tmp, where another user could
 # plant a symlink or a directory of theirs. Create it private, or refuse.
+# A directory we did not create is never chmod'ed: with an overridden
+# --logfile /tmp/x.log, chmod 700 /tmp would wreck the shared directory.
 ensure_runtime_dir() {
-	local dir=$1 owner
+	local dir=$1 owner mode created=0
 
 	[ -n "$dir" ] || die "cannot determine a runtime directory"
 	[ -L "$dir" ] && die "runtime directory $dir is a symlink; refusing"
 	if [ ! -e "$dir" ]; then
 		(umask 077; mkdir -p -- "$dir") || die "cannot create $dir"
+		created=1
 	fi
 	[ -L "$dir" ] && die "runtime directory $dir became a symlink; refusing"
 	[ -d "$dir" ] || die "runtime path $dir is not a directory"
@@ -130,7 +133,17 @@ ensure_runtime_dir() {
 		die "cannot stat runtime directory $dir"
 	[ "$owner" = "$(id -u)" ] ||
 		die "runtime directory $dir is owned by uid $owner, not $(id -u)"
-	chmod 700 "$dir" 2>/dev/null || die "cannot make $dir private"
+	if [ "$created" = 1 ]; then
+		chmod 700 "$dir" 2>/dev/null || die "cannot make $dir private"
+		return 0
+	fi
+	mode=$(stat -c %a -- "$dir" 2>/dev/null) ||
+		die "cannot stat runtime directory $dir"
+	# Sticky /tmp is still writable by every user, so it does not count as
+	# safe: refuse instead of chmod'ing it or trusting its contents.
+	if (( (8#$mode & 022) != 0 )); then
+		die "runtime directory $dir is writable by other users (mode $mode); use a private directory"
+	fi
 }
 
 # ---------------------------------------------------------------------------
@@ -457,7 +470,7 @@ is_running() {
 }
 
 start_daemon() {
-	local pid dir rtdir logline
+	local pid dir logdir logline
 
 	resolve_config
 	validate_numbers
@@ -477,13 +490,13 @@ start_daemon() {
 		die "$pb_node is $(pcm_state "$pb_node"); suspend the optical sink or stop the app first"
 	fi
 
-	rtdir=$(default_runtime_dir)
-	ensure_runtime_dir "$rtdir"
-	dir=$(dirname "$LOGFILE")
-	if [ "$dir" != "$rtdir" ]; then
-		(umask 077; mkdir -p "$dir") || die "cannot create $dir"
-		chmod 700 "$dir" 2>/dev/null || true
-	fi
+	# Validate/create the directory that holds each overridden path, not
+	# just the default runtime dir. ensure_runtime_dir never chmods a
+	# pre-existing shared directory.
+	dir=$(dirname "$PIDFILE")
+	logdir=$(dirname "$LOGFILE")
+	ensure_runtime_dir "$dir"
+	[ "$logdir" = "$dir" ] || ensure_runtime_dir "$logdir"
 	: > "$LOGFILE" || die "cannot write $LOGFILE"
 
 	logline=$(date '+%F %T')

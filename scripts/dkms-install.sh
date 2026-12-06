@@ -34,10 +34,12 @@
 # The Sound Blaster Z family is opt-in: ae9-z-enable goes to
 # /usr/local/bin and config/z/z/ is staged under /usr/share/creative-ae9/z/
 # (PipeWire rule/profile active but guarded; the PCI override inactive).
-# The PCI address is read with `lspci -D -d 1102:0012`; the udev rule itself
-# matches by IDs, so moving the card only needs a re-run. --remove deletes
-# only files this script installed (or adopted) and leaves the AE-9's own
-# files, /lib/firmware and the mixer state alone.
+# The PCI address is read with `lspci -D -d 1102:0012` only to report/find the
+# card; detection is by the PCI/device IDs (no zxr= module option exists) and
+# the udev rule and modprobe override match by IDs, so moving the card does
+# not need a re-run. --remove deletes only files this script installed (or
+# adopted) and leaves the AE-9's own files, /lib/firmware and the mixer state
+# alone.
 #
 # One install method per machine (by hand, DKMS, or a packaged akmod/kmod):
 # each puts its own copy under /lib/modules and with two it's unclear which
@@ -161,14 +163,24 @@ if [ -n "$ZXR_BDF_OPT" ]; then
 fi
 
 # The ZxR uses the in-tree CA0132 image ctefx.bin. Fedora ships it as
-# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
-# /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
-# is the same 655436-byte size but a different image; never alias it.
+# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel searches the
+# kernel-versioned directories first, then /lib/firmware/updates and
+# /lib/firmware. The AE-9 image creative-ae9/ctefx-desktop.bin is the same
+# 655436-byte size but a different image; never alias it.
 FW=/lib/firmware/ctefx.bin
 FW_SIZE=655436
 find_fw() {
-	local d f
-	for d in /lib/firmware/updates /lib/firmware; do
+	local d f kver
+	local -a dirs
+
+	kver=$(uname -r 2>/dev/null) || kver=
+	if [ -n "$kver" ]; then
+		dirs=("/lib/firmware/updates/$kver" /lib/firmware/updates
+			"/lib/firmware/$kver" /lib/firmware)
+	else
+		dirs=(/lib/firmware/updates /lib/firmware)
+	fi
+	for d in "${dirs[@]}"; do
 		for f in "$d/ctefx.bin" "$d/ctefx.bin.xz" "$d/ctefx.bin.zst"; do
 			if [ -f "$f" ]; then
 				FW=$f
@@ -191,11 +203,11 @@ fw_state() {
 	case $FW in
 	*.xz)
 		command -v xz >/dev/null 2>&1 ||
-			{ echo "ok (compressed; xz not installed, not verified)"; return 0; }
+			{ echo "compressed $FW but xz is not installed; cannot verify"; return 1; }
 		;;
 	*.zst)
 		command -v zstd >/dev/null 2>&1 ||
-			{ echo "ok (compressed; zstd not installed, not verified)"; return 0; }
+			{ echo "compressed $FW but zstd is not installed; cannot verify"; return 1; }
 		;;
 	esac
 	if ! size=$(fw_read | wc -c); then
@@ -522,11 +534,17 @@ if [ "$DO_CHECK" = 1 ]; then
 	fi
 
 	if [ -f "$MODPROBE" ]; then
-		if awk '$1 == "install" && $2 == "snd_hda_intel" { found = 1 } END { exit found ? 0 : 1 }' "$MODPROBE" &&
-			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE"; then
-			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR)"
+		# Assert the IDs on the first install line modprobe will use, not
+		# just anywhere in the file (the comments already mention them).
+		inst=$(awk '$1 == "install" && $2 == "snd_hda_intel" { print; exit }' "$MODPROBE") || inst=
+		if [ -n "$inst" ] &&
+			printf '%s\n' "$inst" | grep -Fq '0x0012' &&
+			printf '%s\n' "$inst" | grep -Fq '0x0033' &&
+			printf '%s\n' "$inst" | grep -Fq '0x0071' &&
+			printf '%s\n' "$inst" | grep -Fq '0x0081'; then
+			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR, AE-7 and AE-9)"
 		else
-			echo "  FAIL $MODPROBE: no snd_hda_intel install fallback for 1102:0012/0033"
+			echo "  FAIL $MODPROBE: no snd_hda_intel install fallback for 1102:0012/0033 and 1102:0010/0071/0081"
 			rc=1
 		fi
 	else

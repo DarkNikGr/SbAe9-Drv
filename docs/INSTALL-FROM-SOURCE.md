@@ -167,7 +167,9 @@ the shared `snd_hda_intel` fallback, plus
 `/etc/udev/rules.d/89-zxr-pipewire.rules`,
 `/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf` and
 `.../paths/creative-zxr-output.conf`. `--dry-run` prints the exact writes.
-The udev rule matches by IDs, so moving the card only needs a re-run.
+The udev rule and the modprobe override both match by IDs (there is no
+`zxr=` option), so moving the card to another slot does not need a re-run;
+the detected PCI address is only reported.
 
 - The early load matters: loaded by udev alone, the DSP's first start failed
   on 11 of 26 cold boots (0 of 150 loaded early).

@@ -296,11 +296,12 @@ Expected masks:
 
 * Driver loaded and card registered: `cat /proc/asound/cards` shows `ZxR`;
   `lsmod | grep creative` shows `snd_hda_codec_creative`.
-* The ZxR is auto-detected by its PCI/codec IDs; no `zxr=` option is needed on reload.
-  Read the current slot with `lspci -D -d 1102:0012` (the address in
-  `/etc/modprobe.d/ae0-zxr-override.conf` must match; after moving the card
-  to another slot the old address makes the driver skip it). Confirm with
-  `cat /sys/module/snd_hda_codec_creative/parameters/zxr`.
+* The ZxR is auto-detected by its PCI/codec IDs; there is no `zxr=` module
+  option. Read the current slot with `lspci -D -d 1102:0012` for information
+  only: `/etc/modprobe.d/ae0-zxr-override.conf` matches by IDs and carries
+  no address, so moving the card to another slot needs no re-run. Confirm
+  the card with `cat /proc/asound/cards` and the PCI IDs under
+  `/sys/bus/pci/devices/<BDF>/`.
 * PipeWire normally keeps PCM 3 and PCM 6 open. An `arecord` attempt then
   fails with `-EBUSY`, not `-ENODEV`. Stop the user audio stack for the test
   (the script's `--release-pipewire` does this and restarts it) or use the
@@ -377,16 +378,16 @@ script). `rtcwake -m mem -s 5` needs root and is only a user-run command.
 
 ### 6.3 Module reload
 
-The ZxR is opt-in: `ae9_board_lookup()` rejects it unless the module parameter
-`zxr` equals the card's PCI name (`creative_ae9_core.c:323-345`, `:5634-5635`).
-A plain `modprobe snd-hda-codec-creative` after unload would leave the
-card unclaimed (and possibly let `snd_hda_intel` bind it). Always pass
-the PCI/codec IDs (auto-detected).
+The ZxR is auto-detected by its PCI/codec IDs; there is no module parameter
+selecting the slot. A plain `modprobe snd-hda-codec-creative` after unload
+is enough: the driver claims the card by its PCI IDs and the ID-matched udev
+rule/driver_override if `snd_hda_intel` races it. The PCI address is only
+used to find the card and its debugfs directory.
 
 Stop the holders first (PipeWire keeps the card open), then:
 
 ```sh
-BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # also cat .../parameters/zxr
+BDF=$(lspci -D -d 1102:0012 | cut -d' ' -f1)   # informational only
 systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service
 sudo modprobe -r snd-hda-codec-creative
 sudo modprobe snd-hda-codec-creative

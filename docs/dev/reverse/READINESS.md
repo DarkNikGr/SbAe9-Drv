@@ -4,8 +4,9 @@ Status: evidence dashboard, 2026-12-06. Read-only on driver source; no QEMU.
 
 Basis: verified R3 source `4385c88` (`z: finish family ownership; naming
 audit PASS 0 (R3 remainder)`, tree
-`9599c60d6dfccf5b34c8398c72402d0fd740e71b`). The live module identity is
-anchored at that commit. `HEAD` at final check is `e2f3b86` (docs-only after
+`9599c60d6dfccf5b34c8398c72402d0fd740e71b`). The R3 build identity is
+anchored at that commit; the **current** live module is the later C6c+C8b
+build (§0.1). `HEAD` at final check is `20ed74a` (docs/tests after
 `69d2b92`); the only driver-source delta after `4385c88` is the landed
 C6c+C8b commit `69d2b92` (14 files, `+512 / -202`):
 
@@ -18,8 +19,8 @@ git diff --stat 4385c88 HEAD -- \
 R3 is complete. The naming audit is **PASS, 0** at `4385c88` (9/9 family
 files) and at HEAD (10/10 after `z_bringup.c` was added). A clean
 `git archive` build at `4385c88` links `snd-hda-codec-creative.ko` with
-srcversion `EF66362EC39D2EBEEA16A0A`, and the live loaded module reports the
-same srcversion. The live ZxR exposes **74** `scontrols` and the PCM map in
+srcversion `EF66362EC39D2EBEEA16A0A`, and the R3-time live module reported
+the same srcversion. The live ZxR exposes **74** `scontrols` and the PCM map in
 §0.2. The full hardware acceptance suite was **not** rerun on this build:
 the last independent acceptance is **295 PASS / 0 FAIL / 14 SKIP** at
 `1fee56e` (module srcversion `003B23E99BF496A0A37AFB9`, i.e. before the R3
@@ -40,7 +41,7 @@ Legend: **[E]** observed command/build/inventory result, **[D]** derived,
 
 ---
 
-## 0. Verified R3 state
+## 0. Verified state (R3 + current C6c+C8b)
 
 ### 0.1 Audit, build and live identity
 
@@ -48,15 +49,16 @@ Legend: **[E]** observed command/build/inventory result, **[D]** derived,
 |---|---|
 | Naming audit at `4385c88` | **PASS**, 9/9 files clean, **0** offending lines, rc 0 [E] |
 | Naming audit at HEAD | **PASS**, 10/10 files clean, **0** offending lines, rc 0 (adds `z_bringup.c`) [E] |
-| C6c+C8b commit | `69d2b92`; build 0 warnings, audit PASS 0; **not loaded/runtime-tested** [E/?] |
+| C6c+C8b commit | `69d2b92`; build 0 warnings, audit PASS 0; installed via DKMS and ZxR-gated (296 PASS / 74 controls); no Z SE run [E] |
 | Source built for live identity | clean `git archive 4385c88`, 295 entries, no build products [E] |
 | Clean `make -j4` | rc 0; `MODPOST`; `LD [M] snd-hda-codec-creative.ko`; no warning/error [E] |
-| Archive-built module | `9,235,032` bytes; sha256 `92dee01b…b25443`; srcversion `EF66362EC39D2EBEEA16A0A` [E] |
-| Live loaded module | srcversion `EF66362EC39D2EBEEA16A0A` — **matches the archive build** [E] |
-| Installed module | `/lib/modules/7.3.6-200.fc44.x86_64/extra/snd-hda-codec-creative.ko.xz`; 288,040 B compressed; 1,810,349 B decompressed; sha256 `c95eee8b…4d3a9c`; srcversion/vermagic match [E] |
-| Live ZxR controls | **74** `scontrols` [E] |
-| Live PCM map | 0 duplex, 1 playback, 2 capture, 3 capture, 4 playback, 5 playback, 6 capture [E] |
-| Live module parameters | `z_probe_ready=8`, `z_family=N`, `z_hw_stage=0` [E] |
+| R3 archive-built module | `9,235,032` bytes; sha256 `92dee01b…b25443`; srcversion `EF66362EC39D2EBEEA16A0A` [E] |
+| R3-time live identity (03l) | srcversion `EF66362EC39D2EBEEA16A0A` — matched the archive build; installed `.ko.xz` 288,040 B / 1,810,349 B, sha256 `c95eee8b…4d3a9c` [E] |
+| **Current** live module (C6c+C8b) | srcversion `2225EF9B95AD76B3D3075A1`; installed `.ko.xz` 290,584 B, sha256 `1b89e48c…e1d771`; decompressed sha256 `8252f2c1…b7ff13`; version `0.14.0-zxr` [E] |
+| Current live ZxR controls | **74** `scontrols` [E] |
+| Current live PCM map | 0 duplex, 1 playback, 2 capture, 3 capture, 4 playback, 5 playback, 6 capture [E] |
+| Current live module parameters | `z_probe_ready=8`, `z_family=N`, `z_hw_stage=0` [E] |
+| ZxR acceptance at `69d2b92` / 2225 | **296 PASS / 0 FAIL / 14 SKIP**, 74 controls, `ae9-reload` rc 0 [E] |
 | Full hardware acceptance at `4385c88` / EF66 | **not run** [?] |
 | Independent acceptance before R3 remainder | **295 PASS / 0 FAIL / 14 SKIP** at `1fee56e`, srcversion `003B23E9…` [E] |
 
@@ -64,14 +66,18 @@ Environment: Linux `7.3.6-200.fc44.x86_64`, gcc `16.2.1 20261029`,
 GNU Make `4.4.1`. Live inventory timestamp: `2026-12-06 21:38:24 UTC`
 (`23:38:24 EET`). The live card is card 3, ALSA id `ZxR`, driver `SB-ZxR`.
 
-The module identity proof is **srcversion**, not the `.ko` file hash. The
-archive build carries DWARF and a path-dependent Build ID; the installed
-package `.ko` has debug info removed and is compressed. Their bytes differ,
-but both report `EF66362EC39D2EBEEA16A0A` and vermagic
-`7.3.6-200.fc44.x86_64 SMP preempt mod_unload`. That is the link between the
-verified source and the module actually running. The live module is the
-`4385c88` build, **not** the later C6c+C8b HEAD source. See
-[03l](03l-r3-verified.md) §2–§3 for the exact command output.
+The module identity proof is **srcversion**, not the `.ko` file hash. For
+the R3 verification ([03l](03l-r3-verified.md) §2–§3), the archive build and
+the then-live installed module both reported
+`EF66362EC39D2EBEEA16A0A`; their bytes differed because the package `.ko`
+has debug info removed and is compressed. That proved the `4385c88` source.
+
+The **current** module is a different build: C6c+C8b `69d2b92`, srcversion
+`2225EF9B95AD76B3D3075A1`, installed via DKMS, and accepted by the ZxR
+suite at 296 PASS / 0 FAIL / 14 SKIP ([PROGRESS](PROGRESS-2026-12-06.md)
+§3). Do not use EF66 to describe the current live module; EF66 is the R3
+build identity, 2225 is the current one. Both carry vermagic
+`7.3.6-200.fc44.x86_64 SMP preempt mod_unload`.
 
 ### 0.2 Live PCM map
 
@@ -121,7 +127,7 @@ order are the live module's, not a planning estimate.
 | Z SE skeleton | `da45c0f` + C8a | `zse_pcm_init` uses C5; bring-up/controls were stubs until C8b wired them in `69d2b92` |
 | R5 rename | `642498d` + `5f73811` | family-facing `creative_zxr_*` API → `z_*`; audit 136 |
 | **R3 remainder** | **`4385c88`** | **card helpers/data moved, two direct includes removed, `z_family.c` owns include order; audit PASS 0** |
-| C6c | `69d2b92` | family sequence hooks and Z SE first-probe path committed; build 0 warnings, audit PASS 0 (10 files); no hardware |
+| C6c | `69d2b92` | family sequence hooks and Z SE first-probe path committed; build 0 warnings, audit PASS 0 (10 files); ZxR gate passed, no Z SE hardware |
 | C8b | `69d2b92` | Z SE bring-up/PCM0 playback/Master controls committed; Z SE card still untested |
 | C8c | not in `69d2b92` | probe hardening, pre-probe bit-4 clear, S1/S2 gate |
 
@@ -172,7 +178,7 @@ not rerun there. Do not describe the 295 PASS result as belonging to
 
 | Card | PCI / codec | State | Evidence | Blocking item |
 | --- | --- | --- | --- | --- |
-| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | Audit **PASS 0** at `4385c88` and HEAD; clean archive build rc 0; live module srcversion `EF66362E…` matches; live **74** controls and PCM map 0–6; independent acceptance **295 PASS** at `1fee56e` (pre-R3-remainder, srcversion `003B23E9…`) | rerun full acceptance on the `EF66362E…` build and on HEAD `69d2b92`; S1 is Z SE work, not a ZxR blocker |
+| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | Audit **PASS 0** at `4385c88` and HEAD; clean archive build rc 0; R3 live module `EF66362E…` matched; current live module `2225EF9B…` (C6c+C8b); live **74** controls and PCM map 0–6; **296 PASS** at `69d2b92`, earlier **295 PASS** at `1fee56e` | rerun full acceptance on the R3 `EF66362E…` build; S1 is Z SE work, not a ZxR blocker |
 | **Z SE** | `0012:0028` / `11020028` | **bring-up committed; no hardware probe** | C8a selects it; C5 `zse_pcm_init` calls `z_pcm_init_base`; C6c+C8b (`69d2b92`) wire `zse_bringup`/`zse_controls_add` to `z_bringup_minimal`/`z_master_controls_add`; Z SE `seq_hw` is still NULL; bit 4 set-only; no card run | C8c pre-probe clear, 04p GPIO safe ladder, then S1/S2 hardware |
 | **Z** | `0012:0023/0024/0027` / `11020023/24/27` | **refused, pending** | descriptors only; `z_pci_match` accepts ZxR and (with `z_family`) Z SE only; no board ops; no `seq_hw` | after Z SE S1–S4: open 0023/24/27, board ops, family data, S1–S4 |
 | **Zx** | `0012:0025` / `11020025` | **refused, pending** | descriptors only; no `cards/z/zx/` ACM code; no `seq_hw`; bit 2 clear | after Z SE S1–S4: open 0025, ACM/FP quirks, S1–S4 |
@@ -229,11 +235,11 @@ The committed tree now has `cards/z/z_bringup.c`, the Z SE
 `zse_identify`/`zse_bringup`/`zse_shutdown`/`zse_controls_add` ops wired to
 the family helpers, and the common-probe `z_probe_ready` write.
 
-That commit is **static-only**. It was not loaded, no module was installed
-from it, and no Z SE card was probed. The live `EF66362E…` module predates
-it. The `02r` `.ko` (`9,299,576` B, srcversion `2225EF9B95AD76B3D3075A1`)
-and its static gates are build evidence, not S1 evidence. The following
-work remains.
+That commit passed the **ZxR** gate: installed via DKMS (`ae9-reload` rc 0),
+296 PASS / 0 FAIL / 14 SKIP, 74 controls, current srcversion
+`2225EF9B95AD76B3D3075A1` ([PROGRESS](PROGRESS-2026-12-06.md) §3). It did
+**not** probe a Z SE card, so it is not S1 evidence. C8c, the 04p GPIO
+safe ladder, and the Z SE S1/S2 hardware run remain.
 
 1. **C6c — family sequence API (landed in `69d2b92`)**.
    - `zxr_set_pin_configs`, `zxr_prepare_codec`, `zxr_route_init` and
@@ -246,9 +252,11 @@ work remains.
    - Residual: the Z SE descriptor still has no `seq_hw` row. S1 does not
      use it, but S3/S4 capture/route work will need the pins/streams/RCA/
      clock data from 04b/04c.
-   - Gate (still outstanding): ZxR bring-up/routes/capture; full
-     acceptance; dmesg order unchanged (`before-reset`, `after-reset`,
-     `after-mic-d0`, PMR1, DSP ready). No Z SE card is expected here.
+   - Gate: ZxR bring-up/routes/capture and full acceptance passed after
+     `69d2b92` (296 PASS / 74 controls, `ae9-reload` rc 0). The dmesg
+     sequence was not separately re-quoted for this note; the documented
+     order remains `before-reset`, `after-reset`, `after-mic-d0`, PMR1, DSP
+     ready. No Z SE card is expected here.
 
 2. **C8b — real Z SE bring-up/PCM0/Master (landed in `69d2b92`)**.
    - Uses the family helpers `z_identify_codec`, `z_hda_start`,
@@ -337,16 +345,18 @@ from descriptors.
 | --- | --- | --- |
 | Name audit | `tests/z-family-names.sh` at `4385c88` / HEAD | **PASS**, 9/9 at `4385c88`, 10/10 at HEAD, **0** offending lines, rc 0 [E] |
 | Clean archive build | `git archive 4385c88`; `make -j4` | rc 0; `9,235,032` B; sha256 `92dee01b…`; srcversion `EF66362E…` [E] |
-| Live module identity | `/sys/module/snd_hda_codec_creative/srcversion` | `EF66362EC39D2EBEEA16A0A`, matches archive build [E] |
-| Installed module | `.ko.xz` 288,040 B; decompressed 1,810,349 B; sha256 `c95eee8b…` | srcversion/vermagic match; debug-stripped, not byte-identical [E] |
+| R3 live identity | `/sys/module/.../srcversion` at 03l | `EF66362EC39D2EBEEA16A0A`, matched archive build [E] |
+| Current live module | `/sys/module/.../srcversion` | `2225EF9B95AD76B3D3075A1` (C6c+C8b) [E] |
+| Current installed module | `.ko.xz` 290,584 B; sha256 `1b89e48c…`; decompressed sha256 `8252f2c1…` | version `0.14.0-zxr`; vermagic matches [E] |
 | Live controls | `amixer -c ZxR scontrols \| wc -l` | **74** [E] |
 | Live PCM map | `/proc/asound/card3/pcm*/info` | PCM 0 duplex; 1,4,5 playback; 2,3,6 capture [E] |
 | Live parameters | `/sys/module/.../parameters` | `z_probe_ready=8`, `z_family=N`, `z_hw_stage=0` [E] |
+| ZxR acceptance at `69d2b92` | `tests/zxr-acceptance.sh --with-hardware --release-pipewire` | **296 PASS / 0 FAIL / 14 SKIP**, 74 controls, `ae9-reload` rc 0; srcversion `2225EF9B…` [E] |
 | Independent acceptance | `tests/zxr-acceptance.sh` at `1fee56e` | **295 PASS / 0 FAIL / 14 SKIP**, rc 0; module srcversion `003B23E9…` [E] |
-| Acceptance at EF66 / HEAD | `tests/zxr-acceptance.sh --with-hardware` | **not rerun** at `4385c88` / `EF66362E…` or at `69d2b92` [?] |
+| Acceptance at R3 EF66 | `tests/zxr-acceptance.sh --with-hardware` | **not rerun** at `4385c88` / `EF66362E…` [?] |
 | Software test runner | `tests/z-family-all.sh --no-hw` at `a0381ea` | 4 PASS, 0 FAIL, 4 SKIP [E] |
 | Smoke no-card | `tests/z-family-smoke.sh` at `158a160` | now exits 77 (SKIP) when no Z-family card [E] |
-| C6c+C8b commit | `69d2b92` | committed; build 0 warnings; audit PASS 0 (10 files); **not loaded/runtime-tested** [E/?] |
+| C6c+C8b commit | `69d2b92` | committed; build 0 warnings; audit PASS 0 (10 files); installed via DKMS; ZxR 296 PASS / 74 controls; no Z SE run [E] |
 | C6c+C8b static candidate | `02r`, `.ko` `9,299,576` B, srcversion `2225EF9B…` | applied/built on `541ddd8`; static ZxR 12/12 and Z SE contract 17/17; superseded by `69d2b92` [E] |
 | S1 GPIO safe ladder | `04p` Patch A (`z_out_gpio`, default 0) | rebased/apply/build-checked on `4385c88`; **not committed** [E] |
 | S2–S4 probe coverage | `05ad`, `tests/z-family-probe*.sh` | S1 default and S2/S3/S4 checks added; no hardware run [E/?] |
@@ -362,9 +372,10 @@ from descriptors.
 
 All audit/build/apply-check rows are source-only unless they name a live
 sysfs/proc read. The 74-control and PCM-map rows are read-only live
-inventory; they did not write a mixer value. The 295 PASS row is the
-independent `1fee56e` run, not the `EF66362E…` build. A SKIP is not a PASS
-for promotion.
+inventory; they did not write a mixer value. The 296 PASS row is the
+C6c+C8b `2225EF9B…` build; the 295 PASS row is the independent `1fee56e`
+run. Neither is an acceptance run of `EF66362E…`. A SKIP is not a PASS for
+promotion.
 
 Gates:
 
@@ -375,12 +386,11 @@ cd ../sbc && python3 -m unittest discover -s tests -q
 cd ../audiomon && python3 -m unittest discover -s tests -q
 ```
 
-Expected ZxR baseline: 295 PASS / 0 FAIL / 14 SKIP, 74 controls, PipeWire
-sinks OK. The 295 number is the independent `1fee56e` run; runs on
-`EF66362E…` and on `69d2b92` are still outstanding. Unverified: full ZxR
-acceptance on the R3-remainder build; full ZxR acceptance after C6c+C8b;
-Z SE S1–S4; Z/Zx card runs; optical pin, PCM 5, 6-ch WUH, Direct, rear
-jack, LED.
+Current ZxR baseline (`69d2b92` / `2225EF9B…`): **296 PASS / 0 FAIL / 14
+SKIP**, 74 controls, PipeWire sinks OK. The earlier R3-independent baseline
+was 295 PASS at `1fee56e`; a run on `EF66362E…` is still outstanding.
+Unverified: full ZxR acceptance on the R3-remainder build; Z SE S1–S4;
+Z/Zx card runs; optical pin, PCM 5, 6-ch WUH, Direct, rear jack, LED.
 
 ---
 
@@ -396,12 +406,12 @@ jack, LED.
   C8a accepts only ZxR and Z SE (with `z_family`); Z/Zx refused; no
   `seq_hw`, no runtime evidence.
 - `docs/cards/ZxR.md`: supported/experimental. R3 is complete and the
-  audit is PASS 0. The live module is `EF66362E…` with 74 controls and the
-  PCM map in §0.2. The full acceptance at that build is still outstanding;
-  the independent 295 PASS is at `1fee56e`. HEAD `69d2b92` adds C6c+C8b,
-  but that source is not the live module and has no hardware run. The code
-  list names `cards/z/zxr/zxr_data.c`, `zxr_core.c`, `zxr_seq.c`,
-  `zxr_pcm.c` and `zxr.h`.
+  audit is PASS 0. The current live module is `2225EF9B…` (C6c+C8b) with
+  74 controls, the PCM map in §0.2 and **296 PASS / 0 FAIL / 14 SKIP**;
+  the R3 `EF66362E…` build has 74 controls and the same map but no
+  acceptance run of its own. The code list names
+  `cards/z/zxr/zxr_data.c`, `zxr_core.c`, `zxr_seq.c`, `zxr_pcm.c` and
+  `zxr.h`.
 - `docs/dev/reverse/RENAMES.md`: R2 688, R1 183, R3 data 165, R5 136,
   **R3 remainder PASS 0 at `4385c88`**; HEAD is PASS 0 with 10/10 files
   after `z_bringup.c`. Do not describe the family files as mid-rename.

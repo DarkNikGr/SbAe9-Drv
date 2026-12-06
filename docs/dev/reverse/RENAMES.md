@@ -3,8 +3,8 @@
 The Z-family naming cleanup is complete: the family files no longer carry
 card-only `zxr_`/`ZXR_` tokens, and `tests/z-family-names.sh` is **PASS, 0**
 at `4385c88` and at HEAD. This document records the rules, the ownership map and
-the historical audit movement. The remaining Z-family work is card bring-up
-(C6c/C8b/C8c) and hardware S1, not renaming.
+the historical audit movement. C6c+C8b have landed and passed the ZxR gate;
+the remaining work is C8c and hardware S1, not renaming.
 
 ## Rules
 
@@ -28,7 +28,7 @@ tests/z-family-names.sh ; echo "exit=$?"
 This is source-only: no build, module load, hardware or QEMU. The audit
 counts offending *lines* (`token` and `include`), not occurrences.
 
-### HEAD `e2f3b86` / R3 source `4385c88` — PASS 0 (current)
+### HEAD `20ed74a` / R3 source `4385c88` — PASS 0 (current)
 
 The R3 remainder landed as `4385c88` (`z: finish family ownership; naming
 audit PASS 0 (R3 remainder)`), tree
@@ -44,13 +44,14 @@ exit=0
 ```
 
 That is ten family files checked, ten clean, **0 offending lines**. `69d2b92`
-is source, not a rename change; it builds with 0 warnings but has not been
-loaded or run on hardware. The live `EF66362E…` module is the `4385c88`
-build, so its identity does not prove the C6c+C8b delta.
+is source, not a rename change; it builds with 0 warnings and passed the
+ZxR hardware gate (296 PASS / 74 controls, `ae9-reload` rc 0). The R3 build
+identity at `4385c88` is `EF66362EC39D2EBEEA16A0A`; the current live module
+is the C6c+C8b build `2225EF9B95AD76B3D3075A1`.
 
-The tree was also verified from a clean `git archive` export of `4385c88`:
+The R3 tree was verified from a clean `git archive` export of `4385c88`:
 clean `make -j4` rc 0, `snd-hda-codec-creative.ko` `9,235,032` bytes,
-srcversion `EF66362EC39D2EBEEA16A0A`. The live loaded module reports the
+srcversion `EF66362EC39D2EBEEA16A0A`. The R3-time live module reported the
 same srcversion, and the live ZxR exposes **74** `scontrols` with PCM map
 0 duplex, 1 Direct playback, 2 WUH capture, 3 optical-in capture, 4
 optical-out playback, 5 passthrough playback, 6 rear-RCA capture
@@ -464,10 +465,11 @@ Build, ZxR acceptance and the audit. A clean `tests/z-family-names.sh`
 function/include remainder: R5 (`642498d`) left **136** (134 token + 2
 include), and the R3 remainder (`4385c88`) cleared it to **PASS, 0**.
 That PASS is observed at `4385c88` and at HEAD, not a forecast. The clean archive build at `4385c88` is rc 0 with
-srcversion `EF66362EC39D2EBEEA16A0A`, and the live module matches that
-srcversion. R5 is naming-only and does not replace R3; the full ZxR
-acceptance on this build is still outstanding (the independent 295 PASS is
-at `1fee56e`, before the R3 remainder).
+srcversion `EF66362EC39D2EBEEA16A0A`, and the R3-time live module matched
+that srcversion. The current live module is the C6c+C8b build
+`2225EF9B…`, which passed the ZxR gate at 296 PASS / 74 controls. R5 is
+naming-only and does not replace R3; a full acceptance run on the R3
+`EF66362E…` build itself is still outstanding.
 
 ### R5 — `creative_zxr_*` family API naming (`04n-r5-creative-zxr.md`)
 
@@ -519,6 +521,6 @@ are history, not regressions.
 
 The current source basis is HEAD `69d2b92` (later HEAD commits are
 docs/tests-only): R3 remainder `4385c88` plus C6c+C8b. The naming audit is **PASS, 0**
-(10/10 files) and no rename commit is outstanding. C6c+C8b build clean but
-have not been run on hardware; C8c and S1 remain. See
-[READINESS.md](READINESS.md) §4.
+(10/10 files) and no rename commit is outstanding. C6c+C8b build clean and
+passed the ZxR gate (296 PASS / 74 controls); no Z SE hardware S1 has run.
+C8c and S1 remain. See [READINESS.md](READINESS.md) §4.

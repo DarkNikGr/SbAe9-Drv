@@ -612,6 +612,12 @@ static int zxr_pcm_hw_params(struct snd_pcm_substream *substream,
 	if (!err && path == ZXR_PCM_PLAYBACK &&
 	    chip->zxr_output == ZXR_DIRECT && params_channels(params) != 2)
 		err = -EINVAL;
+	/* A >96 kHz stream negotiated in Direct cannot move to the processed
+	 * path; reject it so the app closes/reopens at 96 kHz instead of
+	 * feeding 192 kHz data into a 96 kHz route. */
+	if (!err && path == ZXR_PCM_PLAYBACK &&
+	    chip->zxr_output != ZXR_DIRECT && params_rate(params) > 96000)
+		err = -EINVAL;
 	err = err ?: zxr_pcm_fence(chip, base);
 	if (err)
 		goto out;
@@ -733,6 +739,12 @@ static int zxr_pcm_prepare(struct snd_pcm_substream *substream)
 		}
 		/* Direct Stereo has no DSP mixer, so it is stereo only. */
 		if (chip->zxr_output == ZXR_DIRECT && runtime->channels != 2) {
+			err = -EINVAL;
+			goto out;
+		}
+		/* After leaving Direct, a stream negotiated at 192 kHz must not
+		 * be re-prepared on the 96 kHz processed route. */
+		if (chip->zxr_output != ZXR_DIRECT && runtime->rate > 96000) {
 			err = -EINVAL;
 			goto out;
 		}

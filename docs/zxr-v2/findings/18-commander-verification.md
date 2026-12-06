@@ -310,9 +310,13 @@ Commander screenshot (`vm/cap_mixer.png`, five rows) and 607 SBC tests OK.
 
 ## 6.10 Scope: 2014-only controls (not in the 2021 Commander)
 
-**Explicit user scope decision (2026-12-06):** only the 2021 driver and
-Sound Blaster Command are the reference; the 2014 driver/panel is not to be
-used. This is therefore a scope exclusion, not an unimplemented item.
+**Explicit written user exclusion (2026-12-06):** the user selected and
+excluded **all** of: Reverb `0x30000001`, PitchShift `0x30000002`, Speaker
+EQ curves, CenterEQ (Front Center Position), MicEQ centre/width and the
+licensed DTS bitstream, with the instruction "don't do anything since you
+didn't find them normally". They are not to be implemented with guessed
+units/ranges; the new driver's existing analogues stay. Only the 2021
+driver/Commander is the reference for everything else.
 
 The 2021 Commander/ZxR package does not expose Reverb, PitchShift,
 Speaker EQ curves or the CenterEQ "Front Center Channel Position"; the
@@ -419,9 +423,9 @@ exposed (EQ preamp, Play stereo mix, Scout hotkeys) are already covered.
 
 ## 7. Remaining gaps (evidence-backed)
 
-1. **Playback DSP volume** — the Windows path (`0x32/02..04`) is available
-   with `zxr_dsp_volume=1`; the default stays the DAC-amp path until the
-   hardware A/B (the ZxR was in VFIO during the capture sessions).
+1. **Master volume** — closed: the DAC-amp and DSP `0x32` paths were
+   A/B-verified as equivalent (§6.11); the default stays the DAC path
+   because Direct bypasses the DSP.
 2. **Speaker EQ curves** — the ZxR package has no `SpeakerEqConfigs`; only
    the `0x96/1f` enable bit exists (already exposed). The curve data is not
    shipped for this card, so there is nothing to import.

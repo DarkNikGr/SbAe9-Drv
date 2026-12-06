@@ -3,7 +3,8 @@
 Workstream 1k. Rebase of the 01j C6b2 patch after C5 added the PCM profile
 (`z_pcm_profile`, `struct z_card_desc.pcm`, `.pcm = &zxr_pcm_profile`). The
 01j patch was generated against pre-C5 `z.h`/`z_cards.c` and conflicts there;
-`z_seq.c`/`zxr_seq.c` were unchanged by C5.
+`z_seq.c`/`zxr_seq.c` were unchanged by C5. The source was built at `81057cf`;
+current HEAD (`0731001`) is docs-only over it and the patch applies there too.
 
 **No source edits**, no QEMU.
 

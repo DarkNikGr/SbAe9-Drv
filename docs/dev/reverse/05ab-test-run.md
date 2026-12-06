@@ -111,42 +111,40 @@ the last 20 lines of output.
 
 ## 4. Smoke test with no card
 
-`tests/z-family-smoke.sh` does not use exit `77` for a missing card. Its
-auto-detect path is:
+At the time of the run above, `tests/z-family-smoke.sh` printed `[SKIP]` but
+exited `0` when no Z-family card was found, so the runner counted it as
+`PASS`. That has since been fixed (2026-12-06, same day):
 
 ```sh
-CARD=$(awk -F'[][]' '/\[(ZxR|Zx|Z SE|Sound Blaster Z)/{print $2; exit}' /proc/asound/cards ...)
-...
 if [ -z "${CARD:-}" ]; then
 	echo "  [SKIP] no Z-family card in /proc/asound/cards"
-	exit 0
+	exit 77
 fi
 ```
 
-So it prints `[SKIP]` but exits `0`. The runner maps exit `0` to `PASS`,
-which means a full (non-`--no-hw`) run on a card-less machine reports the
-smoke test as **PASS**, not SKIP. This is the known caveat already
-documented in `01r-test-runner.md`.
-
-Observed on this host by pointing a temporary copy at an empty cards file
-(the script itself was not modified):
+The no-card branch now exits `77`, which `z-family-all.sh` already maps to
+`SKIP`. No runner change was needed. Verified without hardware, with an empty
+file bind-mounted over `/proc/asound/cards` in a private mount namespace:
 
 ```text
 Z-family smoke test
   [SKIP] no Z-family card in /proc/asound/cards
-NOCARD_EXIT=0
+NOCARD_EXIT=77
 ```
 
 Consequences:
 
-- Use `--no-hw` when the intent is an explicit SKIP (as done here:
-  `[SKIP] z-family-smoke.sh --no-hw`).
-- When reading a full-run summary on hardware-less CI, treat a smoke PASS
-  as "not applicable" unless its own output shows the card name and the
-  per-check `[PASS]` lines.
-- A future cleanup could make the no-card branch `exit 77` to match the
-  other hardware scripts; that is not done here (test scripts are out of
-  scope for this run).
+- `--no-hw` still gives an explicit SKIP without touching hardware.
+- On a card-less full run the smoke test is now reported as
+  `[SKIP] z-family-smoke.sh exit 77` with the `[SKIP] no Z-family card ...`
+  reason, instead of a misleading PASS:
+
+  ```text
+  [SKIP] z-family-smoke.sh        exit 77
+            [SKIP] no Z-family card in /proc/asound/cards
+  ```
+
+- A smoke PASS now always means the script ran and reached `RESULT: PASS`.
 
 ## 5. Hardware SKIPs
 
@@ -156,7 +154,7 @@ on their own when run directly without a usable card, by design:
 
 | Script | No usable card / wrong card | Exit |
 | --- | --- | --- |
-| `z-family-smoke.sh` | `[SKIP] no Z-family card in /proc/asound/cards` | `0` |
+| `z-family-smoke.sh` | `[SKIP] no Z-family card in /proc/asound/cards` | `77` |
 | `z-family-controls.sh` | `SKIP: no Z-family card detected ...` | `77` |
 | `z-family-config.sh` | `SKIP: ...`; ZxR: `ZxR is outside the Z/Zx/Z SE profile map` | `77` |
 | `z-family-probe.sh` | `SKIP: no Z/Zx/Z SE card in /proc/asound/cards (ZxR ignored)` | `77` |
@@ -193,7 +191,7 @@ The only machine-visible side effect is the smoke test's 1 s of silence to
 
 - `tests/z-family-all.sh` — runner and result mapping.
 - `tests/z-family-names.sh` — name audit, 9 files, 0 offending lines.
-- `tests/z-family-smoke.sh:25-26` — no-card `[SKIP]` + `exit 0`.
+- `tests/z-family-smoke.sh:24-27` — no-card `[SKIP]` + `exit 77`.
 - `tests/z-family-config.sh:168`, `tests/z-family-probe.sh:130` — ZxR
   exclusion / no-card `exit 77`.
 - `docs/dev/reverse/01r-test-runner.md` — runner reference and the smoke

@@ -83,12 +83,35 @@ On a failure the runner prints the test name, its exit status and the last
 first `SKIP:` / `[SKIP]` line as the reason. Per-test output is captured
 under a `mktemp -d` directory that is removed on exit.
 
-### `z-family-smoke.sh` caveat
+### `z-family-smoke.sh` no-card behavior
 
-`z-family-smoke.sh` exits `0` when it finds no Z-family card, even though it
-prints `[SKIP] no Z-family card`. The runner therefore counts that case as
-`PASS`. Use `--no-hw` when you want an explicit `SKIP`, or read the smoke
-output directly.
+`z-family-smoke.sh` exits `77` (`SKIP`) when it finds no Z-family card, after
+printing `[SKIP] no Z-family card in /proc/asound/cards`. The runner therefore
+reports it as `SKIP` with that line as the reason, like the other hardware
+scripts. Exit `0` now means the script actually reached `RESULT: PASS`; exit
+`1` means at least one check failed.
+
+On a card-less machine a full run looks like:
+
+```text
+  [PASS] z-family-names.sh        exit 0
+  [SKIP] z-family-smoke.sh        exit 77
+          [SKIP] no Z-family card in /proc/asound/cards
+  [SKIP] z-family-controls.sh     exit 77
+          SKIP: no Z-family card detected (...)
+  [SKIP] z-family-config.sh       exit 77
+          SKIP: no Z-family card detected (...)
+  [SKIP] z-family-probe.sh        exit 77
+          SKIP: no Z/Zx/Z SE card in /proc/asound/cards (ZxR ignored)
+  ...
+
+Summary: 4 PASS, 0 FAIL, 4 SKIP (8 tests)
+RESULT: PASS (SKIP is not a failure)
+```
+
+Before 2026-12-06 the no-card path printed `[SKIP]` but exited `0`, so the
+runner counted it as `PASS`; that caveat is fixed. The runner itself needed
+no change: it already maps exit `77` to `SKIP`.
 
 ## `--no-hw`
 
@@ -133,6 +156,8 @@ checker to a fake `/proc` and `/sys` tree.
 - Tests 3 and 5 are read-only on the card.
 - Test 2 opens the PCM and plays 1 s of silence; test 4 changes and restores
   the PipeWire card profile.
+- Tests 2–5 exit `77` (`SKIP`) when no usable card is found; exit `0` always
+  means the test ran to completion.
 - A ZxR card is skipped by the controls/config/probe checks by design.
 
 `tests/z-family-all.sh` is executable and `bash -n` clean.

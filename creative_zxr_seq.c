@@ -539,6 +539,70 @@ static int zxr_pmr1(struct creative_chip *chip)
 	return err;
 }
 
+/*
+ * Windows' stream-engine hold bit. ctHda.sys reads chip register 0x18b008,
+ * sets bit 3, writes it back and then writes it with bit 3 cleared (the
+ * set-then-clear pulse at a playback/output transition; VA 0x1a085 / RVA
+ * 0xa085), and clears bit 3 at stop (VA 0x1f637 / RVA 0xf637). The default
+ * ctefx.bin path never writes this register; the Windows image can leave the
+ * engine held after boot, which fits "handshake OK, card registers, no
+ * audio". Only called through creative_zxr_winfw_abi().
+ */
+#define ZXR_WIN_HOLD_REG	0x18b008
+#define ZXR_WIN_HOLD_BIT	3
+
+static int zxr_win_hold_update(struct creative_chip *chip, bool set,
+			       const char *stage)
+{
+	u32 reg, new;
+	int err;
+
+	err = creative_dsp_chipio_read(chip, ZXR_WIN_HOLD_REG, &reg);
+	if (err || reg == U32_MAX)
+		return err ?: -EIO;
+	new = set ? (reg | BIT(ZXR_WIN_HOLD_BIT)) :
+		    (reg & ~BIT(ZXR_WIN_HOLD_BIT));
+	err = creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG, new);
+	if (err) {
+		dev_warn(chip->dev,
+			 "ZxR winfw-abi: %s 0x%06x %#x -> %#x failed (%d)\n",
+			 stage, ZXR_WIN_HOLD_REG, reg, new, err);
+		return err;
+	}
+	dev_info(chip->dev,
+		 "ZxR winfw-abi: %s 0x%06x %#x -> %#x (bit %u %s)\n",
+		 stage, ZXR_WIN_HOLD_REG, reg, new, ZXR_WIN_HOLD_BIT,
+		 set ? "set" : "clear");
+	return 0;
+}
+
+/* The exact Windows read / OR 0x08 / write / AND ~0x08 / write pulse. */
+static int zxr_win_hold_pulse(struct creative_chip *chip, const char *stage)
+{
+	u32 reg, set_val, clear_val;
+	int err;
+
+	err = creative_dsp_chipio_read(chip, ZXR_WIN_HOLD_REG, &reg);
+	if (err || reg == U32_MAX)
+		return err ?: -EIO;
+	set_val = reg | BIT(ZXR_WIN_HOLD_BIT);
+	clear_val = set_val & ~BIT(ZXR_WIN_HOLD_BIT);
+	err = creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG, set_val);
+	err = err ?: creative_dsp_chipio_write(chip, ZXR_WIN_HOLD_REG,
+					      clear_val);
+	if (err) {
+		dev_warn(chip->dev,
+			 "ZxR winfw-abi: %s 0x%06x pulse %#x -> %#x -> %#x failed (%d)\n",
+			 stage, ZXR_WIN_HOLD_REG, reg, set_val, clear_val, err);
+		return err;
+	}
+	dev_info(chip->dev,
+		 "ZxR winfw-abi: %s 0x%06x pulse %#x -> %#x -> %#x (bit %u set then clear)\n",
+		 stage, ZXR_WIN_HOLD_REG, reg, set_val, clear_val,
+		 ZXR_WIN_HOLD_BIT);
+	return 0;
+}
+
 static int zxr_prepare_codec(struct creative_chip *chip)
 {
 	/*
@@ -743,6 +807,62 @@ static int zxr_effect_scp(struct creative_chip *chip, u8 module, u8 request,
 	return err;
 }
 
+/*
+ * The Windows DSP-load function (ctHda.sys VA 0x12a8f .. 0x12b49) sends two
+ * defaults after the transfer: 0x96/0x3c = 0 (headroom) and
+ * 0x31/0x00 = 0x40000000 (What U Hear source 2.0). Linux's ZxR path sends
+ * neither at boot; 0x32/0x00 = 0x40000000 is already sent by
+ * zxr_route_init() and stays there. Only called through
+ * creative_zxr_winfw_abi().
+ */
+static int zxr_win_post_load_defaults(struct creative_chip *chip)
+{
+	int err;
+
+	dev_info(chip->dev,
+		 "ZxR winfw-abi: post-load defaults after handshake: 0x96/0x3c=0 (headroom), 0x31/0=0x40000000 (WUH source 2.0); 0x32/0 stays with route init\n");
+	err = zxr_effect_scp(chip, 0x96, 0x3c, 0);
+	if (err) {
+		dev_warn(chip->dev,
+			 "ZxR winfw-abi: 0x96/0x3c=0 (headroom) failed (%d)\n",
+			 err);
+		return err;
+	}
+	err = zxr_effect_scp(chip, 0x31, 0x00, 0x40000000);
+	if (err)
+		dev_warn(chip->dev,
+			 "ZxR winfw-abi: 0x31/0=0x40000000 (WUH source) failed (%d)\n",
+			 err);
+	return err;
+}
+
+/*
+ * The Windows ZxR user-mode never reads 0x96/0x3a back; the GET in
+ * creative_dsp_out_mute_get() is documented from the AE-9 driver. Under the
+ * Windows ABI the unmute is a write-only forced 0 (report stage 2) and is
+ * logged once so an A/B run shows the exact command.
+ */
+static int zxr_win_unmute(struct creative_chip *chip, const char *stage)
+{
+	int err = zxr_effect_scp(chip, 0x96, 0x3a, 0);
+
+	if (err) {
+		dev_warn(chip->dev,
+			 "ZxR winfw-abi: %s forced 0x96/0x3a=0 failed (%d)\n",
+			 stage, err);
+		return err;
+	}
+	if (!chip->zxr_winfw_unmute_logged) {
+		chip->zxr_winfw_unmute_logged = true;
+		dev_info(chip->dev,
+			 "ZxR winfw-abi: %s forced 0x96/0x3a=0 (no GET readback, logged once)\n",
+			 stage);
+	} else {
+		dev_dbg(chip->dev, "ZxR winfw-abi: %s 0x96/0x3a=0\n", stage);
+	}
+	return 0;
+}
+
 static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
 {
 	u32 target = muted ? 0x3f800000 : 0;
@@ -750,6 +870,25 @@ static int zxr_speaker_mute(struct creative_chip *chip, bool muted)
 	int attempt, err;
 
 	lockdep_assert_held(&chip->zxr_mutex);
+	/*
+	 * Windows ZxR only writes 0x96/0x3a and never reads it, so skip the
+	 * AE-9-derived GET verification under the winfw ABI. The unmute is the
+	 * one-time forced write-only check; the mute is a plain write.
+	 */
+	if (creative_zxr_winfw_abi(chip) && !muted)
+		return zxr_win_unmute(chip, "output unmute");
+	if (creative_zxr_winfw_abi(chip)) {
+		err = zxr_effect_scp(chip, 0x96, 0x3a, target);
+		if (err)
+			dev_warn_ratelimited(chip->dev,
+					     "ZxR winfw-abi: output mute 0x96/0x3a=%#x failed (%d)\n",
+					     target, err);
+		else
+			dev_dbg(chip->dev,
+				"ZxR winfw-abi: output mute 0x96/0x3a=%#x (no GET readback)\n",
+				target);
+		return err;
+	}
 	/* Verify the DSP applied the requested state before changing the layout. */
 	for (attempt = 0; attempt < 3; attempt++) {
 		if (attempt)
@@ -1248,7 +1387,11 @@ static int zxr_setup_headphones(struct creative_chip *chip)
 	err = err ?: zxr_set_volume(chip, chip->zxr_volume);
 	err = err ?: zxr_outfx_restore(chip, false);
 	err = err ?: zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
-	return err ?: zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
+	if (err)
+		return err;
+	if (creative_zxr_winfw_abi(chip))
+		return zxr_win_unmute(chip, "headphone unmute");
+	return zxr_scp(chip, 0x96, 0x3a, 0); /* release DSP mute last */
 }
 
 static int zxr_select_rca(struct creative_chip *chip)

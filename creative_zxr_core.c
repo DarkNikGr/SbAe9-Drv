@@ -510,7 +510,7 @@ static int zxr_headphone_config(struct creative_chip *chip);
 
 int creative_zxr_unbind_playback(struct creative_chip *chip)
 {
-	int detach = 0, mute = 0, stop = 0;
+	int detach = 0, mute = 0, stop = 0, hold = 0;
 
 	lockdep_assert_held(&chip->zxr_mutex);
 	if (chip->zxr_direct_cleanup)
@@ -525,11 +525,14 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 		stop = zxr_stop_playback_route(chip);
 		chip->zxr_direct_cleanup = mute || stop;
 	}
-	if (mute || detach || stop)
+	/* Windows clears 0x18b008 bit 3 at stop (ctHda.sys 0xf637). */
+	if (creative_zxr_winfw_abi(chip))
+		hold = zxr_win_hold_update(chip, false, "playback stop");
+	if (mute || detach || stop || hold)
 		dev_warn_ratelimited(chip->dev,
-				     "ZxR: unbind failed mute %d detach %d stop %d\n",
-				     mute, detach, stop);
-	return mute ?: detach ?: stop;
+				     "ZxR: unbind failed mute %d detach %d stop %d hold %d\n",
+				     mute, detach, stop, hold);
+	return mute ?: detach ?: stop ?: hold;
 }
 
 int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
@@ -544,6 +547,12 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	/* Keep RCA off until the Direct clock, tag and routes are ready. */
 	if (chip->zxr_playback_nid && chip->zxr_playback_nid != nid) {
 		err = creative_zxr_unbind_playback(chip);
+		if (err)
+			return err;
+	}
+	/* Windows' 0x18b008 bit-3 set-then-clear pulse at a playback start. */
+	if (creative_zxr_winfw_abi(chip)) {
+		err = zxr_win_hold_pulse(chip, "playback start");
 		if (err)
 			return err;
 	}
@@ -1940,6 +1949,7 @@ static int zxr_bringup(struct creative_chip *chip)
 	chip->zxr_capture_primed = false;
 	chip->zxr_line_in_prepared = false;
 	chip->zxr_capture_diag_done = false;
+	chip->zxr_winfw_unmute_logged = false;
 	chip->card_hung = false;
 	chip->card_gone = false;
 	chip->corb_to_run = 0;
@@ -1977,6 +1987,22 @@ static int zxr_bringup(struct creative_chip *chip)
 	if (err)
 		goto out;
 	chip->zxr_streams_touched = true;
+	/*
+	 * Windows firmware ABI (zxr_winfw=1, zxr_winfw_abi=1): release the
+	 * stream-engine hold at DSP start and send the two post-load defaults
+	 * before route init, exactly as the Windows DSP-load path does.
+	 */
+	if (creative_zxr_winfw_abi(chip)) {
+		err = zxr_win_hold_pulse(chip, "DSP start");
+		if (!err)
+			err = zxr_win_post_load_defaults(chip);
+		if (err) {
+			dev_err(chip->dev,
+				"ZxR: Windows firmware ABI setup failed (%d)\n",
+				err);
+			goto out;
+		}
+	}
 	err = zxr_route_init(chip, &clock_err);
 	if (err) {
 		dev_err(chip->dev, "ZxR: routing failed (%d)\n", err);

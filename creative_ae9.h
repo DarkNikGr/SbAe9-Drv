@@ -756,10 +756,18 @@ struct creative_chip {
 	unsigned int		zxr_dbpro_wakes;
 	unsigned int		zxr_dbpro_gone;
 	unsigned int		zxr_dbpro_hotplug;
+	/*
+	 * Windows-firmware ABI experiment (creative_zxr_dsp.c, under
+	 * zxr_mutex): the Windows image plus its handshake actually loaded, and
+	 * the one-time forced-unmute diagnostic was already logged.
+	 */
+	bool			zxr_winfw_active;
+	bool			zxr_winfw_unmute_logged;
 };
 
 extern const struct ae9_board ae9_board_zxr;
 int creative_zxr_load_firmware(struct creative_chip *chip);
+bool creative_zxr_winfw_abi(const struct creative_chip *chip);
 int creative_zxr_pcm_init(struct creative_chip *chip);
 int creative_zxr_hold_reset(struct creative_chip *chip);
 void creative_zxr_release_dma(struct creative_chip *chip);

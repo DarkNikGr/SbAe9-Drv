@@ -21,6 +21,17 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **Wave 7 adds the three Windows firmware ABI steps under
+  `zxr_winfw=1`.** The `0x18b008` bit-3 stream-engine hold is pulsed
+  (read/set/write/clear/write) at DSP start and playback start and cleared
+  at stop; after the handshake the DSP gets `0x96/0x3c = 0` (headroom) and
+  `0x31/0 = 0x40000000` (What U Hear source 2.0), while `0x32/0` stays at
+  the Linux route's existing write; and the output unmute is a forced
+  `0x96/0x3a = 0` without the AE-9 GET readback, logged once. The new
+  `zxr_winfw_abi` parameter defaults to 1 and can be set to 0 to keep the
+  image and handshake but drop the ABI steps. `tests/zxr-v7-fwabi.sh`
+  checks the live log read-only and prints the A/B/recovery steps.
+
 - **Wave 6 adds the Mic EQ recovered from the Windows DSP command map.**
   `Mic EQ Capture Switch` writes `0x95/0x13` and `Mic EQ Band 0..7
   Capture Volume` write `0x95/0x14..0x1b`, each a float dB value. The

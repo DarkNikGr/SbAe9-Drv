@@ -4,7 +4,8 @@
 # ZxR v2 codec defaults test.
 #
 # Read-only checks for the Windows-parity defaults added in this wave:
-#   * full-range front/rear start off (only the LFE is full-range on Windows)
+#   * full-range front/rear start on (firmware/upstream default; review
+#     finding 5 reverted the earlier off/off default)
 #   * capture starts at +3 dB with +30 dB mic boost
 #   * the nine ZxR pin-configuration defaults read back as the INF values
 #
@@ -51,7 +52,7 @@ ${0##*/} - read-only ZxR v2 codec defaults test
 Usage: ${0##*/} [--help]
 
 Checks:
-  - Full-Range Front/Rear Speakers default off
+  - Full-Range Front/Rear Speakers default on (review finding 5)
   - Capture Volume defaults to +3 dB, Mic Gain Capture Volume to +30 dB
   - pins 0x0b..0x13 GET_CONFIG_DEFAULT match ctHda.inf
   - the driver logged no pin-config readback mismatch this boot
@@ -115,18 +116,18 @@ check_integer() { # control expected detail [restored-value]
   fi
 }
 
-check_bool_off() { # control detail [restored-value]
+check_bool_on() { # control detail [restored-value]
   local ctl="$1" detail="$2" restored="${3:-}" got
 
   got=$(normalize_bool "$(cget_values "$ctl")")
   if [ -z "$got" ]; then
     fail "$ctl: control not found"
-  elif [ "$got" = "0" ]; then
-    pass "$ctl is off ($detail)"
+  elif [ "$got" = "1" ]; then
+    pass "$ctl is on ($detail)"
   elif [ -n "$restored" ] && [ "$got" = "$restored" ]; then
     skip "$ctl is $got (live state is a restored snapshot; defaults are gated by tests/zxr-testsuite.sh --with-reload)"
   else
-    fail "$ctl is $got, expected off ($detail)"
+    fail "$ctl is $got, expected on ($detail)"
   fi
 }
 
@@ -209,8 +210,11 @@ if ! command -v amixer >/dev/null 2>&1; then
 fi
 
 printf '\n== Defaults ==\n'
-check_bool_off 'Full-Range Front Speakers' 'Windows FullRangeSpeaker=0x8' '1'
-check_bool_off 'Full-Range Rear Speakers' 'Windows FullRangeSpeaker=0x8' '1'
+# Review finding 5: keep the firmware/upstream full-range default on. A
+# zero default sent 1.0 (redirect) to 0x96/0x1a..0x1c on every speaker
+# block, which is not what a fresh 2.1 layout should do.
+check_bool_on 'Full-Range Front Speakers' 'firmware/upstream default on (review finding 5)' '0'
+check_bool_on 'Full-Range Rear Speakers' 'firmware/upstream default on (review finding 5)' '0'
 check_integer 'Capture Volume' '93,93' 'Windows Mic1Topo_Volume=+3 dB' '99,99'
 check_integer 'Mic Gain Capture Volume' '3' 'Windows Mic1Topo_Boost=+30 dB' '1'
 

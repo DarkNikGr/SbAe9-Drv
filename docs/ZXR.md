@@ -156,9 +156,10 @@ DBPro identity is reported when it responds.
 bit on both channels of the same front, Center/Sub and rear converters
 (`0x02`, `0x03`, `0x04`) that `Master Playback Volume` drives; it is not a
 DSP command and it does not change the stored volume. The switch is
-re-applied on output changes and after suspend/resume. Direct Stereo
-bypasses the hardware Master (converter `0x06`), so the switch follows the
-volume and does not stop a Direct stream.
+re-applied on output changes and after suspend/resume. Direct Stereo has no
+hardware Master volume (converter `0x06`), but the switch also parks the
+selected Direct analog pin, so Master off silences a Direct stream too
+(review finding 2).
 
 Choose Headphones or Speakers in the desktop sound settings when the
 ZxR PipeWire profile is installed, or use `Output Select` in alsamixer.
@@ -444,8 +445,10 @@ it. Stop playback before changing `Output Select`. Start at a low speaker
 volume for the first test. The analog-stereo profile uses the hardware
 Master volume and offers the Headphones and Speakers ports; the Direct
 converter has no hardware volume, so a raw Direct stream needs a software
-level. `Master Playback Switch` has the same scope: it mutes the processed
-outputs' DACs, not the Direct converter.
+level. `Master Playback Switch` mutes the processed outputs' DACs, and it
+also parks the Direct analog pin, so it silences Direct as well (review
+finding 2); only the hardware volume itself does not reach the Direct
+converter.
 
 Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
 controls retain the requested settings for the next processed playback.
@@ -461,10 +464,11 @@ ACM headphone relay (GPIO 2/3/5 low/high/high, DAC2PORT `0x21`, pin
 `0x10` with `OUT_EN|HP_EN`); selecting it from Speakers keeps the front
 RCA (DAC2PORT `0x24`, pin `0x0b`). The choice is made at the transition
 and kept until the next one, so leaving Direct returns to the same
-Headphones or Speakers route. Entering Direct from the same output does
-not re-drive the relay, DAC2PORT or 600 Ohm state; leaving it back to the
-same output does not touch them either. Only a cross-output Direct move
-touches them. Measured on the card: Headphones→Direct
+Headphones or Speakers route. Entering Direct from the same working output
+does not re-drive the relay, DAC2PORT or 600 Ohm state; leaving it back to
+the same output does not touch them either. A cross-output Direct move, or
+a Direct entry after the previous output did not come up, re-drives them
+(review finding 3). Measured on the card: Headphones→Direct
 left pin `0x10` at `0xc0` and pin `0x0b` at `0x00`, with the tone heard
 on the ACM; Speakers→Direct left pin `0x0b` at `0x40` and pin `0x10` at
 `0x00`, and the front RCA loop measured 1 kHz at 73.7M. A Direct stream
@@ -476,6 +480,9 @@ While Direct is selected, `Direct Output` chooses its analog pin:
 It changes the relay and pin without touching `Output Select` or the Direct
 DMA stream, so the SBC's Speakers/Headphones radios stay usable inside
 Direct. Leaving Direct still returns to the output selected before it.
+Outside Direct the enum is stored so an `alsactl` restore succeeds, but it
+does not drive a pin; the next Direct entry re-decides the pin from the
+output selected before Direct (review finding 7).
 
 Leaving Direct stops any stream the app still holds, whatever its rate.
 Above 96 kHz the Direct route is torn down and the stream is left in XRUN
@@ -491,9 +498,12 @@ The Direct 96↔192 kHz clock switch no longer sends a GPIO reset pulse.
 An earlier `zxr_direct_clock()` drove GPIO pins 5, 2 and 3 low and pin 0
 low then high around the change. No capture backs that sequence, and pin
 0 is a live board line, so the driver could toggle an undocumented output
-with unknown side effects. Only the rate and clock-source switch remain.
-Without the pulse, a Direct 96↔192 kHz run measured 2038 ms with a
-1 kHz loopback magnitude of about 70M, so the reset was not needed.
+with unknown side effects. The converter rate and clock source are still
+written, and the INF's 192KSR range-select pin 4 is driven (`0x104` at
+192 kHz, `0x004` at 96 kHz); that pin write is taken from the INF and has
+not been A/B'd on the card. Without the reset pulse, a Direct 96↔192 kHz
+run measured 2038 ms with a 1 kHz loopback magnitude of about 70M, so the
+reset was not needed.
 
 For raw ALSA use, `hw:CARD=ZxR,DEV=1` remains a Direct-only interface:
 select `Direct Stereo` with `Output Select` and open device 1. The raw
@@ -932,7 +942,9 @@ restores the controls it changes. The full run on 2026-12-04 passed
 the line-in mute. `--dry-run`, `--keep` and `--verbose` are available.
 `tests/zxr-v8-master.sh` checks the Master Playback switch contract, that
 it was registered after the existing mixer IDs, and that muting leaves the
-stored volume unchanged; it restores both controls on exit.
+stored volume unchanged; it restores both controls on exit. The Direct
+mute needs a Direct stream and a listening check, so the script records it
+as SKIP with that reason (review finding 2).
 
 Objective loopback measurements use the ZxR front RCA output into the
 AE-9 rear RCA input, `hw:AE9,3`. Play a tone or sweep on a ZxR PCM,

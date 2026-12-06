@@ -569,14 +569,15 @@ static int z_outfx_init(struct creative_chip *chip)
 			initial = p->outfx_defaults[i];
 		fx->settings.value[i] = initial;
 	}
-	/* Windows declares only the LFE full-range (PKEY_AudioEngine_
-	 * FullRangeSpeaker=0x8), so front and rear start small and their bass
-	 * is redirected. Keep both controls as user overrides. Bass redirect
-	 * off, 0 dB levels, 0 cm above the firmware delay.
+	/* Keep both full-range switches on by default, as the ZxR firmware
+	 * and upstream do. A zero default would send 1.0 (all pairs small) to
+	 * 0x96/0x1a..0x1c on every speaker block. Keep both controls as user
+	 * overrides. Bass redirect off, 0 dB levels, 0 cm above the firmware
+	 * delay.
 	 */
 	fx->settings.spk.xover = p->outfx_xover;
-	fx->settings.spk.full_range[0] = 0;
-	fx->settings.spk.full_range[1] = 0;
+	fx->settings.spk.full_range[0] = 1;
+	fx->settings.spk.full_range[1] = 1;
 	chip->z.speaker_cfg = p->outfx_spk_cfg < Z_SPK_COUNT ?
 			      p->outfx_spk_cfg : Z_SPK_2_0;
 	/* Windows defaults: speakers 80 Hz/off/0.1, headphones 80 Hz/on/0.5. */
@@ -737,10 +738,12 @@ static int z_speaker_tuning(struct creative_chip *chip,
 			return err;
 	}
 	for (i = 0; i < Z_SPK_CHANNELS; i++) {
-		err = z_effect_scp(chip, 0x96, 0x29 + i,
-				     z_fx_f32(spk->polarity[i], 1));
-		if (err)
-			return err;
+		soft = z_effect_scp(chip, 0x96, 0x29 + i,
+				      z_fx_f32(spk->polarity[i], 1));
+		if (soft)
+			dev_warn_ratelimited(chip->dev,
+					     "%s: speaker polarity %u not accepted (%d)\n",
+					     z_fx_tag(chip), i, soft);
 	}
 	for (i = 0; i < Z_SPK_CHANNELS; i++) {
 		err = z_effect_scp(chip, 0x96, 0x31 + i,
@@ -925,10 +928,12 @@ static int z_outfx_apply(struct creative_chip *chip,
 	/*
 	 * Speaker EQ bypass bit. Windows does not write 0x96/0x1f at boot
 	 * (the DSP default is already bypass), only when the user changes
-	 * the speaker-EQ switch. Skip the redundant initial zero.
+	 * the speaker-EQ switch. Headphones keep their own bypass, so this
+	 * request belongs to the speakers path only.
 	 */
-	if ((old && old->speaker_eq != next->speaker_eq) ||
-	    (!old && next->speaker_eq)) {
+	if (speakers &&
+	    ((old && old->speaker_eq != next->speaker_eq) ||
+	     (!old && next->speaker_eq))) {
 		err = z_effect_scp(chip, 0x96, 0x1f,
 				     next->speaker_eq ? 0x3f800000 : 0);
 		if (err)

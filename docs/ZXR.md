@@ -42,7 +42,9 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Speaker Level (6 speakers) | ✅ | float dB, measured -12/0/+12 dB exactly | — |
 | Speaker Distance (6 speakers) | ✅ | 100 cm = +2.937 ms, 500 cm = +14.687 ms (scale 1.000); 220 µs base for C/Sub/Rear | C/Sub/Rear jacks not looped |
 | Bass Redirect + Crossover | ✅ | 80 Hz front drops 4.15 dB at XO 90; XO 60/90/200 = 1.19/4.15/16.02 dB | sub jack itself not looped |
+| Bass Redirect Sub Boost (`0x96/0x1e`) | 🟡 | Windows "Subwoofer Gain" checkbox; sent only with redirect on and an LFE layout | hardware A/B of the sub level |
 | Full-Range Front/Rear | ✅ | front on→off drops 4.15 dB with redirect on, 0.00 dB with redirect off; rear adds no front crosstalk | rear jack itself not looped |
+| Speaker EQ (`0x96/0x1f`) | 🟡 | bypass bit only (0 = boot bypass, 1.0 = enable); the Windows speaker-type curves were not in the extracted data | no "Fine-tuned for" preset until the curves are captured |
 | SBX (Surround, Crystalizer, Bass, Dialog+, Smart Volume) | ✅ | audible on headphones | — |
 | EQ + 10 presets | ✅ | measured (125 Hz +12 dB) | — |
 | Scout Mode | ✅ | measured through What U Hear | — |
@@ -50,6 +52,7 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | ACM 600 Ohm Gain | ✅ | GPIO 1 relay for a 600-ohm load; click is normal, no volume boost | — |
 | Mic capture + InFX (NR, AEC, SVM, Voice Focus, Voice Morphing) | ✅ | SBC input effects audible | — |
 | Hardware Mic Monitor | ✅ | heard in the headphones | — |
+| Mic Monitor Level | 🟡 | 0..100 scales the proven `0x37/0x08,0x10` full-mix/off endpoints; 100 = old behaviour | midpoint is a driver scale, not a captured Windows DSP value |
 | What U Hear | ✅ | 48 kHz stereo, or 6-ch 5.1 for a software encoder | — |
 | Optical Out (PCM 4) | ✅ | loopback 1 kHz | receiver test optional |
 | Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
@@ -284,8 +287,10 @@ same DSP module `0x96` requests as upstream `patch_ca0132` for the ZxR
 | `Speaker Distance Front L/R, Center, Sub, Rear L/R` | `0x31`..`0x36` | seconds as float, 0..500 cm |
 | `Bass Redirect Switch` | `0x15` | 1.0 on, 0 off |
 | `Bass Redirect Crossover` | `0x16` | Hz as float, 10..1000 |
+| `Bass Redirect Sub Boost Switch` | `0x1e` | 1.0 on, 0 off; only with redirect on and an LFE layout |
 | `Full-Range Front Speakers` | `0x1a` | 0.0 full range, 1.0 redirect |
 | `Full-Range Rear Speakers` | `0x1b`/`0x1c` | 0.0 full range, 1.0 redirect |
+| `Speaker EQ Switch` | `0x1f` | 0 bypass (boot), 1.0 enable; `0x8f/0x01` stays 0 |
 
 `Speaker Level` is -12..+12 dB in 1 dB steps and **verified on the card**
 at `5c8acb8`. The ZxR DSP wants the **dB number as an IEEE-754 float**,
@@ -324,18 +329,30 @@ and the center/LFE pair follows the rear pair. Both full-range switches
 default on, as upstream; turn them off to send that pair's bass to the
 sub. In 2.0 and 4.0 the full-range requests are not sent at all
 (upstream returns early there), so the switches only affect layouts with
-an LFE channel. As upstream notes, X-Bass (`FX Bass`) should be off while
-bass redirection is in use. The AE-9's separate sub-boost request (`0x1e`)
-is deliberately not sent: upstream never sends it on the ZxR and the ZxR
-DSP rejects it at boot.
+an LFE channel.
 
-The controls keep their values on every output, but only the Speakers
-output sends them to the DSP, inside the `0x96/0x3a` mute, and unmutes
-last. Headphones and Direct Stereo get no speaker-tuning writes;
-switching back to Speakers sends the saved block. A `Speaker Config`
-change re-sends it too. The 5.1 route itself (page-split BDL, stream `0x14`
-at two channels, pins `0x0b`/`0x10`/`0x11`, DACs `0x02`/`0x03`/`0x04`)
-is untouched.
+`Bass Redirect Sub Boost Switch` is Windows' Bass Management "Subwoofer
+Gain" checkbox (`0x96/0x1e` 0/1.0). It is stored on every route but only
+written together with the redirect block, so it needs Speakers, an LFE
+layout and `Bass Redirect Switch` on to reach the DSP. It defaults off.
+As upstream notes, X-Bass (`FX Bass`) should be off while bass redirection
+is in use.
+
+`Speaker EQ Switch` exposes only the proven `0x96/0x1f` bypass bit: off
+(the boot state) sends 0, on sends 1.0. `0x8f/0x01` stays 0. The Windows
+"Fine-tuned for" Headphones/Built-in/External curves were not present in
+the extracted Windows data, so there is deliberately no preset control;
+enabling the switch may be inaudible or apply a firmware default.
+
+The speaker-tuning controls (levels, distances, redirect, crossover,
+full-range, sub boost) keep their values on every output, but only the
+Speakers output sends them to the DSP, inside the `0x96/0x3a` mute, and
+unmutes last. Headphones and Direct Stereo get no speaker-tuning writes;
+switching back to Speakers sends the saved block. `Speaker EQ Switch`
+does reach both processed outputs. A `Speaker Config`
+change re-sends the block too. The 5.1 route itself (page-split BDL,
+stream `0x14` at two channels, pins `0x0b`/`0x10`/`0x11`, DACs
+`0x02`/`0x03`/`0x04`) is untouched.
 
 The distance, Bass Redirect, crossover and Full-Range controls were
 measured on 2026-12-04 through the front RCA loop into the DBpro RCA
@@ -682,7 +699,11 @@ internal mic-to-output loopbacks (`0x37` requests `0x08` and `0x10`),
 cleared to 0 to enable and set to 1.0 to disable. Direct Stereo bypasses
 the DSP, so the switch can stay stored on while the monitor is silent
 until a processed output is selected again. The switch was heard working
-on the headphones. The full matrix below has not been run end to end:
+on the headphones. `Mic Monitor Playback Volume` (0..100, default 100)
+scales that loopback word: 100 sends the proven 0 (full mix), 0 sends the
+same 1.0 as the switch off, and intermediate values are a linear driver
+scale because the Windows "Mic Monitoring Volume" slider is an endpoint
+volume, not a DSP request. The switch still gates every value. The full matrix below has not been run end to end:
 
 - both microphone jacks (ACM 3.5 mm/1/4" and rear 1/4") into both
   outputs (ACM headphones and front RCA Speakers);

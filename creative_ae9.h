@@ -724,10 +724,12 @@ struct creative_chip {
 	u16			zxr_wuh_format;
 	bool			zxr_wuh_pin_touched; /* under zxr_mutex */
 	struct zxr_outfx	*zxr_outfx; /* under zxr_mutex */
-	/* Mic Monitor: the requested ALSA switch state, and the two internal
-	 * mic-to-output loopbacks' applied state (0x37 req 8 and 0x10).
-	 * Under zxr_mutex. */
+	/* Mic Monitor: the requested ALSA switch state, its 0..100 level, and
+	 * the two internal mic-to-output loopbacks' applied state (0x37 req 8
+	 * and 0x10). Under zxr_mutex.
+	 */
 	bool			zxr_monitor;
+	u8			zxr_monitor_level;
 	bool			zxr_monitor_active;
 	struct snd_kcontrol	*zxr_monitor_ctl;
 	/* DBpro presence/wake handling (core.c, pcm.c): a codec that is

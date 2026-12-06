@@ -21,6 +21,18 @@ First hardware validation of the ZxR path, on 2026-12-04/05. The ZxR code
 is on `main`; it is not a tagged release yet. The fork reports version
 `0.14.0-zxr` so a dump is distinguishable from upstream `0.14.0`.
 
+- **Wave 4 adds three Windows-panel controls, all conservative by
+  default.** `Mic Monitor Playback Volume` (0..100, default 100) scales
+  the proven `0x37/0x08,0x10` full-mix value; 100 keeps the old hardware
+  write exactly and the existing switch still gates it.
+  `Bass Redirect Sub Boost Switch` is Windows' Bass Management
+  "Subwoofer Gain" (`0x96/0x1e`, 0/1.0), sent only with redirect on and
+  an LFE layout, default off. `Speaker EQ Switch` exposes only the proven
+  `0x96/0x1f` bypass bit (0 = boot bypass, 1.0 = enable); the Windows
+  speaker-type curves were not in the extracted data, so no
+  "Fine-tuned for" preset is offered. Mic EQ (`0x95/0x13..0x1b`) and
+  PMR1 `0x18b030` are documented gaps, not guessed writes.
+
 - **The source install now installs the ZxR boot wiring.** When a ZxR is
   present, `scripts/dkms-install.sh` detects its PCI address with
   `lspci -D -d 1102:0012` (subsystem `1102:0033`) and writes

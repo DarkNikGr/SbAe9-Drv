@@ -121,6 +121,11 @@ Options (also accepted with a positional action such as `check` or `start`):
 | `--pidfile PATH` | runtime dir | pid file override |
 | `--logfile PATH` | runtime dir | log file override |
 
+An overridden `--pidfile`/`--logfile` directory must be owned by the current
+user and not writable by others. The script creates a missing directory mode
+0700, but it never chmods an existing directory (so `--logfile /tmp/x.log`
+is refused rather than changing `/tmp`).
+
 The script addresses the card only by its ALSA id, never by card number, so
 an AE-9 in the same machine is not touched. It refuses to start when either
 PCM is not `closed`; it does not suspend PipeWire by itself.

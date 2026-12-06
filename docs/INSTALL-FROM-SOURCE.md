@@ -68,8 +68,8 @@ version). It also:
   driver loads early at boot as with the packages (an existing file is left
   alone);
 - when a Sound Blaster ZxR (PCI `1102:0012`, subsystem `1102:0033`) is
-  present, detects its PCI address with `lspci -D -d 1102:0012` and installs
-  the ZxR boot wiring: `/etc/modprobe.d/ae0-zxr-override.conf` (the
+  present, detects it by those IDs (the PCI address is only reported) and
+  installs the ZxR boot wiring: `/etc/modprobe.d/ae0-zxr-override.conf` (the
   automatic detection and the `snd_hda_intel` fallback),
   `/etc/udev/rules.d/00-zxr-override.rules`,
   `/etc/udev/rules.d/89-zxr-pipewire.rules`, the
@@ -145,10 +145,11 @@ loads, and updating one can leave the other's old copy in charge. To switch:
 most systems because it also drives GPU HDMI audio. The files in `config/`
 hand this one card to our driver instead, and load it early.
 
-For a ZxR, `dkms-install.sh` already writes the per-machine address and the
-ZxR rule/profile files. For an AE-9 (or to manage `/etc` yourself), copy the
-files below; the script does the modules-load and dracut-omit steps for both
-cards:
+For a ZxR, `dkms-install.sh` already writes the ID-matched rule/profile
+files (the PCI address is only used to detect the card, so moving it to
+another slot does not need a re-run). For an AE-9 (or to manage `/etc`
+yourself), copy the files below; the script does the modules-load and
+dracut-omit steps for both cards:
 
 ```sh
 sudo cp config/ae/ae9/00-ae9-override.rules /etc/udev/rules.d/   # driver_override at device add
@@ -166,7 +167,9 @@ the shared `snd_hda_intel` fallback, plus
 `/etc/udev/rules.d/89-zxr-pipewire.rules`,
 `/usr/share/alsa-card-profile/mixer/profile-sets/creative-zxr.conf` and
 `.../paths/creative-zxr-output.conf`. `--dry-run` prints the exact writes.
-The udev rule matches by IDs, so moving the card only needs a re-run.
+The udev rule and the modprobe override both match by IDs (there is no
+`zxr=` option), so moving the card to another slot does not need a re-run;
+the detected PCI address is only reported.
 
 - The early load matters: loaded by udev alone, the DSP's first start failed
   on 11 of 26 cold boots (0 of 150 loaded early).

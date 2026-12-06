@@ -13,7 +13,7 @@ recommendation. `0444` = load-time only; `0644` = writable at runtime;
 | `pcm_bits` | uint 0644 | `24` | Playback bits sent to the card (24 or 32); also `PCM Bit Depth`. |
 | `cap_bits` | uint 0644 | `24` | Recording bits (24 or 32); also `Capture Bit Depth`. |
 | `pcm_dsd` | bool 0644 | `1` | Native DSD64 on playback device 0 (Direct, RCA/headphones). |
-| `pcm_periods` | uint 0644 | `8` | Maximum playback periods per buffer (2–32). |
+| `pcm_periods` | uint 0644 | `8` | Maximum playback periods per buffer (2–64). |
 | `optical_mirror` | bool 0644 | `0` | Optical out mirrors the main stream while the optical PCM is idle; also `Optical Out Mirror Switch`. |
 | `spdif_out` | bool 0644 | `1` | Optical output on; also `Optical Out Playback Switch`. |
 | `hu_auto_switch` | bool 0444 | `0` | Start with `Head Unit Auto Switch` on (3.5 mm jack follows headphones/speakers). |

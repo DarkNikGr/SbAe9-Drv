@@ -63,7 +63,6 @@ BDF=
 DBGSTATE=
 DBG_MOUNTED=0
 MOD_LOADED=0
-MOD_ZXR=
 START_EPOCH=$(date +%s)
 DMESG_SINCE=$START_EPOCH
 MARK_EPOCH=
@@ -589,12 +588,11 @@ preflight() {
 
 	MOD_LOADED=0
 	[ -d "$MOD_SYS" ] && MOD_LOADED=1
-	MOD_ZXR=$(cat "$MOD_SYS/parameters/zxr" 2>/dev/null) || MOD_ZXR=
 	DBG_MOUNTED=0
 	[ -d "$DBG_ROOT" ] && grep -q " $DBG_ROOT " /proc/mounts && DBG_MOUNTED=1
 
 	note "card: $CARD_ID (card $CARD), PCI $BDF"
-	note "driver: $DRIVER, module $([ "$MOD_LOADED" = 1 ] && echo loaded || echo 'NOT loaded'), zxr=auto"
+	note "driver: $DRIVER, module $([ "$MOD_LOADED" = 1 ] && echo loaded || echo 'NOT loaded'), ID-based autodetect"
 	note "debugfs: $([ "$DBG_MOUNTED" = 1 ] && echo mounted || echo 'NOT mounted') at $DBG_ROOT"
 
 	if [ -n "$BDF" ] && [ -r "/sys/bus/pci/devices/$BDF/vendor" ]; then

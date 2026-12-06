@@ -5,7 +5,7 @@ Each writes only its own file; the driver stays untouched while they run.
 
 | # | Session | Output | State |
 |---|---------|--------|-------|
-| 1 | `ses_db2b8400cffetKoZJNs631FVFn` (new) | 01..01w, [03l-r3-verified.md](03l-r3-verified.md) | R3 naming PASS 0; clean verify running |
+| 1 | `ses_db2b4d67dffe3hLc4TERZlaBnJ` (new) | 01..01w, [01x-build-identity.md](01x-build-identity.md) | regression evidence done; build identity running |
 | 2 | `ses_db2bf55bfffeGn2lhq3QShw3A5` (new) | 02..02q, [02r-final-combined.md](02r-final-combined.md) | C6c/C8b over R3+R5 planned; final combined patch running |
 | 3 | - | R3 remainder | naming audit PASS 0 committed; awaiting C6c/C8b |
 | 4 | `ses_db2b82681ffedGim5BJOPLkYXJ` (new) | 04..04o, [04p-gpio-patch-a.md](04p-gpio-patch-a.md) | S1 GPIO safe ladder rebase running |

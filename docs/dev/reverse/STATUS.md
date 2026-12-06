@@ -5,11 +5,11 @@ Each writes only its own file; the driver stays untouched while they run.
 
 | # | Session | Output | State |
 |---|---------|--------|-------|
-| 1 | `ses_db2ed91c5ffeUvV2qUEYe4XVgR` (new) | 01..01m, [01n-r1-rebased.md](01n-r1-rebased.md) | 1m done; new agent 1n rebases R1 |
-| 2 | `ses_db3773846ffeyys70qtM5dylXA` | 02..02l, [02m-r2-rename.md](02m-r2-rename.md) | 2l done; 2m running (R2) |
-| 3 | `ses_db3773844ffe6xZYZXe5Qq1ojZ` | 03..03h, [03i-r3-move.md](03i-r3-move.md) | 3h done (C7b/c gate); 3i running (R3) |
-| 4 | `ses_db2ebe59affewPJM5icxg8eTuh` (new) | 04..04j, [04k-c6c-c8b-combined.md](04k-c6c-c8b-combined.md) | 4j done; new agent 4k builds the combined patch |
-| 5 | `ses_db2ed5597ffe3pBmHcr0mRs8Ql` (new) | 05..05u, [RENAMES.md](RENAMES.md) | 5u done; new agent 5v baselines the name audit |
+| 1 | `ses_db2e55a97ffeuXu91vUqDYhWQV` (new) | 01..01n, [01o-r1-remaining.md](01o-r1-remaining.md) | R2 applied; R1-remaining running |
+| 2 | `ses_db2e55a96ffenSLEXOpvCdyaEd` (new) | 02..02m, [02n-c6c-c8b-over-r2.md](02n-c6c-c8b-over-r2.md) | R2 applied; C6c/C8b rebase running |
+| 3 | `ses_db3773844ffe6xZYZXe5Qq1ojZ` | 03..03h, [03i-r3-move.md](03i-r3-move.md) | 3i running (R3) |
+| 4 | `ses_db2e55a95ffeY30ThWChDKC5aU` (new) | 04..04k, [04l-s1-pcm0p.md](04l-s1-pcm0p.md) | S1 pcm0p correction running |
+| 5 | `ses_db2e55a94ffe6kAC1BUAtbqU0I` (new) | 05..05v, [04l-s1-pcm0p.md](04l-s1-pcm0p.md) | R2 audit/readiness running |
 
 When a stream finishes, its row is updated and the next task is assigned to
 the same session, so the five stay open until the Z-family cards are done.

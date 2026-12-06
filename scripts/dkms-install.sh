@@ -573,8 +573,7 @@ early_remove() {
 # The ZxR-specific boot wiring. The modprobe file carries this machine's
 # address; the udev rule matches by IDs and needs no address.
 write_zxr_modprobe() {
-	{
-		cat <<'EOF'
+	install_content "$MODPROBE" 644 <<'EOF'
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (c) 2026 3xHelix
 # Sound Blaster ZxR: hand the ZxR (PCI 1102:0012, subsystem 1102:0033)
@@ -589,7 +588,6 @@ write_zxr_modprobe() {
 # marks the AE-9 (subsystem 0x0071) too, exactly as that file does.
 install snd_hda_intel for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x1102 ] || continue; dev=$(cat $d/device); sub=$(cat $d/subsystem_device); if { [ "$dev" = 0x0010 ] && { [ "$sub" = 0x0071 ] || [ "$sub" = 0x0081 ]; }; } || { [ "$dev" = 0x0012 ] && [ "$sub" = 0x0033 ]; }; then echo snd-hda-codec-creative-ae9 > $d/driver_override; fi; done 2>/dev/null; exec /sbin/modprobe --ignore-install snd_hda_intel $CMDLINE_OPTS
 EOF
-	} | sed "s/@ZXR_BDF@/$ZXR_BDF/" | install_content "$MODPROBE" 644
 }
 
 zxr_config_install() {

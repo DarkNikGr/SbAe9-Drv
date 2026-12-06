@@ -160,19 +160,53 @@ if [ -n "$ZXR_BDF_OPT" ]; then
 	ZXR_BDF_OPT=$(printf '%s' "$ZXR_BDF_OPT" | tr 'A-F' 'a-f')
 fi
 
-# The ZxR uses the in-tree CA0132 image /lib/firmware/ctefx.bin. The AE-9
-# image creative-ae9/ctefx-desktop.bin is the same 655436-byte size but a
-# different image; never alias it.
-FW=/lib/firmware/ctefx.bin
+# The ZxR uses the in-tree CA0132 image ctefx.bin. Fedora ships it as
+# ctefx.bin.xz and Arch as ctefx.bin.zst; the kernel also searches
+# /lib/firmware/updates first. The AE-9 image creative-ae9/ctefx-desktop.bin
+# is the same 655436-byte size but a different image; never alias it.
+FW=
 FW_SIZE=655436
+find_fw() {
+	local d f
+	for d in /lib/firmware/updates /lib/firmware; do
+		for f in "$d/ctefx.bin" "$d/ctefx.bin.xz" "$d/ctefx.bin.zst"; do
+			if [ -f "$f" ]; then
+				FW=$f
+				return 0
+			fi
+		done
+	done
+	return 1
+}
+fw_read() {
+	case $FW in
+	*.xz) xz -dc -- "$FW" ;;
+	*.zst) zstd -dcq -- "$FW" ;;
+	*) cat -- "$FW" ;;
+	esac
+}
 fw_state() {
 	local size hash
-	[ -f "$FW" ] || { echo "missing"; return 1; }
-	size=$(wc -c < "$FW" 2>/dev/null | tr -d '[:space:]' || true)
+	find_fw || { FW=/lib/firmware/ctefx.bin; echo "missing"; return 1; }
+	case $FW in
+	*.xz)
+		command -v xz >/dev/null 2>&1 ||
+			{ echo "ok (compressed; xz not installed, not verified)"; return 0; }
+		;;
+	*.zst)
+		command -v zstd >/dev/null 2>&1 ||
+			{ echo "ok (compressed; zstd not installed, not verified)"; return 0; }
+		;;
+	esac
+	if ! size=$(fw_read | wc -c); then
+		echo "cannot read $FW"
+		return 1
+	fi
+	size=$(printf '%s' "$size" | tr -d '[:space:]')
 	[ -n "$size" ] || size=0
 	[ "$size" = "$FW_SIZE" ] || { echo "wrong size ($size, expected $FW_SIZE)"; return 1; }
 	if command -v sha256sum >/dev/null 2>&1; then
-		hash=$(sha256sum "$FW" 2>/dev/null | awk '{print $1}' || true)
+		hash=$(fw_read | sha256sum 2>/dev/null | awk '{print $1}' || true)
 		[ -n "$hash" ] || { echo "ok ($size bytes; sha256sum failed)"; return 0; }
 		case $hash in
 		90ba1de2*) echo "AE-9 image ($hash), not the ZxR image"; return 1 ;;

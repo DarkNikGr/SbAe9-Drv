@@ -11,8 +11,8 @@ exposes the rates reported by each converter in the ZxR Windows traces.
 | Direct Stereo, ACM headphones or front RCA (device 0 with `Output Select` = Direct Stereo; device 1 raw) | 44.1, 48, 88.2, 96, 192 | `S16_LE` or 24 valid bits in `S32_LE` |
 | Microphone | 16, 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 | What U Hear (device 2) | 48 (2 or 6 ch) | 24 valid bits in `S32_LE` |
-| DBpro optical input (device 3) | 48 | 24 valid bits in `S32_LE` |
-| DBpro RCA line-in (device 6) | 48 | 24 valid bits in `S32_LE` |
+| DBpro optical input (device 3) | 44.1, 48, 88.2, 96 | 24 valid bits in `S32_LE` |
+| DBpro RCA line-in (device 6) | 44.1, 48, 88.2, 96 | 24 valid bits in `S32_LE` |
 | DBpro optical playback (device 4) | 44.1, 48, 88.2, 96 | `S16_LE` or 24 valid bits in `S32_LE` |
 
 Playback and capture negotiate independently. For 24-bit audio the
@@ -59,9 +59,9 @@ Legend: ✅ verified on hardware · 🟡 implemented, hardware validation pendin
 | Mic Monitor Level | 🟡 | 0..100 scales the proven `0x37/0x08,0x10` full-mix/off endpoints; 100 = old behaviour | midpoint is a driver scale, not a captured Windows DSP value |
 | What U Hear | ✅ | 48 kHz stereo, or 6-ch 5.1 for a software encoder | — |
 | Optical Out (PCM 4) | ✅ | loopback 1 kHz | receiver test optional |
-| Optical In (PCM 3) | ✅ | loopback 1 kHz | — |
+| Optical In (PCM 3) | ✅ | loopback 1 kHz at 48 kHz; 44.1/48/88.2/96 advertised from the converter | 44.1/88.2/96 kHz loopback |
 | AC-3/DTS passthrough (PCM 5) | ✅ | bitstream verified over the optical loop; PCM 4 stays audio | receiver should show Dolby Digital/DTS |
-| DBpro RCA Line In (PCM 6) | ✅ | 1 kHz loopback measured; mute-only, no usable gain | — |
+| DBpro RCA Line In (PCM 6) | ✅ | 1 kHz loopback measured at 48 kHz; mute-only, no usable gain; 44.1/48/88.2/96 advertised | 44.1/88.2/96 kHz source |
 | Rear RCA In mute switch (pin 0x11) | ✅ | `Rear RCA In Mute Switch` gates the pin (`0x24`/`0x00`); measured working | no gain control exists |
 | ZxR debugfs `cmd`/`state` | ✅ | verb/params/r0/r2 readback verified | — |
 | DBpro wake/retry | 🟡 | probe-gated PCM 3/6; prepare wakes a sleeping DBpro; `-ENODEV` when gone | suspend/resume test |
@@ -616,10 +616,21 @@ In** (`hw:CARD=ZxR,DEV=3`) and **Sound Blaster ZxR DBpro Rear RCA In**
 | Optical In | TOSLINK in on the DBpro | `hw:CARD=ZxR,DEV=3` | codec 2 ADC `0x09`, pin `0x0e` |
 | Line In | RCA L/R line-in on the DBpro | `hw:CARD=ZxR,DEV=6` | codec 2 ADC `0x08`, pin `0x11` |
 
-Both are 48 kHz, stereo, 24 valid bits in an `S32_LE` container. A stream
-prepare confirms the DBpro, wakes its function group and the converter,
-selects the input pin, and enables that pin. The PCMs themselves are
-registered only when the board was present at probe (`STATESTS` bit 2;
+Both are stereo, 24 valid bits in an `S32_LE` container, and accept
+44.1, 48, 88.2 and 96 kHz. The converter is not a 48 kHz-only part: the
+ZxR DBpro's ADC `0x08` rate list (`AC_PAR_PCM`, param `0x0a`) reads
+`0x000a05e4`, which decodes to 16/44.1/48/88.2/96/192 kHz and 16/24-bit.
+The AE-9's codec-2 ADC `0x09` reads `0x000a05f0` (the same set plus
+32 kHz), and the DBpro uses the same CA0132 ADC pair. The DBpro optical
+link is specified to 96 kHz, so 192 kHz is deliberately not advertised.
+48 kHz remains the Windows endpoint default (`ctHda.inf` `EPConfig`);
+apps that do not request another rate are unchanged. A stream prepare
+confirms the DBpro, wakes its function group and the converter, selects
+the input pin, enables that pin, and writes the ALSA rate into the HDA
+stream format and the converter's `SET_STREAM_FORMAT`. There is no DSP
+resampler or clock change on this codec-2 capture path. The PCMs
+themselves are registered only when the board was present at probe
+(`STATESTS` bit 2;
 a merely asleep DBpro still sets it). That gate matters: registering them
 unconditionally let WirePlumber probe PCM 3/6 on a ZxR without a DBpro,
 open them, fail `prepare` with `-ENODEV`, and then send two commands to
@@ -664,11 +675,14 @@ still the best final check.
 
 To validate the line input and the remaining cases:
 
-- Repeat the optical loopback at 48 kHz: check stereo, pitch, left/right
-  identity and dropouts, and that capture returns silence and recovers
-  when the source stops and starts.
+- Repeat the optical loopback at 44.1, 48, 88.2 and 96 kHz (drive
+  `hw:ZxR,4` at the same rate): check stereo, pitch, left/right identity
+  and dropouts, and that capture returns silence and recovers when the
+  source stops and starts. `tests/zxr-v8-dbpro-rates.sh` automates the
+  rate and busy/source guards.
 - Connect a line-level source to the DBpro RCA L/R input and record
-  `hw:ZxR,6`; check left/right identity, level and clipping.
+  `hw:ZxR,6` at 44.1, 48, 88.2 and 96 kHz; check left/right identity,
+  level and clipping.
 - With the DBpro absent at probe, PCM 3/6 are not registered and the log
   says so; the other ZxR PCMs keep working. A DBpro that is present but
   asleep still gets its PCMs and is woken at prepare.

@@ -126,6 +126,11 @@ static int zxr_chip_verb(struct creative_chip *chip, u16 verb, u8 val)
 	return zxr_write(chip, WIDGET_CHIP_CTRL, verb, val);
 }
 
+/* Defined in creative_zxr_seq.c; used by the Master mute below. */
+static int zxr_set_output_pin(struct creative_chip *chip, u8 nid, u16 mode);
+static int zxr_enable_acm_hp_pins(struct creative_chip *chip);
+static int zxr_enable_rca_pins(struct creative_chip *chip);
+
 static int zxr_codec_id(struct creative_chip *chip, u8 cad, u32 *ssid)
 {
 	u32 vendor;
@@ -321,6 +326,21 @@ static void zxr_volume_dump(struct creative_chip *chip, const char *when,
 	}
 }
 
+/*
+ * Direct Stereo bypasses the processed DACs, so Master Playback Switch has
+ * to mute its analog pin too. Outside Direct the pin belongs to the
+ * Headphones/Speakers route and the DAC amp mute already covers it.
+ */
+static int zxr_set_direct_mute(struct creative_chip *chip)
+{
+	if (chip->zxr_output != ZXR_DIRECT || !chip->zxr_output_valid)
+		return 0;
+	if (chip->zxr_muted)
+		return zxr_set_output_pin(chip, zxr_direct_pin(chip), 0);
+	return chip->zxr_direct_hp ? zxr_enable_acm_hp_pins(chip) :
+				     zxr_enable_rca_pins(chip);
+}
+
 static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 {
 	int err;
@@ -346,7 +366,7 @@ static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 					     "ZxR: rear DAC volume not applied (%d)\n", err);
 		else
 			zxr_volume_dump(chip, "after", volume);
-		return 0;
+		return zxr_set_direct_mute(chip);
 	}
 
 	/* Front and Center/Sub were already programmed by the stereo path. */
@@ -363,7 +383,7 @@ static int zxr_set_volume(struct creative_chip *chip, const u8 volume[2])
 				     "ZxR: rear DAC volume not applied (%d)\n", err);
 	else
 		zxr_volume_dump(chip, "after", volume);
-	return 0;
+	return zxr_set_direct_mute(chip);
 }
 
 static const DECLARE_TLV_DB_SCALE(zxr_volume_tlv, -9000, 100, 0);

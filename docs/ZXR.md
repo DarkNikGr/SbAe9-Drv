@@ -157,8 +157,9 @@ bit on both channels of the same front, Center/Sub and rear converters
 (`0x02`, `0x03`, `0x04`) that `Master Playback Volume` drives; it is not a
 DSP command and it does not change the stored volume. The switch is
 re-applied on output changes and after suspend/resume. Direct Stereo
-bypasses the hardware Master (converter `0x06`), so the switch follows the
-volume and does not stop a Direct stream.
+bypasses the processed DACs, so the switch mutes the Direct analog pin
+(`Direct Output`'s ACM `0x10` or front RCA `0x0b`); the stream keeps
+running.
 
 Choose Headphones or Speakers in the desktop sound settings when the
 ZxR PipeWire profile is installed, or use `Output Select` in alsamixer.
@@ -444,8 +445,8 @@ it. Stop playback before changing `Output Select`. Start at a low speaker
 volume for the first test. The analog-stereo profile uses the hardware
 Master volume and offers the Headphones and Speakers ports; the Direct
 converter has no hardware volume, so a raw Direct stream needs a software
-level. `Master Playback Switch` has the same scope: it mutes the processed
-outputs' DACs, not the Direct converter.
+level. `Master Playback Switch` mutes the processed outputs' DACs, and
+inside Direct it mutes the Direct analog pin.
 
 Direct Stereo uses converter `0x06` and bypasses SBX and EQ. Their
 controls retain the requested settings for the next processed playback.

@@ -26,10 +26,13 @@ is on `main`; it is not a tagged release yet. The fork reports version
   `SET_AMP_GAIN_MUTE` volume path (DACs `0x02`/`0x03`/`0x04`), not a
   DSP command, and never changes the stored `Master Playback Volume`, so
   the 0..90 step safety cap and the unmute level stay intact. The mute is
-  re-applied on output changes and after suspend/resume; Direct Stereo
-  keeps bypassing the hardware Master. The control is registered after
-  every existing control, so no mixer ID moved. `tests/zxr-v8-master.sh`
-  covers the mixer contract, the stable IDs and mute/volume independence.
+  re-applied on output changes and after suspend/resume. Direct Stereo
+  bypasses the processed DACs, so the switch mutes its analog pin too
+  (`Direct Output`'s ACM `0x10` or front RCA `0x0b`); the PipeWire output
+  path maps the Master switch to mute, so Direct is covered as well. The
+  control is registered after every existing control, so no mixer ID
+  moved. `tests/zxr-v8-master.sh` covers the mixer contract, the stable
+  IDs and mute/volume independence.
 
 - **Wave 7 adds the three Windows firmware ABI steps under
   `zxr_winfw=1`.** The `0x18b008` bit-3 stream-engine hold is pulsed

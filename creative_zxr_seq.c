@@ -1435,6 +1435,9 @@ static int zxr_enable_rca_pins(struct creative_chip *chip)
 {
 	int err;
 
+	/* Master Playback Switch owns the Direct pin; keep it muted. */
+	if (chip->zxr_output == ZXR_DIRECT && chip->zxr_muted)
+		return zxr_set_output_pin(chip, ZXR_FRONT_PIN, 0);
 	err = zxr_write(chip, ZXR_FRONT_PIN, AC_VERB_SET_EAPD_BTLENABLE,
 			AC_EAPDBTL_EAPD);
 	return err ?: zxr_set_output_pin(chip, ZXR_FRONT_PIN, AC_PINCTL_OUT_EN);
@@ -1471,7 +1474,10 @@ static int zxr_select_acm_hp(struct creative_chip *chip)
 
 static int zxr_enable_acm_hp_pins(struct creative_chip *chip)
 {
-	return zxr_set_output_pin(chip, ZXR_ACM_HP_PIN, ZXR_HEADPHONE_PIN_ON);
+	/* Master Playback Switch owns the Direct pin; keep it muted. */
+	return zxr_set_output_pin(chip, ZXR_ACM_HP_PIN,
+				  chip->zxr_output == ZXR_DIRECT &&
+				  chip->zxr_muted ? 0 : ZXR_HEADPHONE_PIN_ON);
 }
 
 /* Center/LFE and rear surround are only opened for layouts that use them;

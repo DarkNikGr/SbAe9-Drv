@@ -123,6 +123,7 @@ struct zxr_state {
 	bool		hp_gain_valid;
 	bool		hp_load_requested;
 	struct snd_kcontrol *hp_gain_ctl;
+	struct snd_kcontrol *jack_ctl;
 	bool		line_in_enabled;
 	bool		line_in_prepared;
 	unsigned int	dbpro_wakes;

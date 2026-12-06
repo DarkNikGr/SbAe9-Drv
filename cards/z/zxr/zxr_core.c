@@ -351,9 +351,6 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	int err = z_add_outfx_controls(chip);
 
 	err = err ?: snd_ctl_add(chip->card, snd_ctl_new1(&z_output, chip));
-	if (!err && z_direct_available(chip))
-		err = snd_ctl_add(chip->card,
-				  snd_ctl_new1(&zxr_direct_output, chip));
 	if (err)
 		return err;
 	/* Add last: keeps the mixer IDs of the controls above unchanged. */
@@ -365,18 +362,27 @@ static int zxr_add_playback_controls(struct creative_chip *chip)
 	err = err ?: snd_ctl_add(chip->card,
 				snd_ctl_new1(&z_monitor_level_control, chip));
 	/* Speaker tuning comes after the existing controls for the same reason. */
-	err = z_add_speaker_controls(chip);
+	err = err ?: z_add_speaker_controls(chip);
 	if (err)
 		return err;
 	/* Read-only presence last, so existing mixer IDs do not move. */
-	err = snd_ctl_add(chip->card, snd_ctl_new1(&zxr_headphone_jack, chip));
+	kc = snd_ctl_new1(&zxr_headphone_jack, chip);
+	err = snd_ctl_add(chip->card, kc);
+	if (!err)
+		chip->zxr.jack_ctl = kc;
 	if (err)
 		return err;
 	/*
-	 * Master Playback Switch is registered after every existing control
-	 * (including Headphone Jack), so no mixer ID moves. Its DAC amp mute
-	 * is applied by zxr_set_volume() on output changes and bring-up.
+	 * Direct Output is added after the controls that existed before it,
+	 * so their mixer IDs do not move. Master Playback Switch stays last;
+	 * its DAC amp mute is applied by z_set_volume() on output changes and
+	 * bring-up.
 	 */
+	if (z_direct_available(chip))
+		err = snd_ctl_add(chip->card,
+				  snd_ctl_new1(&zxr_direct_output, chip));
+	if (err)
+		return err;
 	return snd_ctl_add(chip->card, snd_ctl_new1(&z_master_switch, chip));
 }
 

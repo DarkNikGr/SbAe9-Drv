@@ -112,7 +112,7 @@ static bool zxr_dbpro_present(struct creative_chip *chip)
  * -ENODEV when it is absent or does not answer, so capture fails cleanly
  * instead of hanging on a dead codec address.
  */
-int creative_zxr_dbpro_ready(struct creative_chip *chip)
+int z_dbpro_ready(struct creative_chip *chip)
 {
 	bool stayed_asleep = false;
 	ktime_t deadline;
@@ -130,7 +130,7 @@ int creative_zxr_dbpro_ready(struct creative_chip *chip)
 
 	/* Its AFG can still be in D3 after a reload, resume or hotplug. */
 	deadline = ktime_add_ms(ktime_get(), 2000);
-	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline,
+	err = z_wake_dbpro_node(chip, 0x01, deadline,
 					   &stayed_asleep);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,
@@ -208,7 +208,7 @@ static int zxr_identify(struct creative_chip *chip)
 	 */
 	if (!zxr_dbpro_present(chip))
 		return 0;
-	err = creative_zxr_dbpro_ready(chip);
+	err = z_dbpro_ready(chip);
 	if (err)
 		dev_warn(chip->dev,
 			 "ZxR: DBpro present but not ready (%d); capture will retry\n",
@@ -586,7 +586,7 @@ static int zxr_add_controls(struct creative_chip *chip)
 	return err;
 }
 
-int creative_zxr_hold_reset(struct creative_chip *chip)
+int z_hold_reset(struct creative_chip *chip)
 {
 	u32 ctl;
 	int err;
@@ -596,7 +596,7 @@ int creative_zxr_hold_reset(struct creative_chip *chip)
 				 !(ctl & AZX_GCTL_RESET), 1000, 20000);
 	chip->z.in_reset = !err;
 	if (!err)
-		creative_zxr_release_dma(chip);
+		z_release_dma(chip);
 	return err;
 }
 
@@ -615,7 +615,7 @@ static int zxr_hda_start(struct creative_chip *chip)
 	chip->playback_stream_tag = 1;
 
 	creative_hda_writel(chip, AZX_REG_INTCTL, 0);
-	err = creative_zxr_hold_reset(chip);
+	err = z_hold_reset(chip);
 	if (err)
 		return err;
 	chip->z.in_reset = false;
@@ -877,7 +877,7 @@ static void zxr_shutdown(struct creative_chip *chip, const char *why)
 	}
 	if (chip->corb_buf)
 		creative_corb_free(chip);
-	err = creative_zxr_hold_reset(chip);
+	err = z_hold_reset(chip);
 	pci_clear_master(chip->pci);
 	if (err)
 		dev_warn(chip->dev, "ZxR: controller reset timed out (%d)\n", err);

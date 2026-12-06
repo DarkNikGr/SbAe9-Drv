@@ -141,7 +141,7 @@ enum z_infx_control {
 	/*
 	 * Mic EQ: enable at VIP 0x95/0x13 and eight band gains at
 	 * 0x95/0x14..0x1b (float dB). The state is signed because the gains
-	 * are negative below flat; see creative_zxr_infx.c.
+	 * are negative below flat; see zxr_data.c.
 	 */
 	Z_INFX_MICEQ,
 	Z_INFX_MICEQ_BAND0,

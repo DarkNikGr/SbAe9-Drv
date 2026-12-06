@@ -107,7 +107,7 @@ const struct z_pcm_profile zxr_pcm_profile = {
 	.tag = "ZxR",
 	.pcm0_name = "ZxR ACM",
 	.wuh_name = "ZxR What U Hear",
-	.xcap_desc = creative_zxr_xcap_desc,
+	.xcap_desc = z_xcap_desc,
 };
 
 enum z_outfx_type {

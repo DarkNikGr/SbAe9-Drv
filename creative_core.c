@@ -4583,7 +4583,7 @@ static void creative_remove(struct pci_dev *pdev)
 		creative_win_shutdown(chip, "unload");
 	if (creative_is_zxr(chip) && pci_dev_is_disconnected(pdev)) {
 		mutex_lock(&chip->z.mutex);
-		creative_zxr_release_dma(chip);
+		z_release_dma(chip);
 		mutex_unlock(&chip->z.mutex);
 	}
 

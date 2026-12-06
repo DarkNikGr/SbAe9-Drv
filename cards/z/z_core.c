@@ -384,7 +384,7 @@ static void z_capture_unprepare(struct creative_chip *chip)
 		z_capture_xrun(chip);
 }
 
-int creative_zxr_unbind_playback(struct creative_chip *chip)
+int z_unbind_playback(struct creative_chip *chip)
 {
 	int detach = 0, mute = 0, stop = 0;
 
@@ -408,7 +408,7 @@ int creative_zxr_unbind_playback(struct creative_chip *chip)
 	return mute ?: detach ?: stop;
 }
 
-int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
+int z_bind_playback(struct creative_chip *chip, u16 format,
 			       u8 tag, unsigned int rate)
 {
 	bool direct = chip->z.output == Z_OUTPUT_DIRECT;
@@ -419,7 +419,7 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 	lockdep_assert_held(&chip->z.mutex);
 	/* Keep RCA off until the Direct clock, tag and routes are ready. */
 	if (chip->z.playback_nid && chip->z.playback_nid != nid) {
-		err = creative_zxr_unbind_playback(chip);
+		err = z_unbind_playback(chip);
 		if (err)
 			return err;
 	}
@@ -458,7 +458,7 @@ int creative_zxr_bind_playback(struct creative_chip *chip, u16 format,
 			      zxr_enable_acm_hp_pins(chip) :
 			      zxr_enable_rca_pins(chip));
 		if (err) {
-			int detach = creative_zxr_unbind_playback(chip);
+			int detach = z_unbind_playback(chip);
 
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: Direct prepare failed (%d), cleanup %d\n",
@@ -971,8 +971,8 @@ retry:
 	 * a held stream has to be stopped either way. Above 96 kHz it is also
 	 * a format change: the processed path runs at 96 kHz. Match Windows,
 	 * which restarts the audio engine when the output format changes:
-	 * creative_zxr_stop_playback() xruns the stream and
-	 * creative_zxr_unbind_playback() tears the Direct route down before
+	 * z_stop_playback() xruns the stream and
+	 * z_unbind_playback() tears the Direct route down before
 	 * zxr_restore_processed_route() switches the 192->96 kHz clock, so the
 	 * teardown cannot race the clock change. The app then reopens at
 	 * 96 kHz on the newly selected output. A stream that hw_free left at
@@ -995,18 +995,18 @@ retry:
 	}
 	if (change_dac || !chip->z.output_valid) {
 		z_output_valid(chip, false);
-		err = creative_zxr_stop_playback(chip, change_dac);
+		err = z_stop_playback(chip, change_dac);
 		if (change_dac && runtime)
 			mutex_unlock(&runtime->buffer_mutex);
 		if (!err && change_dac)
-			err = creative_zxr_unbind_playback(chip);
+			err = z_unbind_playback(chip);
 		if (err) {
 			z_mute_pins(chip);
 			goto out;
 		}
 	}
 	/* Direct follows the Headphones/Speakers choice made before it. Keep
-	 * the old pin selection until creative_zxr_unbind_playback() above has
+	 * the old pin selection until z_unbind_playback() above has
 	 * muted the pin that actually carried the previous Direct stream.
 	 */
 	if (output != Z_OUTPUT_DIRECT)
@@ -1031,7 +1031,7 @@ retry:
 
 			z_output_valid(chip, false);
 			z_monitor_apply(chip, false);
-			stop_err = creative_zxr_stop_playback(chip, false);
+			stop_err = z_stop_playback(chip, false);
 			mute_err = z_mute_pins(chip);
 			dev_warn_ratelimited(chip->dev,
 					     "ZxR: output recovery failed (%d), DMA stop %d, output mute %d\n",
@@ -1147,7 +1147,7 @@ static int z_monitor_put(struct snd_kcontrol *kc,
 	if (on && chip->z.mic_needs_setup) {
 		/* The monitor needs the mic path even with no recording open;
 		 * try the same wake-up a capture prepare would. */
-		err = creative_zxr_recover_capture(chip);
+		err = z_recover_capture(chip);
 		if (err)
 			goto out;
 	}

@@ -454,7 +454,7 @@ static void z_monitor_sync(struct creative_chip *chip)
 }
 
 /* For the ZxR PCM close path, which does not hold zxr_mutex. */
-void creative_zxr_monitor_sync(struct creative_chip *chip)
+void z_monitor_sync_pcm(struct creative_chip *chip)
 {
 	if (!chip->board || chip->board->family != CREATIVE_FAMILY_Z)
 		return;
@@ -604,7 +604,7 @@ static int z_set_capture(struct creative_chip *chip, const u8 volume[2],
 static int z_set_mic_boost(struct creative_chip *chip, u8 boost);
 static void z_monitor_sync(struct creative_chip *chip);
 
-int creative_zxr_prepare_capture(struct creative_chip *chip, u8 binding)
+int z_prepare_capture(struct creative_chip *chip, u8 binding)
 {
 	const struct {
 		const char *name;
@@ -828,7 +828,7 @@ static int z_wake_codec(struct creative_chip *chip)
  * AE-9's 0x27, which is that board's warm-state value. This is a ZxR-only
  * helper: the AE-7/AE-9 path keeps its own cold-chipio sequence.
  */
-int creative_zxr_prepare_wuh(struct creative_chip *chip)
+int z_prepare_wuh(struct creative_chip *chip)
 {
 	const struct z_seq_hw *hw = z_seq_hw(chip);
 	int err;
@@ -979,7 +979,7 @@ static int z_setup_mic(struct creative_chip *chip)
 	return err;
 }
 
-int creative_zxr_recover_capture(struct creative_chip *chip)
+int z_recover_capture(struct creative_chip *chip)
 {
 	int err;
 

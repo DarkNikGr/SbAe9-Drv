@@ -30,7 +30,7 @@ static bool zxr_optical_available(struct creative_chip *chip)
  * playback descriptor).
  *
  * The PCMs are registered even when the DBpro is absent at probe: a capture
- * prepare then finds/wakes it (creative_zxr_dbpro_ready), so a DBpro that
+ * prepare then finds/wakes it (z_dbpro_ready), so a DBpro that
  * connects or wakes later still works. Opening one while it is absent
  * succeeds, and prepare returns -ENODEV.
  */
@@ -205,13 +205,13 @@ static int zxr_optical_setup(struct creative_chip *chip)
 	/* Share one D0 polling budget across the function group and widgets. */
 	deadline = ktime_add_ms(ktime_get(), 2000);
 	/* Widgets cannot enter D0 while their audio function group sleeps. */
-	err = creative_zxr_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
+	err = z_wake_dbpro_node(chip, 0x01, deadline, &stayed_asleep);
 	if (!err)
 		chip->zxr.optical_touched = true;
 	err = err ?: creative_spdif_out_verb(chip, AC_VERB_SET_DIGI_CONVERT_3, 0x80);
-	err = err ?: creative_zxr_wake_dbpro_node(chip, CREATIVE_SPDIF_OUT_NID,
+	err = err ?: z_wake_dbpro_node(chip, CREATIVE_SPDIF_OUT_NID,
 						deadline, &stayed_asleep);
-	err = err ?: creative_zxr_wake_dbpro_node(chip, ZXR_OPTICAL_PIN,
+	err = err ?: z_wake_dbpro_node(chip, ZXR_OPTICAL_PIN,
 						 deadline, &stayed_asleep);
 	err = err ?: creative_spdif_verb(chip, CREATIVE_SPDIF_OUT_NID,
 				   AC_VERB_SET_CHANNEL_STREAMID, 0);
@@ -275,7 +275,7 @@ static const struct creative_xcap zxr_xcaps[2] = {
 };
 
 
-const struct creative_xcap *creative_zxr_xcap_desc(unsigned int i)
+const struct creative_xcap *z_xcap_desc(unsigned int i)
 {
 	return &zxr_xcaps[i - ZXR_XCAP_OPTICAL_IN];
 }

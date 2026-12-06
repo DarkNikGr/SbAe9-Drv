@@ -1026,7 +1026,7 @@ static int z_spk_cfg_apply(struct creative_chip *chip)
  * to 2.1. 4.0/4.1 stay the user's choice. Headphones hold the value for the
  * next Speakers selection; Direct Stereo bypasses the DSP and is ignored.
  */
-void creative_zxr_spk_follow(struct creative_chip *chip, unsigned int channels)
+void z_spk_follow(struct creative_chip *chip, unsigned int channels)
 {
 	struct z_outfx *out;
 	struct snd_kcontrol *kc;
@@ -1192,7 +1192,7 @@ static int z_speaker_put_locked(struct creative_chip *chip, unsigned int id,
 
 		fx->dirty = true;
 		z_output_valid(chip, false);
-		stop_err = creative_zxr_stop_playback(chip, false);
+		stop_err = z_stop_playback(chip, false);
 		pin_err = z_set_output_pin(chip, ZXR_FRONT_PIN, 0);
 		dev_warn_ratelimited(chip->dev,
 				     "%s: speaker tuning recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
@@ -1264,7 +1264,7 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 
 				fx->dirty = true;
 				z_output_valid(chip, false);
-				stop_err = creative_zxr_stop_playback(chip, false);
+				stop_err = z_stop_playback(chip, false);
 				pin_err = z_set_output_pin(chip, ZXR_FRONT_PIN, 0);
 				dev_warn_ratelimited(chip->dev,
 						     "%s: speaker config recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",
@@ -1327,7 +1327,7 @@ static int z_outfx_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *val)
 
 			fx->dirty = true;
 			z_output_valid(chip, false);
-			stop_err = creative_zxr_stop_playback(chip, false);
+			stop_err = z_stop_playback(chip, false);
 			pin_err = z_set_output_pin(chip, pin, 0);
 			dev_warn_ratelimited(chip->dev,
 					     "%s: effects recovery failed (%d), DMA stop %d, pin mute %d; reselect output\n",

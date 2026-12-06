@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // ZxR sequences adapted from Linux v7.3.3 sound/hda/codecs/ca0132.c.
 // Copyright (c) 2011 Creative Technology Ltd. (original CA0132 code)
-// Included by creative_zxr_core.c for its CORB verb helpers.
+// Included by zxr_core.c for its CORB verb helpers.
 
 static int z_mute_pins(struct creative_chip *chip)
 {
@@ -89,7 +89,7 @@ static int z_wake_node(struct creative_chip *chip, u8 nid, bool *stayed_asleep)
 	return z_wake_codec_node(chip, ZXR_MAIN_CAD, nid, 0, stayed_asleep);
 }
 
-int creative_zxr_wake_dbpro_node(struct creative_chip *chip, u8 nid,
+int z_wake_dbpro_node(struct creative_chip *chip, u8 nid,
 				ktime_t deadline, bool *stayed_asleep)
 {
 	return z_wake_codec_node(chip, ZXR_DBPRO_CAD, nid, deadline, stayed_asleep);
@@ -329,7 +329,7 @@ static int zxr_line_in_apply_locked(struct creative_chip *chip)
 	return zxr_line_in_write(chip, chip->zxr.line_in_enabled);
 }
 
-int creative_zxr_line_in_prepare(struct creative_chip *chip)
+int z_line_in_prepare(struct creative_chip *chip)
 {
 	int err;
 
@@ -356,7 +356,7 @@ static void zxr_line_in_restore_locked(struct creative_chip *chip)
 	chip->zxr.line_in_prepared = false;
 }
 
-void creative_zxr_line_in_restore(struct creative_chip *chip)
+void z_line_in_restore(struct creative_chip *chip)
 {
 	mutex_lock(&chip->z.mutex);
 	zxr_line_in_restore_locked(chip);

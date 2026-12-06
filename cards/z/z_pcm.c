@@ -393,11 +393,11 @@ static int z_pcm_close(struct snd_pcm_substream *substream)
 		mutex_unlock(&chip->z.mutex);
 		/* The hardware monitor outlives a recording: keep its loopbacks
 		 * applied if it is on. */
-		creative_zxr_monitor_sync(chip);
+		z_monitor_sync_pcm(chip);
 	} else {
 		mutex_lock(&chip->z.mutex);
 		if (!z_pcm_ready(chip, path))
-			creative_zxr_unbind_playback(chip);
+			z_unbind_playback(chip);
 		if (chip->z.reneg_runtime == substream->runtime)
 			chip->z.reneg_runtime = NULL;
 		WRITE_ONCE(chip->playback_substream, NULL);
@@ -422,7 +422,7 @@ static bool z_stop_sd(struct creative_chip *chip, unsigned int base)
 	return creative_sd_wait_stopped(chip, base, "after ZxR PCM stop");
 }
 
-int creative_zxr_stop_playback(struct creative_chip *chip, bool reprepare)
+int z_stop_playback(struct creative_chip *chip, bool reprepare)
 {
 	const struct z_pcm_profile *p = z_pcm_profile(chip);
 	struct snd_pcm_substream *substream = READ_ONCE(chip->playback_substream);
@@ -483,7 +483,7 @@ static int z_pcm_fence(struct creative_chip *chip, unsigned int base)
 	dev_err(chip->dev, "%s: SD %#x did not stop; bus mastering disabled\n",
 		p->tag, base);
 	/* A confirmed controller reset fences all stream descriptors. */
-	return creative_zxr_hold_reset(chip) ?: -EIO;
+	return z_hold_reset(chip) ?: -EIO;
 }
 
 /* Keep both allocations across close and snd_card_free until reset or
@@ -540,7 +540,7 @@ static void z_retain_dma(struct creative_chip *chip, struct snd_pcm_substream *s
 		p->tag, s->pcm->device);
 }
 
-void creative_zxr_release_dma(struct creative_chip *chip)
+void z_release_dma(struct creative_chip *chip)
 {
 	unsigned int i;
 
@@ -602,7 +602,7 @@ static __le32 *z_pcm_bdl(struct creative_chip *chip, enum z_pcm_path path,
  * Returns the entry count, or -EINVAL if it would exceed max_entries.
  * bdl == NULL only counts the entries.
  */
-int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
+int z_bdl_fill(__le32 *bdl, unsigned int period,
 			  unsigned int periods, dma_addr_t addr,
 			  unsigned int max_entries)
 {
@@ -635,7 +635,7 @@ int creative_zxr_bdl_fill(__le32 *bdl, unsigned int period,
 static unsigned int z_bdl_entries(unsigned int period, unsigned int periods,
 				    dma_addr_t addr, unsigned int max_entries)
 {
-	int entries = creative_zxr_bdl_fill(NULL, period, periods, addr,
+	int entries = z_bdl_fill(NULL, period, periods, addr,
 					    max_entries);
 
 	return entries < 0 ? max_entries + 1 : entries;
@@ -753,7 +753,7 @@ static int z_pcm_hw_free(struct snd_pcm_substream *substream)
 		mutex_unlock(&chip->spdif_mutex);
 	}
 	if (!err && path == Z_PCM_PLAYBACK && !z_pcm_ready(chip, path))
-		err = creative_zxr_unbind_playback(chip);
+		err = z_unbind_playback(chip);
 	snd_pcm_lib_free_pages(substream);
 	mutex_unlock(&chip->z.mutex);
 	return err;
@@ -842,12 +842,12 @@ static int z_pcm_prepare(struct snd_pcm_substream *substream)
 	else if (path == Z_PCM_WUH)
 		tag = creative_xcaps[CREATIVE_XCAP_WUH].tag;
 	if (path == Z_PCM_MIC) {
-		err = creative_zxr_recover_capture(chip);
+		err = z_recover_capture(chip);
 		if (err)
 			goto out;
 	}
 	creative_stream_reset(chip, base);
-	err = creative_zxr_bdl_fill(bdl, period, runtime->periods,
+	err = z_bdl_fill(bdl, period, runtime->periods,
 				    runtime->dma_addr, bdl_max);
 	if (err < 0) {
 		err = -EINVAL;
@@ -874,16 +874,16 @@ static int z_pcm_prepare(struct snd_pcm_substream *substream)
 			zxr_optical_error_locked(chip, err);
 		mutex_unlock(&chip->spdif_mutex);
 	} else if (path == Z_PCM_PLAYBACK) {
-		err = creative_zxr_bind_playback(chip, format, tag, runtime->rate);
+		err = z_bind_playback(chip, format, tag, runtime->rate);
 	} else {
 		if (path == Z_PCM_WUH)
-			err = creative_zxr_prepare_wuh(chip);
+			err = z_prepare_wuh(chip);
 		err = err ?: z_adc_verb(chip, path, AC_VERB_SET_STREAM_FORMAT, format);
 		err = err ?: z_adc_verb(chip, path, AC_VERB_SET_CHANNEL_STREAMID,
 					 tag << 4);
 	}
 	if (!err && path == Z_PCM_MIC) {
-		err = creative_zxr_prepare_capture(chip, tag << 4);
+		err = z_prepare_capture(chip, tag << 4);
 		if (err && z_adc_verb(chip, path, AC_VERB_SET_CHANNEL_STREAMID, 0))
 			dev_warn_ratelimited(chip->dev,
 					     "%s: capture ADC detach failed\n",

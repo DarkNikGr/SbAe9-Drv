@@ -2441,7 +2441,7 @@ static ssize_t creative_dbg_write(struct file *f, const char __user *ubuf,
 		/* a jack frame by hand: see huframe */
 		if ((reg & 0xff) == 0x03 && n > 2 && data[0] == 0x02)
 			CREATIVE_CALL(chip, hu_amp_hold, chip);
-		creative_i2c_raw_tx(chip, reg & 0xff,
+		ae9_i2c_raw_tx(chip, reg & 0xff,
 				    (n > 2) ? data : NULL, n - 2);
 		scnprintf(chip->dbg_result, sizeof(chip->dbg_result),
 			  "hutx reg=0x%02x len=%d sent\n", reg & 0xff, n - 2);
@@ -2607,7 +2607,7 @@ static const struct file_operations creative_dbg_fops = {
  * each card read holds replay_mutex like the driver's own.
  */
 /*
- * Every head-unit frame's outcome (creative_spi_frame_win), for debugfs
+ * Every head-unit frame's outcome (ae9_spi_frame_win), for debugfs
  * state: counted only, no register access and no log line. The poll's
  * occasional "1/15 poll frames unanswered" follows host load (2026-11-18,
  * project notes): most likely Windows' echo read after the f7 taking the
@@ -3812,7 +3812,7 @@ static int creative_hw_bringup(struct creative_chip *chip)
 	/* DSP I2C controller init */
 	if (!chip->dsp_done && creative_has(chip, CREATIVE_CAP_HEAD_UNIT)) {
 		dev_info(chip->dev, "init: DSP I2C\n");
-		creative_i2c_dsp_init(chip);
+		ae9_i2c_dsp_init(chip);
 	}
 
 	return 0;

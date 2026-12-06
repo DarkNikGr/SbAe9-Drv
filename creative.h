@@ -499,7 +499,7 @@ struct creative_chip {
 	struct {
 		unsigned long	at;		/* jiffies, 0 = empty */
 		u8		cmd, why;
-		u32		a, b;		/* creative_spi_frame_win()'s packing */
+		u32		a, b;		/* ae9_spi_frame_win()'s packing */
 	}			hu_miss_ring[16];
 	unsigned int		hu_miss_pos;
 	/* status bit 6 (headphone amp) against our jack frame: since when it
@@ -647,19 +647,12 @@ int creative_corb_send_verb_sync(struct creative_chip *chip,
 int creative_corb_send_verb_dbg(struct creative_chip *chip,
 				    u32 verb, u32 *resp);
 
-/* creative_i2c.c */
-int creative_i2c_dsp_init(struct creative_chip *chip);
-int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
-			   int tx_len, u8 *resp, int resp_len);
-void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok);
 /* why a head-unit frame went unanswered (creative_spi_frame_win) */
 #define CREATIVE_HU_MISS_TXFULL	0	/* transmit FIFO stayed full: dropped */
 #define CREATIVE_HU_MISS_NONE	1	/* no reply byte in 20 ms */
 #define CREATIVE_HU_MISS_NOF0	2	/* bytes, but none was f0 */
 #define CREATIVE_HU_MISS_SHORT	3	/* f0, but no f7 at its length */
 
-int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
-			const u8 *data, u8 len);
 
 /* creative_pcm.c */
 int creative_pcm_init(struct creative_chip *chip);

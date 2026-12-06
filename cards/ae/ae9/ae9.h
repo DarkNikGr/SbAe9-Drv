@@ -78,4 +78,11 @@ void ae9_hu_reroute_request(struct creative_chip *chip);
 void ae9_hu_hold(struct creative_chip *chip);
 void creative_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 why,
 				u32 a, u32 b);
+int ae9_i2c_dsp_init(struct creative_chip *chip);
+int ae9_spi_frame_win(struct creative_chip *chip, const u8 *tx,
+		      int tx_len, u8 *resp, int resp_len);
+void ae9_uart_wait_idle(struct creative_chip *chip, bool rx_ok);
+int ae9_i2c_raw_tx(struct creative_chip *chip, u8 reg,
+		   const u8 *data, u8 len);
+
 #endif

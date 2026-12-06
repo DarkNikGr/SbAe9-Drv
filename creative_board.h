@@ -98,6 +98,9 @@ struct creative_board_ops {
 	void (*fx_out_done)(struct creative_chip *chip);
 	void (*fx_lock)(struct creative_chip *chip, bool lock);
 	void (*probe_done)(struct creative_chip *chip);
+	/* AE-9 ACM/UART link (cards/ae/ae9/ae9_i2c.c) */
+	int (*i2c_init)(struct creative_chip *chip);
+	int (*i2c_raw_tx)(struct creative_chip *chip, u8 reg, const u8 *data, u8 len);
 	/* AE-9/AE-family diagnostics and hardware hooks */
 	void (*health_notify)(struct creative_chip *chip);
 	void (*hu_frame_note)(struct creative_chip *chip, int ret, u8 cmd, u8 why, u32 a, u32 b);

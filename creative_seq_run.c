@@ -1067,7 +1067,7 @@ static int hu_frame(struct creative_chip *chip, const struct creative_hu_frame *
 {
 	u8 resp[24];
 
-	return creative_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
+	return ae9_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
 }
 
 /* the knob LED's blink period = 0: steady (Windows sends it after every volume change) */

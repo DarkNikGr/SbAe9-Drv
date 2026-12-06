@@ -2,7 +2,7 @@
 # Copyright (c) 2026 3xHelix
 # Creative Sound Blaster AE-9 HDA controller module
 
-snd-hda-codec-creative-objs := creative_core.o creative_corb.o creative_pcm.o creative_i2c.o creative_dsp.o cards/ae/ae_family.o creative_seq.o creative_seq_run.o
+snd-hda-codec-creative-objs := creative_core.o creative_corb.o creative_pcm.o cards/ae/ae9/ae9_i2c.o creative_dsp.o cards/ae/ae_family.o creative_seq.o creative_seq_run.o
 # Card sources live under cards/: the AE-7 (cards/ae/ae7) and the ZxR
 # (cards/z/zxr) are included by the generic objects they extend (the unity
 # build), and kbuild tracks them as dependencies through the card includes.

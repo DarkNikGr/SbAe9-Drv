@@ -416,7 +416,7 @@ static void ae9_hu_amp_fix(struct creative_chip *chip)
 
 	chip->hu_amp_fix = false;
 	chip->hu_amp_try++;
-	creative_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp));
+	ae9_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp));
 	dev_info(chip->dev, "head unit: headphone amp read %s for over %u ms on %s: jack frame sent again (%u of %u)\n",
 		 want ? "off" : "on", HU_AMP_SETTLE_MS,
 		 want ? "headphones" : chip->hu_output ?
@@ -596,7 +596,7 @@ static void ae9_hu_label(struct creative_chip *chip)
 	}
 	memcpy(label + 3, text, strlen(text));
 	label[12] = 0xf7;
-	creative_spi_frame_win(chip, label, sizeof(label), resp, sizeof(resp));
+	ae9_spi_frame_win(chip, label, sizeof(label), resp, sizeof(resp));
 }
 
 
@@ -653,12 +653,12 @@ static void ae9_hu_switch(struct creative_chip *chip, unsigned int hp)
 	chip->hu_name_until = chip->hu_ticks + HU_SP_TICKS;
 	ae9_hu_label(chip);
 	ae9_hu_apply_volume(chip);
-	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
+	ae9_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
-	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x22, 0x02, 0x01, 0x01, 0xf7 },
+	ae9_spi_frame_win(chip, (const u8[]){ 0xf0, 0x22, 0x02, 0x01, 0x01, 0xf7 },
 			       6, resp, sizeof(resp));
 	msleep(600);
-	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x22, 0x02, 0x01, 0x00, 0xf7 },
+	ae9_spi_frame_win(chip, (const u8[]){ 0xf0, 0x22, 0x02, 0x01, 0x00, 0xf7 },
 			       6, resp, sizeof(resp));
 	chip->hu_sbx_led = -1;		/* left off: heartbeat resends it */
 	if (chip->hu_vol_ctl)
@@ -678,7 +678,7 @@ static void ae9_hu_light(struct creative_chip *chip, unsigned int on)
 
 	chip->hu_light = !!on;
 	chip->hu_light_sent = !!on;
-	creative_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp));
+	ae9_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp));
 	dev_info(chip->dev, "head unit: knob light %s\n", on ? "on" : "off");
 }
 
@@ -694,7 +694,7 @@ static void ae9_hu_display(struct creative_chip *chip, bool on)
 	if (on)
 		ae9_hu_label(chip);
 	else
-		creative_spi_frame_win(chip, blank, sizeof(blank), resp, sizeof(resp));
+		ae9_spi_frame_win(chip, blank, sizeof(blank), resp, sizeof(resp));
 	if (chip->hu_disp_ctl)
 		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE, &chip->hu_disp_ctl->id);
 	dev_info(chip->dev, "head unit: display %s\n", on ? "on" : "off");
@@ -741,8 +741,8 @@ static void ae9_hu_update(struct creative_chip *chip, int steps,
 		 * the stuck press bit; see hu_parse. The hu_sbx_mode option
 		 * until 0.12.12.)
 		 */
-		creative_spi_frame_win(chip, mode, sizeof(mode), resp, sizeof(resp));
-		if (creative_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp)) > 0) {
+		ae9_spi_frame_win(chip, mode, sizeof(mode), resp, sizeof(resp));
+		if (ae9_spi_frame_win(chip, f, sizeof(f), resp, sizeof(resp)) > 0) {
 			chip->hu_sbx_led = sbx_led;
 			creative_dbg(chip, "head unit: SBX light %s\n",
 				 sbx_led ? "on" : "off");
@@ -838,7 +838,7 @@ static void ae9_hu_update(struct creative_chip *chip, int steps,
 	ae9_hu_label(chip);
 	ae9_hu_apply_volume(chip);
 	/* Windows sends this right after a volume change */
-	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
+	ae9_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
 }
 
@@ -851,10 +851,10 @@ static void ae9_hb_fast(struct creative_chip *chip)
 	u8 resp[24];
 
 	creative_ext_writew(chip, 0x320, 0x105);
-	n = creative_spi_frame_win(chip, q_knob, sizeof(q_knob), resp, sizeof(resp));
+	n = ae9_spi_frame_win(chip, q_knob, sizeof(q_knob), resp, sizeof(resp));
 	if (n > 0)
 		steps += ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
-	n = creative_spi_frame_win(chip, q_btn, sizeof(q_btn), resp, sizeof(resp));
+	n = ae9_spi_frame_win(chip, q_btn, sizeof(q_btn), resp, sizeof(resp));
 	if (n > 0 && !chip->hu_unattached && !chip->hu_quiet)
 		steps += ae9_hu_parse(chip, resp, min_t(int, n, sizeof(resp)), &press_ms);
 	ae9_hu_update(chip, steps, press_ms);
@@ -878,7 +878,7 @@ static void ae9_hu_reattach(struct creative_chip *chip)
 					   chip->hu_output && !chip->lo_virt_phys,
 					   chip->hu_display);
 	ae9_hu_apply_volume(chip);
-	creative_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
+	ae9_spi_frame_win(chip, (const u8[]){ 0xf0, 0x21, 0x03, 0x02, 0x00, 0x00, 0xf7 },
 			       7, resp, sizeof(resp));
 	chip->hu_sbx_led = -1;		/* the poll sends it again */
 	chip->hu_light_sent = chip->hu_light;
@@ -914,7 +914,7 @@ static void ae9_hb_windows(struct creative_chip *chip)
 	for (i = 0; i < CREATIVE_HU_POLL_FRAMES; i++) {
 		const struct creative_hu_frame *f = ae9_hu_poll[i];
 
-		n = creative_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
+		n = ae9_spi_frame_win(chip, f->d, f->len, resp, sizeof(resp));
 		if (n < 0) {
 			fails++;
 			continue;
@@ -1421,7 +1421,7 @@ void ae9_hb_work(struct work_struct *work)
 				 * safety net leaves it until the amp agrees again */
 				if (tx[p + 1] == 0x03 && f >= 5 && tx[p + 3] == 0x02)
 					ae9_hu_amp_hold(chip);
-				n = creative_spi_frame_win(chip, tx + p, f, rx, sizeof(rx));
+				n = ae9_spi_frame_win(chip, tx + p, f, rx, sizeof(rx));
 				hex[0] = '\0';
 				for (j = 0, o = 0; j < min(n, 16); j++)
 					o += scnprintf(hex + o, sizeof(hex) - o, " %02x", rx[j]);
@@ -1440,7 +1440,7 @@ void ae9_hb_work(struct work_struct *work)
 			tx[5] = chip->hu_phantom_req;
 			chip->hu_phantom_req = -1;
 			spin_unlock_irqrestore(&chip->lock, flags);
-			creative_spi_frame_win(chip, tx, sizeof(tx), rx, sizeof(rx));
+			ae9_spi_frame_win(chip, tx, sizeof(tx), rx, sizeof(rx));
 		}
 		if (time_after_eq(jiffies, chip->hu_next_full)) {
 			chip->hu_next_full = jiffies + msecs_to_jiffies(acm_heartbeat_ms);
@@ -1471,6 +1471,8 @@ bool ae9_lo_virt_on(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 
 static const struct creative_board_ops ae9_ops = {
+	.i2c_init		= ae9_i2c_dsp_init,
+	.i2c_raw_tx		= ae9_i2c_raw_tx,
 	.health_notify		= ae_health_notify,
 	.hu_frame_note		= creative_hu_frame_note,
 	.hu_amp_hold		= ae9_hu_amp_hold,

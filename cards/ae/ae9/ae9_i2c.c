@@ -75,7 +75,7 @@
 /* Send a complete I2C transaction (array of bytes)			  */
 /* creative_mmio_capture.txt:64004-64059					  */
 /* ------------------------------------------------------------------ */
-static int creative_i2c_send_tx(struct creative_chip *chip,
+static int ae9_i2c_send_tx(struct creative_chip *chip,
 				 const u8 *bytes, int count,
 				 u32 *resp)
 {
@@ -182,7 +182,7 @@ static int creative_i2c_send_tx(struct creative_chip *chip,
 /* ------------------------------------------------------------------ */
 
 /* Helper: send 0xf0 <reg> <len> [data...] 0xf7 */
-static int creative_i2c_send_raw(struct creative_chip *chip,
+static int ae9_i2c_send_raw(struct creative_chip *chip,
 				  u8 reg, u8 len,
 				  const u8 *data, u32 *resp)
 {
@@ -202,7 +202,7 @@ static int creative_i2c_send_raw(struct creative_chip *chip,
 	idx += len;
 	buf[idx++] = I2C_STOP;
 
-	ret = creative_i2c_send_tx(chip, buf, idx, resp);
+	ret = ae9_i2c_send_tx(chip, buf, idx, resp);
 	if (ret < 0)
 		return ret;
 
@@ -228,7 +228,7 @@ static int creative_i2c_send_raw(struct creative_chip *chip,
 /* Public: send one arbitrary head-unit ACM transaction (for live probing).
  * Selects the head-unit I2C target first. Logs the response frame.
  */
-int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
+int ae9_i2c_raw_tx(struct creative_chip *chip, u8 reg,
 			const u8 *data, u8 len)
 {
 	u32 resp = 0;
@@ -237,7 +237,7 @@ int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
 	creative_ext_writew(chip, DSP_REG_STREAM_PARAM, 0x105);
 	creative_ext_readw(chip, DSP_REG_STREAM_PARAM);
 
-	ret = creative_i2c_send_raw(chip, reg, len, data, &resp);
+	ret = ae9_i2c_send_raw(chip, reg, len, data, &resp);
 	dev_info(chip->dev, "hutx reg=0x%02x len=%d -> ret=%d resp=0x%x\n",
 		 reg, len, ret, resp);
 	return ret;
@@ -248,7 +248,7 @@ int creative_i2c_raw_tx(struct creative_chip *chip, u8 reg,
 /* creative_mmio_capture.txt:68-107					  */
 /* ------------------------------------------------------------------ */
 
-int creative_i2c_dsp_init(struct creative_chip *chip)
+int ae9_i2c_dsp_init(struct creative_chip *chip)
 {
 
 	dev_dbg(chip->dev, "DSP I2C controller init\n");
@@ -381,7 +381,7 @@ int creative_i2c_dsp_init(struct creative_chip *chip)
  * always has. A card off the bus (all ones) is left to the callers' checks.
  * Since 0.12.13.
  */
-void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok)
+void ae9_uart_wait_idle(struct creative_chip *chip, bool rx_ok)
 {
 	ktime_t deadline = ktime_add_us(ktime_get(), 2000);
 	unsigned int drained = 0;
@@ -419,7 +419,7 @@ void creative_uart_wait_idle(struct creative_chip *chip, bool rx_ok)
  * Wait (up to 2 ms) until the transmit FIFO has room again: USR bit 1.
  * Leaves the last status read in *usr. 0, or -ETIMEDOUT.
  */
-static int creative_uart_wait_tfnf(struct creative_chip *chip, u32 *usr)
+static int ae9_uart_wait_tfnf(struct creative_chip *chip, u32 *usr)
 {
 	ktime_t deadline = ktime_add_us(ktime_get(), 2000);
 
@@ -447,7 +447,7 @@ static int creative_uart_wait_tfnf(struct creative_chip *chip, u32 *usr)
  * reads 0x41, until the reply's own f7 arrives. ~1.5 ms per frame.
  * Returns the number of reply bytes, or -ETIMEDOUT if no reply ended.
  */
-int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
+int ae9_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 			   int tx_len, u8 *resp, int resp_len)
 {
 	ktime_t deadline;
@@ -473,7 +473,7 @@ int creative_spi_frame_win(struct creative_chip *chip, const u8 *tx,
 		 * Since 0.12.13.
 		 */
 		if (!(usr & CREATIVE_UART_USR_TFNF) &&
-		    creative_uart_wait_tfnf(chip, &usr) < 0) {
+		    ae9_uart_wait_tfnf(chip, &usr) < 0) {
 			dev_warn_ratelimited(chip->dev,
 					     "head unit: UART transmit FIFO stayed full (status 0x%02x): frame %02x dropped after %d of %d bytes\n",
 					     usr & 0xff, tx_len > 1 ? tx[1] : 0, i, tx_len);

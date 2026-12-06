@@ -468,10 +468,12 @@ if [ "$DO_CHECK" = 1 ]; then
 
 	if [ -f "$MODPROBE" ]; then
 		if awk '$1 == "install" && $2 == "snd_hda_intel" { found = 1 } END { exit found ? 0 : 1 }' "$MODPROBE" &&
-			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE"; then
-			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR)"
+			grep -Fq '0x0012' "$MODPROBE" && grep -Fq '0x0033' "$MODPROBE" &&
+			grep -Fq '0x0010' "$MODPROBE" && grep -Fq '0x0071' "$MODPROBE" &&
+			grep -Fq '0x0081' "$MODPROBE"; then
+			echo "  OK   $MODPROBE (snd_hda_intel fallback covers the ZxR, AE-7 and AE-9)"
 		else
-			echo "  FAIL $MODPROBE: no snd_hda_intel install fallback for 1102:0012/0033"
+			echo "  FAIL $MODPROBE: the snd_hda_intel install fallback must cover the ZxR (0x0012/0x0033), the AE-7 (0x0010/0x0081) and the AE-9 (0x0010/0x0071)"
 			rc=1
 		fi
 	else

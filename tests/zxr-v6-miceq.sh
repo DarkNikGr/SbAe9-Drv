@@ -232,19 +232,25 @@ cycle_int() {	# name values...
 }
 
 reject_int() {	# name value
-	local name=$1 value=$2 cur before
+	local name=$1 value=$2 cur before min max
 
 	before=$(int_value "$name")
+	min=$(range_min "$name")
+	max=$(range_max "$name")
 	if set_int "$name" "$value"; then
 		cur=$(int_value "$name")
-		[ "$cur" = "$value" ] && { record FAIL "$name rejects $value"; return 1; }
+		[ "$cur" = "$value" ] && { record FAIL "$name accepts $value"; return 1; }
 	fi
 	cur=$(int_value "$name")
-	if [ "$cur" = "$before" ]; then
-		record PASS "$name rejects out-of-range $value"
+	# ALSA integer controls clamp to the advertised min/max; either an
+	# unchanged value or a clamp to the boundary is correct.
+	if [ "$cur" = "$before" ] ||
+	   { [ -n "$min" ] && [ "$cur" = "$min" ]; } ||
+	   { [ -n "$max" ] && [ "$cur" = "$max" ]; }; then
+		record PASS "$name handles out-of-range $value (value ${cur:-?})"
 		return 0
 	fi
-	record FAIL "$name rejects out of range" "value changed to ${cur:-?}"
+	record FAIL "$name handles out-of-range" "value changed to ${cur:-?}"
 	return 1
 }
 

@@ -383,9 +383,9 @@ decoded Windows boot read-modify-write and does not copy the AE-9's
 The speaker-tuning controls (levels, distances, polarity, redirect,
 crossover, full-range, sub boost) keep their values on every output, but
 only the Speakers output sends them to the DSP, inside the `0x96/0x3a`
-mute, and unmutes last. Headphones and Direct Stereo get no speaker-tuning writes;
-switching back to Speakers sends the saved block. `Speaker EQ Switch`
-does reach both processed outputs. A `Speaker Config`
+mute, and unmutes last. Headphones and Direct Stereo get no speaker-tuning
+writes, `Speaker EQ Switch` (`0x96/0x1f`) included; switching back to
+Speakers sends the saved block. A `Speaker Config`
 change re-sends the block too. The 5.1 route itself (page-split BDL,
 stream `0x14` at two channels, pins `0x0b`/`0x10`/`0x11`, DACs
 `0x02`/`0x03`/`0x04`) is untouched.

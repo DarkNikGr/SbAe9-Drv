@@ -602,12 +602,14 @@ static int zxr_outfx_apply(struct creative_chip *chip,
 			return err;
 	}
 	/*
-	 * Speaker EQ bypass bit. Windows does not write 0x96/0x1f at boot
-	 * (the DSP default is already bypass), only when the user changes
-	 * the speaker-EQ switch. Skip the redundant initial zero.
+	 * Speaker EQ bypass bit: a speaker-only request. Windows does not
+	 * write 0x96/0x1f at boot (the DSP default is already bypass), only
+	 * when the user changes the speaker-EQ switch. Skip the redundant
+	 * initial zero and never send it on the headphone path.
 	 */
-	if ((old && old->speaker_eq != next->speaker_eq) ||
-	    (!old && next->speaker_eq)) {
+	if (speakers &&
+	    ((old && old->speaker_eq != next->speaker_eq) ||
+	     (!old && next->speaker_eq))) {
 		err = zxr_effect_scp(chip, 0x96, 0x1f,
 				     next->speaker_eq ? 0x3f800000 : 0);
 		if (err)

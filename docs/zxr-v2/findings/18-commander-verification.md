@@ -35,7 +35,7 @@ be reproduced.
 | Bass Redirection | `0x96/15 = 1/0` | `bass_redirect` | Speaker Setup | MATCH |
 | Subwoofer Gain | `0x96/1e = 1/0` | `sub_boost` | Speaker Setup | MATCH |
 | Test button / Set Default | host playback / endpoint | — | — | HOST |
-| Digital: play stereo mix | **0 SCP frames** | — | — | HOST |
+| Digital: play stereo mix | **0 SCP frames** (endpoint property) | `Optical Out Mirror Switch` (+ Playback) now on the ZxR | Digital toggle | MATCH (verified: `optical out: following the main stream`) |
 
 ## 2. SBX / Equalizer / Scout
 
@@ -53,7 +53,7 @@ be reproduced.
 | EQ 10 bands | `0x96/0b..14` | same | bands | MATCH |
 | EQ Bass / Treble sliders | not captured yet | bands 0x0b/0x14 likely | Bass/Treble | UNVERIFIED |
 | Scout Mode | `0x96/04=1`, `06=0`, `0x96/0b..14` = Scout curve (no `0x05`) | `zxr_eq_scout` | Scout | MATCH (0x05=90 removed) |
-| Scout hotkey | host-side | — | — | MISSING |
+| Scout hotkey | host-side | — | — | DEFERRED (per user) |
 
 ## 3. Recording / CrystalVoice
 
@@ -92,8 +92,9 @@ Windows path; the default remains the DAC-amp path until the hardware A/B
 | Control | Windows mechanism | Driver/SBC | Status |
 |---|---|---|---|
 | Dolby Digital Live | software encoder endpoint (HDA stream verbs, 0 SCP) | `zxr-ddl-bridge` AC-3 | MATCH (alternative path) |
-| DTS Connect / Neo:PC / mode / width | licensed software encoder | — | LICENSED / MISSING |
-| Settings: reset, driver update, language, startup | app / OS | — | HOST / app |
+| DTS Connect / Neo:PC / Cinema / Music / width | APO software encoder | DTS entry + Neo:PC upmix (`surround`), mode/width | MATCH for the upmix; the DTS bitstream is ffmpeg's experimental encoder (licensed DTS encoder not reproducible) |
+| Settings: reset to factory | app + DSP block | `profiles.FACTORY` (captured values) | Settings reset | MATCH |
+| Settings: driver update, language, startup | app / OS | — | HOST / app |
 | 600 Ω headphone gain | driver property / GPIO | `ACM 600 Ohm Gain` | MATCH |
 | Global hotkeys | app | — | MISSING |
 | Profile export/import/avatars | app data | partial (JSON) | PARTIAL |
@@ -275,6 +276,20 @@ fresh **Headphones = on/50**, **Speakers = off/10**, and a custom headphone
 value survives a round trip through Speakers.  (A stale
 `/var/lib/alsa/asound.state` restored by udev can override the defaults;
 that is user state, not the driver.)
+
+## 6.8 New-Commander functions completed after the first pass
+
+* Digital -> **Play stereo mix to digital output**: the ZxR now exposes
+  `Optical Out Playback Switch` / `Optical Out Mirror Switch`; the mirror
+  binds the DBpro S/PDIF converter to the main stream (verified in dmesg).
+* Encoder -> **DTS Connect**: Neo:PC checkbox, Cinema/Music, Wide/Narrow;
+  the encoder upmixes stereo with ffmpeg's `surround` filter before the
+  DTS encoder.
+* Settings -> **Reset to factory default**: `profiles.FACTORY` applies the
+  exact captured reset block (Surround 67, Crystalizer 65, Bass off/10,
+  SVM off/74, Dialog off/50; AEC on, NR on/50, Focus 30, Morph 0; bass
+  redirect off, 80 Hz, sub boost off; EQ off).
+* Scout hotkey remains deferred by the user.
 
 ## 7. Remaining gaps (evidence-backed)
 

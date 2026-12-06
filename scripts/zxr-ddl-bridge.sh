@@ -116,13 +116,16 @@ set_paths() {
 
 # The fallback runtime directory is under /tmp, where another user could
 # plant a symlink or a directory of theirs. Create it private, or refuse.
+# Only a directory this run created is chmodded: an existing one is already
+# ours by the ownership check, and its mode is not ours to change.
 ensure_runtime_dir() {
-	local dir=$1 owner
+	local dir=$1 owner created=0
 
 	[ -n "$dir" ] || die "cannot determine a runtime directory"
 	[ -L "$dir" ] && die "runtime directory $dir is a symlink; refusing"
 	if [ ! -e "$dir" ]; then
 		(umask 077; mkdir -p -- "$dir") || die "cannot create $dir"
+		created=1
 	fi
 	[ -L "$dir" ] && die "runtime directory $dir became a symlink; refusing"
 	[ -d "$dir" ] || die "runtime path $dir is not a directory"
@@ -130,7 +133,27 @@ ensure_runtime_dir() {
 		die "cannot stat runtime directory $dir"
 	[ "$owner" = "$(id -u)" ] ||
 		die "runtime directory $dir is owned by uid $owner, not $(id -u)"
-	chmod 700 "$dir" 2>/dev/null || die "cannot make $dir private"
+	if [ "$created" = 1 ]; then
+		chmod 700 "$dir" 2>/dev/null ||
+			die "cannot make $dir private"
+	fi
+}
+
+# An overridden --pidfile/--logfile can live in a shared directory (/tmp,
+# /var/log): create it private when missing, but never chmod one that is
+# already there, so e.g. --logfile /tmp/x.log does not make /tmp 0700.
+ensure_parent_dir() {
+	local file=$1 dir
+
+	dir=$(dirname -- "$file")
+	[ -n "$dir" ] || die "cannot determine the directory of $file"
+	[ -L "$dir" ] && die "directory $dir is a symlink; refusing"
+	if [ ! -e "$dir" ]; then
+		(umask 077; mkdir -p -- "$dir") || die "cannot create $dir"
+	fi
+	[ -L "$dir" ] && die "directory $dir became a symlink; refusing"
+	[ -d "$dir" ] || die "path $dir is not a directory"
+	[ -w "$dir" ] || die "directory $dir is not writable"
 }
 
 # ---------------------------------------------------------------------------
@@ -457,7 +480,7 @@ is_running() {
 }
 
 start_daemon() {
-	local pid dir rtdir logline
+	local pid rtdir piddir logdir logline
 
 	resolve_config
 	validate_numbers
@@ -478,12 +501,13 @@ start_daemon() {
 	fi
 
 	rtdir=$(default_runtime_dir)
-	ensure_runtime_dir "$rtdir"
-	dir=$(dirname "$LOGFILE")
-	if [ "$dir" != "$rtdir" ]; then
-		(umask 077; mkdir -p "$dir") || die "cannot create $dir"
-		chmod 700 "$dir" 2>/dev/null || true
+	piddir=$(dirname -- "$PIDFILE")
+	logdir=$(dirname -- "$LOGFILE")
+	if [ "$piddir" = "$rtdir" ] || [ "$logdir" = "$rtdir" ]; then
+		ensure_runtime_dir "$rtdir"
 	fi
+	ensure_parent_dir "$PIDFILE"
+	ensure_parent_dir "$LOGFILE"
 	: > "$LOGFILE" || die "cannot write $LOGFILE"
 
 	logline=$(date '+%F %T')

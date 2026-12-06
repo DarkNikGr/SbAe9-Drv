@@ -677,9 +677,6 @@ static int z_pcm_hw_params(struct snd_pcm_substream *substream,
 	int err;
 
 	mutex_lock(&chip->z.mutex);
-	/* Any new hw_params is a renegotiation of the stale runtime. */
-	if (chip->z.reneg_runtime == runtime)
-		chip->z.reneg_runtime = NULL;
 	z_pcm_format(chip, path, 0);
 	err = z_card_ready(chip);
 	if (!err && (!period || !periods || period < Z_PCM_PERIOD_BYTES_MIN))
@@ -734,6 +731,11 @@ static int z_pcm_hw_params(struct snd_pcm_substream *substream,
 		snd_pcm_lib_free_pages(substream);
 		err = -ENOMEM;
 	}
+	/* Only an accepted configuration renegotiates the stale Direct
+	 * runtime; a rejected hw_params keeps the one-shot refusal.
+	 */
+	if (!err && chip->z.reneg_runtime == runtime)
+		chip->z.reneg_runtime = NULL;
 out:
 	mutex_unlock(&chip->z.mutex);
 	return err;

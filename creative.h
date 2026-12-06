@@ -25,6 +25,8 @@
 #include <sound/memalloc.h>
 #include <sound/hda_register.h>
 #include "creative_board.h"	/* the board layer: the AE-9, the AE-7 */
+#include "cards/z/zxr/zxr.h"
+#include "cards/ae/ae9/ae9.h"
 
 /*
  * MMIO trace hook (module param mmio_log, needs verb_log): every
@@ -64,95 +66,6 @@ static inline void creative_writel(u32 v, volatile void __iomem *a)
 #define CREATIVE_DRV_NAME		"snd-hda-codec-creative"
 #define CREATIVE_DRV_VERSION	"0.14.0-zxr"
 #define CREATIVE_DRV_DESC		"Creative Sound Blaster CA0132 HDA controller"
-
-#define ZXR_CAPTURE_TAG 2
-#define ZXR_WUH_ADC 0x0a
-
-/* What U Hear: extra capture slot 1, HDA input descriptor 2. */
-#define CREATIVE_XCAP_WUH 1
-#define CREATIVE_WUH_STREAM_IDX 2
-
-/* ZxR DBpro capture: TOSLINK in on input descriptor 1 (BAR0+0xa0) and the
- * RCA line-in on input descriptor 3 (BAR0+0xe0). The latter needs a fourth
- * input descriptor: on a controller with only three it would overlap the
- * first playback descriptor, so that PCM is not registered there. */
-#define ZXR_DBPRO_CAD		2
-#define ZXR_XCAP_OPTICAL_IN	3
-#define ZXR_XCAP_LINE_IN	4
-#define ZXR_OPTICAL_IN_PCM	3
-#define ZXR_LINE_IN_PCM		6
-#define CREATIVE_XCAP_SLOTS		(ZXR_XCAP_LINE_IN + 1)
-
-struct creative_xcap;
-
-enum zxr_output {
-	ZXR_HEADPHONES,
-	ZXR_SPEAKERS,
-	ZXR_DIRECT,
-};
-
-/* DSP 0x80/0x04 speaker layout; 2.0 keeps the old stereo 1.0/8.0 toggle. */
-enum zxr_speaker_cfg {
-	ZXR_SPK_2_0,
-	ZXR_SPK_2_1,
-	ZXR_SPK_4_0,
-	ZXR_SPK_4_1,
-	ZXR_SPK_5_1,
-	ZXR_SPK_COUNT,
-};
-
-enum zxr_dsp_playback_ref {
-	ZXR_DSP_REF_ABSENT,
-	ZXR_DSP_REF_OWNED,
-	ZXR_DSP_REF_UNKNOWN,
-};
-
-enum zxr_pcm_path {
-	ZXR_PCM_PLAYBACK,
-	ZXR_PCM_MIC,
-	ZXR_PCM_WUH,
-	ZXR_PCM_OPTICAL,
-	ZXR_PCM_COUNT,
-};
-
-struct zxr_retained_dma {
-	struct snd_dma_buffer audio;
-	void *bdl;
-	dma_addr_t addr;
-	size_t size;
-};
-
-enum zxr_infx_control {
-	ZXR_INFX_MASTER,
-	ZXR_INFX_NR,
-	ZXR_INFX_NR_LEVEL,
-	ZXR_INFX_AEC,
-	ZXR_INFX_SVM,
-	ZXR_INFX_SVM_LEVEL,
-	ZXR_INFX_FOCUS,
-	ZXR_INFX_FOCUS_WIDTH,
-	ZXR_INFX_MORPH,
-	ZXR_INFX_MORPH_PRESET,
-	/*
-	 * Mic EQ: enable at VIP 0x95/0x13 and eight band gains at
-	 * 0x95/0x14..0x1b (float dB). The state is signed because the gains
-	 * are negative below flat; see creative_zxr_infx.c.
-	 */
-	ZXR_INFX_MICEQ,
-	ZXR_INFX_MICEQ_BAND0,
-	ZXR_INFX_MICEQ_BAND1,
-	ZXR_INFX_MICEQ_BAND2,
-	ZXR_INFX_MICEQ_BAND3,
-	ZXR_INFX_MICEQ_BAND4,
-	ZXR_INFX_MICEQ_BAND5,
-	ZXR_INFX_MICEQ_BAND6,
-	ZXR_INFX_MICEQ_BAND7,
-	ZXR_INFX_COUNT,
-};
-
-struct zxr_infx_state {
-	s16 value[ZXR_INFX_COUNT];
-};
 
 /* ------------------------------------------------------------------ */
 /* PCI BAR assignment (varies by device variant)			  */
@@ -382,54 +295,8 @@ struct creative_chip {
 	unsigned int		dac_filter;	/* index into dac_filters[] */
 	u8			dac_filter_bits; /* reg 7 bits 7:5 for that filter */
 	u8			dac48_07;	/* last value written to DAC 48/07 */
-	struct creative_ae9_fx {		/* SBX effects, creative_ae9_fx.c */
-		bool		direct;		/* Windows' Direct Mode (default on) */
-		bool		sbx;		/* the SBX button; acts with Direct Mode off */
-		bool		on[5];		/* Surround, Dialog+, Smart Vol, Crystalizer, Bass */
-		u8		level[5];	/* 0..100 */
-		u8		sv_mode;	/* Smart Volume: Normal, Loud, Night */
-		bool		eq_on;
-		s16		eq[11];		/* 0.1 dB: pre-gain, 31 Hz .. 16 kHz */
-		u8		eq_preset;
-		u8		spk;		/* index into spk_cfgs (fx.c) */
-		/* speaker setup (Direct Mode off) */
-		bool		bass_redirect;
-		bool		hp_virt;	/* "Headphone Virtualization": DSP headphone mode (config 0) */
-		u8		xover;		/* bass redirect crossover, Hz */
-		s8		sub_gain;	/* dB */
-		s8		spk_level[6];	/* dB: FL FR C LFE RL RR */
-		u16		spk_dist[6];	/* cm of delay */
-		bool		spk_stale;	/* a level or distance stored, not sent (fx_live_spk() false): the AE-7's next speaker block sends them */
-		u8		hp_profile;	/* headphone profile (fx.c), 0 = off */
-		u8		hp_loaded;	/* profile the DSP holds, 0 = none */
-		unsigned int	hp_loaded_gen;	/* its custom slot's version then */
-		bool		eq_dsp;		/* the EQ (0x09) last sent on; stays over a bring-up (a spare "off" at most) */
-		bool		hp_on;		/* "use speaker EQ" (0x1f) last sent on */
-		bool		hp_blocked;	/* an upload failed after the DSP's DMA was
-						 * armed: no more until the next bring-up */
-		bool		scout;
-		bool		dead;		/* DSP stopped answering */
-		unsigned int	fails;
-		bool		saved_sv_on, saved_eq_on;	/* before Scout Mode */
-		u8		saved_sv_level, saved_sv_mode;
-		s16		saved_eq[11];
-		struct snd_kcontrol *kc[48];
-		unsigned int	nkc;
-	} fx;
-	struct creative_ae9_cv {		/* Voice Clarity / Voice Morphing, creative_ae9_dsp.c */
-		bool		on;		/* "Voice Clarity": mic through the voice processor */
-		bool		fx[3];		/* Acoustic Echo Cancellation, Noise Reduction, Smart Volume */
-		unsigned int	voicefx;	/* Voice Morphing preset, 0 = Neutral (off) */
-		unsigned int	miceq;		/* Mic EQ preset, 0 = Flat */
-		bool		route_on;	/* mic route as last set: voice processor (16 kHz) */
-		int		sent_voicefx;	/* last sent to the DSP, -1 = resend */
-		int		sent_miceq;
-		bool		monitor;	/* "Mic Monitor": the DSP mixes the mic into the output */
-		bool		mon_bound;	/* ADC 0x07 bound for the monitor, no recording */
-		/* the monitor has been on since this DSP load: its off then also
-		 * sends 0x37/0x23 = 1.0 (creative_ae9_mic_monitor_apply) */
-		bool		mon_used;
-	} cv;
+		struct creative_ae9_fx fx;
+		struct creative_ae9_cv cv;
 
 	/* debugfs */
 	struct dentry		*dbg_dir;
@@ -657,21 +524,7 @@ struct creative_chip {
 	 * the DACs' reset, was low). Counters only; nothing here touches the
 	 * card.
 	 */
-	struct ae9_dac_i2c {
-		u32		cmds[4], nack[4]; /* [0] 0x48, [1] 0x49, [2] 0x30 (AE-7), [3] other */
-		u32		late;		/* write commands NACKed after the bring-up (dsp_done): 0 when healthy */
-		u32		retried, recovered; /* NACKed writes sent again, and got through then */
-		u32		unfinished;	/* 0x860 bit 0 clear: no STOP yet at the status read */
-		u32		gone;		/* status read all-ones: card off the bus, not a NACK */
-		u32		read_bad;	/* register reads NACKed in either phase */
-		bool		expect;		/* AE-7 pre-clock window: count, no retry, no warning */
-		bool		abrt_src;	/* debugfs "dacabrt 1": also read 0x880 (TX_ABRT_SOURCE) */
-		bool		d07_bad;	/* last 48/07 write not acknowledged: dac48_07 unsure */
-		bool		last_rd;	/* the last NACK was a read (no value) */
-		u8		last_grp, last_reg, last_val;
-		u32		last_src;	/* its 0x880, with abrt_src */
-		unsigned long	last_at;	/* jiffies | 1 of the last NACK, 0 = none yet */
-	} dac_i2c;
+		struct ae9_dac_i2c dac_i2c;
 	/* a DAC command of the last switch to DSD not acknowledged (pcm.c,
 	 * under dsd_mutex): the DAC stays muted, warned once per start */
 	bool			dsd_dac_bad, dsd_dac_warned;
@@ -900,23 +753,6 @@ int creative_ae9_hw_reset(struct creative_chip *chip);
  */
 #define CREATIVE_TAIL_RETRY_MAX	64
 
-struct ae9_tail_msg {
-	u32 hdr, val;
-};
-
-struct ae9_tail {
-	unsigned int msgs, msg_err, msg_skipped, msg_dropped, verbs, verb_err;
-	unsigned int consec_err;		/* DSP messages failed in a row */
-	unsigned int nretry;
-	struct ae9_tail_msg *retry;		/* CREATIVE_TAIL_RETRY_MAX, or NULL: none kept */
-};
-
-/* a head-unit frame: f0 <command> <length> <length bytes> f7 (i2c.c; creative_ae9_seq_run.c) */
-struct ae9_hu_frame {
-	u8 len;
-	u8 d[13];
-};
-
 /* creative_ae9_seq.c, creative_ae9_seq_run.c: Windows' command sequences, as code */
 int creative_ae9_cold_verb(struct creative_chip *chip, u32 verb, u32 *resp);
 #define CREATIVE_RAMP_N	7	/* analog ramp status bytes (creative_ramp_xram) */
@@ -940,11 +776,6 @@ void creative_ae9_out_switch(struct creative_chip *chip, bool hp, bool lo_virt);
 void creative_ae9_out_jack(struct creative_chip *chip, bool lo);
 void creative_ae9_power_down(struct creative_chip *chip, bool cold);
 void creative_ae9_post_dsp_setup(struct creative_chip *chip);
-#define CREATIVE_HU_POLL_FRAMES	15	/* Windows' head-unit poll: creative_ae9_hu_poll[] */
-/* sized by its initializer, checked in seq_run.c */
-extern const struct ae9_hu_frame *const creative_ae9_hu_poll[];
-int creative_ae9_hu_setup_again(struct creative_chip *chip, bool light, bool jack_on,
-				bool display);
 void creative_ae9_bar2_init_windows(struct creative_chip *chip);
 void creative_ae9_tail(struct creative_chip *chip, struct ae9_tail *t);
 void creative_ae9_tail_resend(struct creative_chip *chip, struct ae9_tail *t);

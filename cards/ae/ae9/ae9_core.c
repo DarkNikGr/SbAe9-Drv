@@ -265,7 +265,7 @@ void creative_ae9_hu_frame_note(struct creative_chip *chip, int ret, u8 cmd, u8 
 }
 
 
-static void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
+void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *chip)
 {
 	static const char *const why[] = { "transmit FIFO full", "no reply", "no f0", "short" };
 	unsigned int i, n = min_t(unsigned int, chip->hu_miss_pos, ARRAY_SIZE(chip->hu_miss_ring));
@@ -291,7 +291,7 @@ static void creative_ae9_hu_miss_show(struct seq_file *m, struct creative_chip *
 }
 
 
-static void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
+void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *chip)
 {
 	const struct ae9_dac_i2c *s = &chip->dac_i2c;
 
@@ -313,7 +313,7 @@ static void creative_ae9_dac_i2c_show(struct seq_file *m, struct creative_chip *
 }
 
 
-static void creative_ae9_acm_work(struct work_struct *work)
+void creative_ae9_acm_work(struct work_struct *work)
 {
 	struct creative_chip *chip =
 		container_of(work, struct creative_chip, acm_work.work);
@@ -633,7 +633,7 @@ static unsigned int *creative_ae9_hu_att_slot(struct creative_chip *chip)
 }
 
 
-static void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
+void creative_ae9_hu_att_swap(struct creative_chip *chip, unsigned int hp)
 {
 	if (hp == chip->hu_att_for)
 		return;
@@ -993,7 +993,7 @@ static void creative_ae9_hb_windows(struct creative_chip *chip)
 }
 
 
-static int hu_vol_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
+int hu_vol_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	ui->count = 1;
@@ -1003,7 +1003,7 @@ static int hu_vol_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 }
 
 
-static int hu_vol_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_vol_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned long flags;
@@ -1015,7 +1015,7 @@ static int hu_vol_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int att = 254 - clamp_t(long, uv->value.integer.value[0], 0, 254);
@@ -1041,7 +1041,7 @@ static int hu_vol_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_mute_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_mute_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1050,7 +1050,7 @@ static int hu_mute_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_mute_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_mute_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int mute = !uv->value.integer.value[0];
@@ -1072,7 +1072,7 @@ static unsigned int mic_boost_max(struct creative_chip *chip)
 }
 
 
-static int mic_boost_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
+int mic_boost_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	ui->count = 1;
@@ -1082,7 +1082,7 @@ static int mic_boost_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 }
 
 
-static int mic_boost_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int mic_boost_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1091,7 +1091,7 @@ static int mic_boost_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int mic_boost_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int mic_boost_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = clamp_t(long, uv->value.integer.value[0], 0, mic_boost_max(chip));
@@ -1107,7 +1107,7 @@ static int mic_boost_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static void creative_ae9_mic_boost_apply(struct creative_chip *chip)
+void creative_ae9_mic_boost_apply(struct creative_chip *chip)
 {
 	u32 resp;
 
@@ -1139,7 +1139,7 @@ void creative_ae9_mic_level_apply(struct creative_chip *chip)
 }
 
 
-static int mic_level_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
+int mic_level_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	ui->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	ui->count = 1;
@@ -1149,7 +1149,7 @@ static int mic_level_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 }
 
 
-static int mic_level_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int mic_level_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1158,7 +1158,7 @@ static int mic_level_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int mic_level_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int mic_level_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = clamp_t(long, uv->value.integer.value[0], 0, 99);
@@ -1174,7 +1174,7 @@ static int mic_level_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_out_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
+int hu_out_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 {
 	static const char * const names[] = { "Speakers", "Headphones" };
 
@@ -1182,7 +1182,7 @@ static int hu_out_info(struct snd_kcontrol *kc, struct snd_ctl_elem_info *ui)
 }
 
 
-static int hu_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1196,7 +1196,7 @@ static int hu_out_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_out_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	unsigned int v = uv->value.enumerated.item[0], cur;
@@ -1236,7 +1236,7 @@ static int hu_disp_get_cur(struct creative_chip *chip)
 }
 
 
-static int hu_disp_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_disp_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1245,7 +1245,7 @@ static int hu_disp_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_disp_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_disp_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	int on = !!uv->value.integer.value[0];
@@ -1266,7 +1266,7 @@ void creative_ae9_hu_reroute_request(struct creative_chip *chip)
 }
 
 
-static int hu_plug_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_plug_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1276,7 +1276,7 @@ static int hu_plug_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_phantom_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_phantom_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	int on = !!uv->value.integer.value[0];
@@ -1314,7 +1314,7 @@ static int hu_phantom_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv
 }
 
 
-static int hu_auto_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_auto_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 
@@ -1323,7 +1323,7 @@ static int hu_auto_get(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
+int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 {
 	struct creative_chip *chip = snd_kcontrol_chip(kc);
 	bool on = !!uv->value.integer.value[0];
@@ -1339,7 +1339,7 @@ static int hu_auto_put(struct snd_kcontrol *kc, struct snd_ctl_elem_value *uv)
 }
 
 
-static void creative_ae9_hu_controls_add(struct creative_chip *chip)
+void creative_ae9_hu_controls_add(struct creative_chip *chip)
 {
 	int i;
 
@@ -1397,7 +1397,7 @@ static void creative_ae9_hu_controls_add(struct creative_chip *chip)
 }
 
 
-static void creative_ae9_hb_work(struct work_struct *work)
+void creative_ae9_hb_work(struct work_struct *work)
 {
 	struct creative_chip *chip =
 		container_of(work, struct creative_chip, hb_work.work);

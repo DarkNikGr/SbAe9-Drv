@@ -140,3 +140,13 @@ sudo modprobe snd-hda-codec-creative
 tests/zxr-acceptance.sh --with-hardware --release-pipewire
 cd ../sbc && python3 -m unittest discover -s tests -q
 ```
+
+## 7. Shared app data (verified 2026-12-06)
+
+The Commander's **25 profiles** and **35 EQ presets** are identical for
+every PCIe AE/Z product: comparing the `Settings` payload of
+`Product/<P>/Profiles/*.json` and `Product/<P>/Presets/EQ/*.json` across
+ZxR, AE9, AE7, Z, ZSE, Zx, AE5 and AE5Plus gives one identical signature
+for every file. They belong in the generic app data
+(`sbcommand/commander_data.py`), not under `cards/`; only the driver's DSP
+curve format/implementation is per family.

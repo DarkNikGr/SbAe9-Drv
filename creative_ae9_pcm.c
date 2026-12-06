@@ -45,8 +45,8 @@
 #define CREATIVE_PCM_BUF_MAX	(256 * 1024)
 
 /*
- * Playback buffer layout: most periods per buffer (2-32, as snd_hda_intel
- * allows). PipeWire sizes the buffer as periods x its default period, not
+ * Playback buffer layout: most periods per buffer (2-64, the BDL's entry
+ * limit). PipeWire sizes the buffer as periods x its default period, not
  * from the app's quantum, so with 2 an app asking for a big quantum
  * (pw-play: 4096 at 96 kHz) could get one the size of the whole buffer and
  * errors. 8 (default since 2026-11-05) lets it pick a buffer several
@@ -56,7 +56,7 @@
  */
 static unsigned int pcm_periods = 8;
 module_param(pcm_periods, uint, 0644);
-MODULE_PARM_DESC(pcm_periods, "Most playback periods per buffer, 2-32 (default 8; 2 = Windows' 48 kHz layout)");
+MODULE_PARM_DESC(pcm_periods, "Most playback periods per buffer, 2-64 (default 8; 2 = Windows' 48 kHz layout)");
 
 /* HD-Audio spec 3.3.35: after RUN is cleared, the DMA engine has stopped
  * only once RUN reads back 0. Wait up to 1 ms; log a stream that doesn't */
@@ -2676,8 +2676,18 @@ static void creative_ae9_opt_new(struct creative_chip *chip)
 /* ------------------------------------------------------------------ */
 /* Capture BDL entries. The ZxR WUH 5.1 capture needs more than 8 page
  * entries for arbitrary period layouts (e.g. 8064-byte periods split at
- * 4 KiB boundaries); 16 also keeps the AE-9 capture path working. */
+ * 4 KiB boundaries); the AE-9/AE-7 capture keeps the 8-entry ring it was
+ * tested with. */
 #define CREATIVE_CAP_BDL_MAX		64
+#define CREATIVE_CAP_BDL_DEFAULT	8
+
+/* the capture ring for this board: 64 entries for the ZxR page-split
+ * capture, 8 for the AE-9/AE-7 capture */
+static inline unsigned int creative_cap_bdl_max(const struct creative_chip *chip)
+{
+	return ae9_is_zxr(chip) ? CREATIVE_CAP_BDL_MAX :
+				  CREATIVE_CAP_BDL_DEFAULT;
+}
 
 /*
  * cap_bits: the recording's sample bits, 24 (default) or 32, as Windows'
@@ -2747,7 +2757,7 @@ static int creative_ae9_cap_open(struct snd_pcm_substream *substream)
 	runtime->hw.period_bytes_min = 1920;	/* 5 ms */
 	runtime->hw.period_bytes_max = 32 * 1024;
 	runtime->hw.periods_min = 2;
-	runtime->hw.periods_max = CREATIVE_CAP_BDL_MAX;
+	runtime->hw.periods_max = creative_cap_bdl_max(chip);
 	snd_pcm_hw_constraint_msbits(runtime, 0, 32, cap_bits_now());
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	/* whole periods (any frame count here): buffer ends as playback */
@@ -2792,7 +2802,7 @@ static int creative_ae9_cap_hw_params(struct snd_pcm_substream *substream,
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
 		return ret;
-	chip->cap_bdl_size = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
+	chip->cap_bdl_size = ae9_dma_size(chip, creative_cap_bdl_max(chip) * 16 + 128);
 	chip->cap_bdl_raw = dma_alloc_coherent(chip->dev, chip->cap_bdl_size,
 					       &dma, GFP_KERNEL);
 	if (!chip->cap_bdl_raw) {
@@ -2837,12 +2847,12 @@ static int creative_ae9_cap_prepare(struct snd_pcm_substream *substream)
 	if (creative_ae9_dead(chip))	/* the card stopped answering */
 		return -ENODEV;
 
-	if (periods > CREATIVE_CAP_BDL_MAX)
+	if (periods > creative_cap_bdl_max(chip))
 		return -EINVAL;
 	ae9_wait_hp_upload(chip);
 	creative_ae9_stream_reset(chip, base);
 
-	memset(chip->cap_bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
+	memset(chip->cap_bdl, 0, creative_cap_bdl_max(chip) * 16);
 	for (i = 0; i < periods; i++) {
 		__le64 *bdl_addr = chip->cap_bdl + i * 16;
 		__le32 *bdl_len = chip->cap_bdl + i * 16 + 8;
@@ -3161,7 +3171,7 @@ static int creative_ae9_xcap_open(struct snd_pcm_substream *substream)
 		runtime->hw.period_bytes_min = 1024;
 		runtime->hw.period_bytes_max = CREATIVE_PCM_BUF_MAX / 2;
 		runtime->hw.periods_min = 2;
-		runtime->hw.periods_max = CREATIVE_CAP_BDL_MAX;
+		runtime->hw.periods_max = creative_cap_bdl_max(chip);
 	}
 	snd_pcm_hw_constraint_msbits(runtime, 0, 32, 24);
 	snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
@@ -3203,18 +3213,18 @@ static int creative_ae9_xcap_hw_params(struct snd_pcm_substream *substream,
 	int ret;
 
 	/* The ZxR DBpro captures use the page-splitting BDL filler; reject a
-	 * layout that would need more than the 8-entry ring before touching
+	 * layout that would need more than the 64-entry ring before touching
 	 * DMA state. */
 	if (ae9_is_zxr(chip) &&
 	    creative_zxr_bdl_fill(NULL, params_period_bytes(hw_params),
 				  params_periods(hw_params), 0,
-				  CREATIVE_CAP_BDL_MAX) < 0)
+				  creative_cap_bdl_max(chip)) < 0)
 		return -EINVAL;
 	creative_ae9_xcap_bdl_free(chip, i);
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(hw_params));
 	if (ret < 0)
 		return ret;
-	st->bdl_size = ae9_dma_size(chip, CREATIVE_CAP_BDL_MAX * 16 + 128);
+	st->bdl_size = ae9_dma_size(chip, creative_cap_bdl_max(chip) * 16 + 128);
 	st->bdl_raw = dma_alloc_coherent(chip->dev, st->bdl_size, &st->bdl_dma,
 					 GFP_KERNEL);
 	if (!st->bdl_raw) {
@@ -3340,7 +3350,7 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	if (creative_ae9_dead(chip))	/* the card stopped answering */
 		return -ENODEV;
 
-	if (periods > CREATIVE_CAP_BDL_MAX)
+	if (periods > creative_cap_bdl_max(chip))
 		return -EINVAL;
 	if (ae9_is_zxr(chip)) {
 		err = ae9_xcap_zxr_setup(chip, x);
@@ -3376,10 +3386,10 @@ static int creative_ae9_xcap_prepare(struct snd_pcm_substream *substream)
 	}
 	creative_ae9_stream_reset(chip, base);
 
-	memset(st->bdl, 0, CREATIVE_CAP_BDL_MAX * 16);
+	memset(st->bdl, 0, creative_cap_bdl_max(chip) * 16);
 	if (ae9_is_zxr(chip)) {
 		int n = creative_zxr_bdl_fill(st->bdl, period, periods, addr,
-					      CREATIVE_CAP_BDL_MAX);
+					      creative_cap_bdl_max(chip));
 
 		if (n < 0)
 			return -EINVAL;
@@ -3625,7 +3635,7 @@ int creative_ae9_xcap_new_device(struct creative_chip *chip, unsigned int i,
 {
 	const struct ae9_xcap *x = ae9_xcap_desc(chip, i);
 	size_t buf = ae9_is_zxr(chip) ?
-		     CREATIVE_CAP_BDL_MAX * SZ_4K : CREATIVE_PCM_BUF_MAX;
+		     creative_cap_bdl_max(chip) * SZ_4K : CREATIVE_PCM_BUF_MAX;
 	struct snd_pcm *pcm;
 	int ret;
 

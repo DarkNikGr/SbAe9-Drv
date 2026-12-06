@@ -161,9 +161,12 @@ is on `main`; it is not a tagged release yet. The fork reports version
   used to drive GPIO pins 5, 2 and 3 low, then pin 0 low and high, around
   a Direct 96↔192 kHz change. No capture backs that sequence, and pin 0
   is a live card line, so the driver could toggle an undocumented output
-  with unknown side effects. It now writes only the converter rate and
-  clock source. Direct 96↔192 kHz measured working without the pulse:
-  2038 ms for the run and a 1 kHz loopback magnitude of about 70M.
+  with unknown side effects. It now writes the converter rate, the clock
+  source and the INF's 192KSR range-select pin 4 (`0x104` at 192 kHz,
+  `0x004` at 96 kHz). The reset pulse is gone, but the pin-4 write is
+  still taken from the INF and has not been A/B'd on the card. Direct
+  96↔192 kHz was measured working without the pulse: 2038 ms for the run
+  and a 1 kHz loopback magnitude of about 70M.
 - **Line In is mute-only, not a volume control.** ADC `0x08`'s input amp
   accepts 0..23 in 0.75 dB steps and reads back, but the captured level is
   bit-identical at every step: on this board the amp is not in the DBpro

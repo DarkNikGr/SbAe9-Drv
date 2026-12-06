@@ -622,8 +622,8 @@ ddl_remove() {
 # /usr/lib/modules-load.d: loaded by udev alone, the DSP's first start
 # failed on 11 of 26 cold boots (0.10.1). A source install missed it until
 # 0.12.10 (arkhodakov, PR #3). An existing file is left alone, also one
-# toggle-ae9-mode.sh parked (.off-vfio) or masked (-> /dev/null); --remove
-# deletes it only while it is still ours.
+# an older pre-refactor helper parked (.off-vfio) or masked (-> /dev/null);
+# --remove deletes it only while it is still ours.
 early_install() {
 	if [ -e "$ML" ] || [ -L "$ML" ] || [ -e "$ML.off-vfio" ]; then
 		echo "early load: $ML already there (left as it is)"

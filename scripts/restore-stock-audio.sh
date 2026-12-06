@@ -19,7 +19,7 @@
 #   /etc/modprobe.d/ae0-z-override.conf, its PipeWire rule/profile and the
 #   staged files under /usr/share/creative-ae9/z/
 # plus older file names from earlier versions of this project, and the
-# "*.off-vfio" copies scripts/toggle-ae9-mode.sh sets aside. Then clears an
+# "*.off-vfio" copies that the old pre-refactor helper set aside. Then clears an
 # AE-7's driver_override (not a parked one's), runs depmod, rebuilds the
 # initramfs and checks nothing of ours is left.
 #

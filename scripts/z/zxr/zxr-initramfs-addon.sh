@@ -1,6 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build a standalone initramfs-tools addon for one experimental boot.
+# HISTORICAL: one-shot initramfs-tools addon for an experimental boot.
+# The early-probe helper and the `zxr` module parameter it relied on were
+# removed in the refactor (see docs/dev/reverse/05aa-removed-flags.md).
+# The script is kept as a record; it refuses to build an addon now.
 set -euo pipefail
 
 if (( $# != 5 )); then
@@ -13,7 +16,15 @@ module=$(realpath -e -- "$3")
 firmware=$(realpath -e -- "$4")
 output=$(realpath -m -- "$5")
 scripts=$(dirname -- "$(realpath -- "$0")")
+probe="$scripts/zxr-early-probe.sh"
 driver=snd-hda-codec-creative
+
+if [[ ! -x $probe ]]; then
+	echo "zxr-initramfs-addon: historical addon; zxr-early-probe.sh and" >&2
+	echo "the 'zxr' module parameter are not in this tree. Use the" >&2
+	echo "persistent udev/modprobe recipe in docs/ZXR.md instead." >&2
+	exit 1
+fi
 
 [[ $(modinfo -F vermagic "$module") == "$kernel "* ]]
 [[ $(modinfo -F depends "$module") == snd,snd-pcm,snd-hda-core ]]
@@ -38,7 +49,7 @@ install -d -m 0755 "$overlay/zxr-acm" "$overlay/scripts/init-top" \
 	printf '/zxr-acm/probe || true\n'
 	cat "$order"
 } > "$overlay/scripts/init-top/ORDER"
-install -m 0755 "$scripts/z/zxr/zxr-early-probe.sh" "$overlay/zxr-acm/probe"
+install -m 0755 "$probe" "$overlay/zxr-acm/probe"
 tree="$overlay/zxr-acm"
 modules="$tree/lib/modules/$kernel"
 install -d "$modules"

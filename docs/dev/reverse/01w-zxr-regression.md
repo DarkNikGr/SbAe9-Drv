@@ -11,10 +11,10 @@ run did not write the udev restore rule.
 |---|---|
 | Acceptance HEAD | `1fee56e2d2e912ade60a1dd0c35237c69826176f` — *docs: add R5 call-site verification and R3 remainder/PASS plan* (committed 2026-12-06 23:22:17 +0200) |
 | Tree HEAD after the run | `8d54416c85efc1847bff83b5bdf9fe39fc6343df`; intervening commits `6f32cf5`, `8d54416` touch `docs/` only |
-| Driver/tests delta | `git diff --name-only 1fee56e..HEAD` lists only `docs/` and `docs/dev/reverse/`; `tests/` and the driver sources are unchanged |
+| Driver/tests delta | `git diff --name-only 1fee56e..HEAD` lists only `docs/` and `docs/dev/reverse/`; the committed `tests/` and driver sources are unchanged |
 | Module at acceptance | `snd_hda_codec_creative` `0.14.0-zxr`, **srcversion `003B23E99BF496A0A37AFB9`**, vermagic `7.3.6-200.fc44.x86_64 SMP preempt mod_unload` |
-| Module file at acceptance | `/lib/modules/7.3.6-200.fc44.x86_64/extra/snd-hda-codec-creative.ko.xz`, installed 23:11; the checkout's local build then had the same srcversion |
-| Module bind | loaded 23:13:32–23:13:44, i.e. before the acceptance window; the driver sources were last written at 23:11, and no driver commit landed between that build and the run |
+| Module file at acceptance | `/lib/modules/7.3.6-200.fc44.x86_64/extra/snd-hda-codec-creative.ko.xz`, installed 23:11; the local build measured at that time had the same srcversion |
+| Module bind | loaded 23:13:32–23:13:44, i.e. before the acceptance window |
 | Card | `ZxR` = hw 3, PCI `0000:30:00.0`, HDA id `ZxR`; AE-9 is separate card 2 and was never addressed |
 | Run window | 2026-12-06 23:23:36–23:25:44 +0200 (rc file written 23:25:44) |
 | Artifacts | `/tmp/zxr-regression/acceptance.log`, `acceptance.rc`; per-step logs `/tmp/zxr-acceptance.NJoHH6/01..11-*.log` |

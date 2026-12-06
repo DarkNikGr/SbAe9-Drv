@@ -161,19 +161,18 @@ bound Z-family card is present).
 
 ## Opt-in hand-over (after Z support lands)
 
-The driver in this tree still refuses `0x0025`; it does not advertise the
-`z_family` option. The helper therefore refuses and changes nothing, and the
-in-tree `snd_hda_intel` + `ca0132` path keeps the card. It never unloads,
-unbinds or blacklists that driver.
+The driver in this tree still refuses `0x0025`, although the module now
+advertises `z_family` (C8a accepts only ZxR and Z SE). The helper’s guard
+checks only the option, so it can install an override for a card the probe
+refuses. **Do not enable Zx** until the probe opens `0025`; keep the in-tree
+`snd_hda_intel` + `ca0132` fallback.
 
 ```sh
-scripts/z/z-enable --card zx --dry-run   # read-only; says the real run would refuse
 scripts/z/z-enable --status
+scripts/z/z-enable --card zx --dry-run
 
-# after a driver build with z_family support is installed
-sudo scripts/z/z-enable --card zx
-sudo reboot
-scripts/z/z-enable --status
+# enable only after the probe accepts 0025
+# sudo scripts/z/z-enable --card zx
 ```
 
 `--card zx` writes only subsystem `0x0025` into the generated
@@ -223,14 +222,13 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | `cards/z/z/z.c` | shared Z3 quirks; no Zx-specific ACM code yet |
 | `cards/z/zx/zx.c` | **planned**; ACM/front-panel/jack quirks |
 | `cards/z/zx/` | **not created** |
-| Probe/bring-up | not bound; current non-ZxR path is the AE path |
+| Probe/bring-up | not bound; C8a opens only Z SE (`0028`), so Zx remains refused |
 | PCM/FX/capture | family code not yet wired for Zx |
 | Tests | smoke/controls/config scripts exist; Zx card not available here |
 
 The current descriptor is in `cards/z/z_cards.c`; the family include order is
-`cards/z/z_family.c`. The current probe still uses `creative_is_zxr()` and
-routes non-ZxR cards through `ae_controls_add()`/AE FX, so Zx is **not**
-supported despite the descriptor.
+`cards/z/z_family.c`. The current probe accepts ZxR and (with `z_family=1`)
+Z SE only; Zx is **not** supported despite the descriptor.
 
 ## Unknowns
 

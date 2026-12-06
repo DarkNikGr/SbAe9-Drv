@@ -27,7 +27,8 @@ driver; only `0033` is `"ZxR"`. Z SE is new in the 2020 INF (absent from the
 **Status: scaffolding.** The ZxR is the verified Z-family card in this tree.
 The Z / Zx / Z SE entries exist so the family layout is explicit; a card is
 not claimed as supported until it has its own bring-up, controls and tests.
-If you have one of these cards, reports are welcome.
+The current probe accepts ZxR and, with `z_family=1`, Z SE; Z and Zx are
+still refused.
 
 ## Implementation status
 
@@ -53,23 +54,21 @@ tests/z-family-smoke.sh
 
 ## Opt-in hand-over (after Z support lands)
 
-The Z/Zx/Z SE files in `config/z/z/` are staged, but the driver in this tree
-does **not** advertise the `z_family` module option yet. Until it does, keep
-the in-tree `snd_hda_intel` + `ca0132` fallback: the helper below refuses,
-changes nothing and never unloads, unbinds or blacklists that driver.
+The Z/Zx/Z SE files in `config/z/z/` are staged. C8a added the
+`z_family` option, but the probe accepts only ZxR and Z SE; Z/Zx are still
+refused. The helper’s guard checks only whether `z_family` exists, so it can
+now install an override for a card the probe refuses. **Do not enable Z or
+Zx** until the probe opens their IDs; keep the in-tree `snd_hda_intel` +
+`ca0132` fallback.
 
-Use the helper from the source tree (it is not installed by
-`scripts/dkms-install.sh` yet):
+Use `--status` read-only; `--card z --dry-run` only previews the hand-over.
 
 ```sh
-# read-only preview; this tree prints that the real command would refuse
+scripts/z/z-enable --status
 scripts/z/z-enable --card z --dry-run
-scripts/z/z-enable --status
 
-# after a driver build with z_family support is installed
-sudo scripts/z/z-enable --card z
-sudo reboot
-scripts/z/z-enable --status
+# enable only after the probe accepts 0023/0024/0027
+# sudo scripts/z/z-enable --card z
 ```
 
 `--card z` writes only the Z subsystems (`0x0023`, `0x0024`, `0x0027`).

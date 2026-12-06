@@ -1,155 +1,159 @@
 # Z-family readiness
 
 Status: evidence dashboard, 2026-12-06. Read-only on driver source; no QEMU.
-Basis: `sb-refactor` at `f9cca61` (`docs: add the Z SE probe matrix and
-status`). Later uncommitted C6/C7 work in the working tree is **not**
-counted here until it lands and passes the gates.
+Basis: `sb-refactor` at `1399292` (`z: move verbs and volume/master into
+cards/z/z_core.c (C7a)`).
 
-This page is the single readiness view for the Z family. It separates
-**implemented/verified** from **planned/pending** and names the exact next
-step for each card. Do not treat descriptors, plans or build-only stubs as
-support.
+This page separates **implemented/verified** from **planned/pending**. A
+descriptor, a plan, a stub or a clean build is not support.
 
-## 1. Per-card matrix
+## 1. Current state
 
-| Card | PCI / codec | State | Current evidence | Blocking item |
-| --- | --- | --- | --- | --- |
-| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | build passes; `z-family-smoke.sh` PASS on the installed ZxR (74 controls, 48 kHz playback, 4 capture devices); full ZxR acceptance last recorded 288 PASS at `9b484f9` | no code blocker; rerun full acceptance after C3/C4 before release |
-| **Z SE** | `0012:0028` / `11020028` | **build-only skeleton** | `cards/z/zse/zse.c` compiles; all ops return `-EOPNOTSUPP`; `tests/z-family-probe.sh` SKIP (no Z SE card) | C5–C8 + root opt-in + S1–S4 |
-| **Z** | `0012:0023/0024/0027` / `11020023/24/27` | **pending** | descriptor/board data only; no bind | C5–C8; fix `creative_board_z` descriptor per subsystem; per-ID tests |
-| **Zx** | `0012:0025` / `11020025` | **pending** | descriptor/board data only; no bind | C5–C8; ACM/front-panel/jack mapping; profile variant |
-
-“Implemented” means code is present and has run on that card. “Pending”
-means the family engine is partially there but the card is still refused.
-“Blocked” means a missing prerequisite (C5–C8/root opt-in) or unverified
-hardware behavior.
-
-Current commits relevant to this matrix: `934b06c` (C1b state), `d095ec4`
-(C2 firmware), `9b484f9` (type-verbs), `584bd57` (type-verbs to
-`z_seq.c`), `4fddf9b` (route/BAR2/GPIO hooks), `e9139c0` (C3 InFX),
-`077d3bc` (C4 OutFX), `da45c0f` (Z SE build-only skeleton), `f9cca61`
-(this documentation state).
-
-| Card | Commits affecting it | Still missing |
+| Area | Commit | State |
 | --- | --- | --- |
-| ZxR | C1b, C2, type-verbs, route, C3, C4 | C5–C8 regression/full acceptance |
-| Z SE | descriptor `3e234be`/`04c`; skeleton `da45c0f` | C5–C8, probe patch, S1–S4 |
-| Z | descriptor/data `3e234be`/`04c` | C5–C8, per-subsystem board selection |
-| Zx | descriptor/data `3e234be`/`04c` | C5–C8, ACM/FP mapping |
+| Z family contract/caps/data | `3e234be`, `6d60386` | descriptor/board data present |
+| C1b state split | `934b06c` | `z_state` + card `zxr_state` |
+| C2 firmware | `d095ec4` | `z_dsp.c`; builds/works on ZxR |
+| Type verbs | `9b484f9`, `584bd57` | 37/20-dword tables in `z_seq.c` |
+| Route/BAR2/GPIO hooks | `4fddf9b` | `cards/z/z/z_route.c` |
+| C3 InFX | `e9139c0` | `cards/z/z_fx.c` |
+| C4 OutFX | `077d3bc` | OutFX in `z_fx.c` |
+| C6a seq prefix | `eeeb096` | verbs/param/PLL/init prefix in `z_seq.c` |
+| C6b1 seq helpers | `9303988` | stream/SCP/monitor/InFX helpers in `z_seq.c` |
+| C7a core verbs/volume | `1399292` | `cards/z/z_core.c` verbs + master volume/switch |
+| C8a opt-in/select | `4622b3a` | `z_family`, Z SE board selection, codec path |
+| z-enable helper | `fe412d2` | opt-in helper; status works |
+| Z SE skeleton | `da45c0f` (updated C8a) | ops stubs return `-EOPNOTSUPP` |
+| Probe test | `279c109` (`5n`) | `tests/z-family-probe.sh` |
 
-## 2. Feature matrix
+Still missing: **C5** (`z_pcm.c`), **C6c** (rest of `zxr_seq.c`), **C7b**
+(rest of `zxr_core.c`), **C8b/C8c** (real Z SE ops/PCM/controls and probe
+hardening). The current Z SE override path selects the board, reaches
+`zse_bringup()`, and fails with `-EOPNOTSUPP`; no ALSA card is created.
+
+## 2. Per-card matrix
+
+| Card | PCI / codec | State | Evidence | Blocking item |
+| --- | --- | --- | --- | --- |
+| **ZxR** | `0012:0033` / `11020033` (+ DBpro `003F`) | **implemented, regression baseline** | build passes; `z-family-smoke.sh` PASS (74 controls, 48 kHz playback, 4 capture devices); full acceptance 288 PASS recorded at `9b484f9`, not rerun after C3/C4/C6/C7 | no code blocker; rerun full acceptance |
+| **Z SE** | `0012:0028` / `11020028` | **probe entry only, skeleton** | `z_family=1` + override reaches `zse_bringup`; stub logs “bring-up not implemented” and returns `-EOPNOTSUPP`; no card/PCM; probe test SKIP without hardware | C5, C6c, C7b, C8b/c |
+| **Z** | `0012:0023/0024/0027` / `11020023/24/27` | **refused, pending** | descriptors/board data only; `z_pci_match` accepts only ZxR and Z SE | C5–C8, Z open, per-subsystem descriptor/board, tests |
+| **Zx** | `0012:0025` / `11020025` | **refused, pending** | descriptors/board data only; no ACM code | C5–C8, Z/Zx open, ACM/front-panel, tests |
+
+Z SE has no DBpro, 600 Ω, Direct (until proven) or ACM. Z has no ACM/DBpro.
+Zx adds the ACM/front-panel bundle. ZxR retains DBpro/I2S/600 Ω/Direct.
+
+## 3. Feature matrix
 
 | Area | ZxR | Z | Zx | Z SE |
 | --- | --- | --- | --- | --- |
-| PCI/codec descriptor | done | done | done | done |
-| Board object/ops | old ZxR path + `zxr_ops` | `creative_board_z` no ops | `creative_board_zx` no ops | `zse_ops` stubs |
-| Probe/bring-up | implemented | blocked | blocked | skeleton only |
+| Identity/descriptor | done | done | done | done |
+| Board object/ops | old ZxR path + `zxr_ops` | no ops | no ops | `zse_ops` stubs |
+| Root selection | ZxR path | refused | refused | `z_family` + `0028` select; stub fails |
+| Bring-up | implemented | blocked | blocked | stub |
 | PCM 0 | implemented | blocked | blocked | stub |
-| PCM 2/3/4 | implemented (DBpro 3/4/6; WUH 2) | blocked | blocked | stub |
-| Master volume/switch | implemented | blocked | blocked | stub |
-| Full mixer (82 controls) | implemented (74 scontrols observed; output select etc.) | blocked | blocked | blocked |
-| Output select/relay | implemented (ZxR) | pending | pending | pending |
-| InFX/OutFX | implemented | family code exists, not wired | family code exists, not wired | family code exists, not wired |
-| Capture/mic/WUH | implemented | blocked | blocked | blocked |
-| Optical/DDL | implemented (DBpro) | pending (main codec) | pending (main codec) | pending (main codec) |
+| PCM 2/3/4 | implemented (ZxR map) | blocked | blocked | stub |
+| Master volume/switch | implemented (C7a) | code present, not wired | code present, not wired | stub |
+| Full mixer | implemented (74 observed) | blocked | blocked | blocked |
+| InFX/OutFX | moved to `z_fx.c` | code present, not wired | code present, not wired | code present, not wired |
+| Capture/WUH | implemented | blocked | blocked | blocked |
+| Optical/DDL | implemented (DBpro) | pending (main) | pending (main) | pending (main) |
 | Suspend/reload | implemented for ZxR | blocked | blocked | blocked |
-| Config/udev/profile | ZxR active wiring | dormant source files | dormant source files | dormant source files |
-| Probe test | ZxR smoke PASS | probe SKIP | probe SKIP | probe SKIP |
+| Config/udev | ZxR active wiring | source dormant | source dormant | source dormant; z-enable works but unsafe |
+| Probe test | smoke PASS | probe SKIP | probe SKIP | probe SKIP |
 
-Z SE has no DBpro, no 600 Ω, no Direct (until proven), and no ACM bundle.
-Z has no ACM/DBpro; Zx adds the ACM/front-panel bundle. ZxR keeps its DBpro,
-I2S DAC, 600 Ω relay and Direct path.
+## 4. Exact remaining steps
 
-## 3. Exact remaining steps
+### 4.1 Next five commits to the first Z SE probe
 
-### 3.1 Shared prerequisites (C5–C8)
-
-These unlock all Z/Zx/Z SE cards. Each step ends with `make -j4` and the
-ZxR acceptance gate (see §4).
+Each ends with `make -j4` and a gate; the ZxR gate is
+`tests/zxr-acceptance.sh --with-hardware --release-pipewire` plus SBC/
+AudioMon.
 
 1. **C5 — PCM family file**
-   - Target: new `cards/z/z_pcm.c`; family ranges from
-     `cards/z/zxr/zxr_pcm.c:9-81,87-173,175-341,343-419,424-564,581-893,
-     895-934,1044-1078` (05j).
-   - Add `struct z_pcm_profile` in `z.h`, `z_card_desc.pcm`, `z_pcm_init_base()`.
+   - Create `cards/z/z_pcm.c`; move `zxr_pcm.c:9-81,87-173,175-341,
+     343-419,424-564,581-893,895-934,1044-1078` (05j).
+   - Add `struct z_pcm_profile` + `z_card_desc.pcm`; Z default PCM 0/2/3/4;
+     ZxR profile 1/2/3/4/5/6.
    - Keep DBpro/optical in `zxr_pcm.c`; `common/pcm.c:3923` includes
-     `z_pcm.c`, which includes `zxr/zxr_pcm.c` at the end.
+     `z_pcm.c`, which includes `zxr/zxr_pcm.c`.
    - Gate: ZxR PCM map unchanged; full acceptance.
-2. **C6 — sequence family file**
-   - Target: `cards/z/z_seq.c`; move type-verbs, identify/prepare,
-     pin-config applier and route helpers from `zxr_seq.c`; card output
-     router/Direct/DBpro line-in/PMR1 remain card.
-   - Gate: ZxR bring-up and routes unchanged.
-3. **C7 — core family file**
-   - Target: `cards/z/z_core.c`; move verb/volume/jack/debugfs/output
-     state machine and minimal `z_master_controls_add()`; 600 Ω/Direct/
-     DBpro/line-in remain card.
-   - Gate: 74 observed ZxR scontrols unchanged; full acceptance.
-4. **C8 — bring-up and board ops**
-   - Target: family `z_bringup_minimal`/identify helpers and root ops
-     dispatch; `z_family` module parameter (default 0); Z SE board ops;
-     root selection before the AE-9 fallback; conditional
-     `pci_set_master`.
-   - Gate: ZxR acceptance; Z SE S0 refusal still works when off.
+2. **C6c — finish sequence extraction + identify/prepare**
+   - Move remaining family functions from `zxr_seq.c` (prepare_codec,
+     capture/mic, route init/processed route, playback route/refs) to
+     `z_seq.c`; leave output router, Direct, DBpro line-in, PMR1 in card.
+   - Add `z_identify_codec(chip, ssid, tag)` and
+     `z_prepare_codec_min(chip)` using the descriptor pins/PMR1.
+   - Gate: ZxR bring-up, routes, capture; full acceptance.
+3. **C7b — finish core + master controls**
+   - Move remaining family core functions from `zxr_core.c` (jack,
+     bind/unbind, output state machine, debugfs, monitor, capture
+     controls) to `z_core.c`; leave Direct/600 Ω/DBpro/identify in card.
+   - Add `z_master_controls_add(chip)` (Master Volume/Switch only).
+   - Gate: 74 ZxR scontrols unchanged; full acceptance.
+4. **C8b — real Z SE bring-up/PCM0/controls**
+   - Replace `zse_*` stubs:
+     `zse_identify` (vendor `0x11020011`, SSID `0x11020028`),
+     `zse_bringup` (reset → STATESTS → `pci_set_master` → type verbs →
+     CORB → identify → `z_load_firmware` → Z SE pin config → stop),
+     `zse_pcm_init` → `z_pcm_init_base` (PCM 0 only),
+     `zse_controls_add` → `z_master_controls_add`.
+   - No DBpro/optical/capture/Direct/FX.
+   - Gate: S1 (05m) with a Z SE card: override + `z_family=1`, codec
+     `11020028`, PCM 0 48 kHz, Master volume/mute, no AE controls.
+5. **C8c — probe hardening and opt-in safety**
+   - Codec-SSID mismatch returns `-ENODEV` before `snd_card_new`; no AE
+     fallback; IRQ/debugfs policy for the minimal card; `z-enable` must
+     refuse until a probe-readiness marker/version exists, not merely
+     because `z_family` is advertised.
+   - Gate: S1 + S2 (10 reloads/suspend), ZxR acceptance, probe script
+     PASS; then docs can move Z SE from scaffolding to experimental.
 
-### 3.2 Z SE
+### 4.2 Z SE after the probe
 
-1. Replace `cards/z/zse/zse.c` stubs with:
-   - `zse_identify` → read vendor `0x11020011`, SSID `0x11020028`;
-   - `zse_bringup` → reset → STATESTS → `pci_set_master` → type verbs →
-     CORB → identify → `z_load_firmware` → Z SE pin config → stop;
-   - `zse_pcm_init` → `z_pcm_init_base()` (PCM 0 only);
-   - `zse_controls_add` → `z_master_controls_add()` only;
-   - `zse_shutdown` → family shutdown, no ZxR routes.
-2. Add `z_family` opt-in and root selection for `0028` only; no id_table
-   entry; codec mismatch returns `-ENODEV` before `snd_card_new`.
-3. Run S1–S2 (05m): override probe, PCM 0 48 kHz, Master volume/mute,
-   10 reloads, suspend/resume.
-4. Add PCM 2/3/4 and run S3; then activate `creative-z.conf` +
-   `89-z-pipewire.rules` (S4). Keep `00-z`/`ae0-z` inactive.
-5. Only after S1–S4 pass: mark Z SE experimental/opt-in in
+1. S3: add PCM 2/3/4 (WUH, main-codec optical in/out); verify 48 kHz WUH,
+   2 ch (6-ch WUH remains `[?]`).
+2. S4: activate `creative-z.conf` + `89-z-pipewire.rules`; keep `00-z`/
+   `ae0-z` opt-in.
+3. Only after S1–S4, mark Z SE experimental/opt-in in
    `docs/cards/ZSE.md`.
 
-### 3.3 Z
+### 4.3 Z
 
-1. After Z SE passes, reuse the family path, but fix
-   `creative_board_z`: it points at `z_cards[0]` (0023) only; 0024/0027
-   need their own descriptor/board selection (05d §2.2).
-2. Test each subsystem ID separately with the S1–S4 ladder. 0027 uses the
-   inherited pin map; no ACM/DBpro.
-3. Confirm 5.1/192, optical 3/4 and WUH before enabling all three IDs.
+1. After Z SE passes: add Z to `z_pci_match`/lookup (0023/0024/0027) and
+   fix `creative_board_z` selecting only `z_cards[0]`; 0024/0027 need
+   their own descriptor/board.
+2. Run S1–S4 per subsystem; 0027 uses inherited pin map. No ACM/DBpro.
+3. Verify 5.1/192, optical 3/4, WUH before enabling all three IDs.
 
-### 3.4 Zx
+### 4.4 Zx
 
-1. Z path plus `Z_CAP_FRONT_PANEL`: ACM output/mic, `Output Select`
-   Headphones/Speakers, optional `Headphone Jack`, front-panel detect.
-2. No 600 Ω, no DBpro, no Direct until proven.
-3. Add a Zx profile only if the ACM changes `creative-z.conf` mappings;
-   otherwise share Z.
-4. Test with the ACM attached; S1–S4 plus jack/knob.
+1. Z path plus ACM: `Output Select` Headphones/Speakers, ACM mic/HP,
+   optional `Headphone Jack`, front-panel detect.
+2. Add Zx profile only if ACM changes mappings; otherwise share Z.
+3. No 600 Ω/DBpro/Direct until proven. Run S1–S4 with ACM attached.
 
-### 3.5 ZxR
+### 4.5 ZxR
 
-- Keep the existing path as the regression baseline.
-- C3/C4 moved InFX/OutFX; rerun full acceptance after C5–C8.
-- Do not move ZxR DBpro/600 Ω/Direct/line-in into family code until a Z
-  card needs the same behavior and it is proven.
+- Keep as regression baseline; rerun full acceptance after C5–C8.
+- Do not move DBpro/600 Ω/Direct/line-in into family without a Z need and
+  hardware proof.
 
-## 4. Gates and evidence
-
-### Current evidence (this tree, `f9cca61`)
+## 5. Evidence log (this tree)
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Build | `make -j4` | PASS (clean module link) |
+| Build | `make -j4` | PASS; module `0.14.0-zxr` built |
 | Probe test | `tests/z-family-probe.sh` | SKIP 77: no Z/Zx/Z SE card; ZxR ignored |
-| Smoke | `tests/z-family-smoke.sh` | PASS on installed ZxR: 74 controls, 48 kHz stereo, capture PCM 0, 4 capture devices |
+| Smoke | `tests/z-family-smoke.sh` | PASS on installed ZxR: 74 controls, 48 kHz playback, capture PCM 0, 4 capture devices |
 | Controls checker | `tests/z-family-controls.sh` | SKIP 77: no Z/Zx/Z SE card |
 | Config checker | `tests/z-family-config.sh` | SKIP 77: no Z/Zx/Z SE card |
-| ZxR acceptance | `tests/zxr-acceptance.sh` | **not rerun here**; last recorded 288 PASS at `9b484f9` |
-| Z SE skeleton | build-only | compiles; no root path; ops `-EOPNOTSUPP` |
+| Opt-in status | `scripts/z/z-enable --status` | `z_family support: yes`; no active opt-in; no Z/Zx/Z SE card |
+| Opt-in dry-run | `scripts/z/z-enable --card zse --dry-run` | refuses here because an AE-9 fallback file would win; a Z-only machine would proceed |
+| ZxR acceptance | `tests/zxr-acceptance.sh` | not rerun; last recorded 288 PASS at `9b484f9` |
+| Z SE override | code path | selects board, `zse_bringup` returns `-EOPNOTSUPP`; no card |
 
-### Gate for each extraction
+Gates:
 
 ```sh
 make -j4
@@ -158,43 +162,39 @@ cd ../sbc && python3 -m unittest discover -s tests -q
 cd ../audiomon && python3 -m unittest discover -s tests -q
 ```
 
-Expected baseline: 288 PASS / 0 FAIL, SBC 612, AudioMon 149 (or the
-current documented count). A new Z card must PASS its own S1–S4 matrix
-before promotion.
+Expected baseline: 288 PASS / 0 FAIL, SBC 612, AudioMon 149 (or current
+documented count). A Z card must PASS its S1–S4 matrix before promotion.
 
-### Unverified
+Unverified: full ZxR acceptance after C3/C4/C6/C7; Z SE S1–S4; Z/Zx card
+runs; optical pin, PCM 5, 6-ch WUH, Direct, rear jack, LED; `04g` absent
+(use 04c/04d/04e/04f).
 
-- Full ZxR acceptance after C3/C4/C5–C8 (288 is historical).
-- Z SE S1–S4: no card/hardware run; PCM map and controls are targets.
-- Z/Zx: no card runs; descriptor selection and ACM/FP mapping unverified.
-- Optical pin `0x0c` vs `0x0d`, PCM 5, 6-ch WUH, Direct, rear jack, LED.
-- `04g-*.md` is absent; the data source remains 04c/04d/04e/04f.
+## 6. Docs status updates
 
-## 5. Docs updates
+- `docs/cards/ZSE.md`: still **scaffolding**. Verified additions:
+  `cards/z/zse/zse.c` exists; C8a root opt-in selects `0028`; overridden
+  probe reaches `zse_bringup` and returns `-EOPNOTSUPP`; no card/PCM.
+  Do not say “driver still refuses 0x0028” (it now selects it with
+  `z_family=1`); do not claim support.
+- `docs/cards/Z.md` / `Zx.md`: still **scaffolding/pending**; C8a accepts
+  only `0028`, so Z/Zx remain refused. No feature claims.
+- `docs/cards/ZxR.md`: keep supported/experimental; update only after a
+  full acceptance run.
+- `scripts/z/z-enable`: safe for `--status`; **do not enable** Z SE until
+  C8c, because the current module advertises `z_family` but the probe
+  stub cannot create a card. This is a readiness risk, not a support
+  claim.
 
-`docs/cards/ZSE.md`:
-- Status stays **scaffolding** until S1–S2; it now notes the build-only
-  `cards/z/zse/zse.c` skeleton (ops stubs, not bound).
-- Code/status rows mark `cards/z/zse/` and `zse.c` as **present,
-  build-only**; probe/PCM/FX still pending.
-- Add a link to this page.
+## 7. Sources
 
-`docs/cards/Z.md` / `Zx.md`: keep “scaffolding”; no code is verified for
-those cards. Update only after their S1–S4 runs.
-
-`docs/cards/ZxR.md`: keep supported/experimental status; update only if a
-full acceptance run changes the evidence.
-
-## 6. Sources
-
-- `05m-zse-matrix.md` S0–S4 and expected results; `05n-probe-test.md`
-  script usage.
-- `05g-next-extraction.md` C5–C8; `05j-c5-pcm.md` C5; `05k-zse-probe.md`
-  probe; `05l-zse-skeleton.md` build-only board.
-- Current code: `cards/z/zse/zse.c`, `cards/z/z_family.c`,
-  `cards/z/z_cards.c`, `cards/z/z.h`, `cards/z/z_fx.c`,
-  `cards/z/z_seq.c`, `cards/z/z_dsp.c`, `cards/z/zxr/*`.
-- Root: `creative_core.c:354-362,3896-3970`; board ops
-  `cards/common/creative_board.h:70-140`.
-- Config: `config/z/z/*`; tests: `tests/z-family-{smoke,probe,controls,
-  config}.sh`; acceptance `tests/zxr-acceptance.sh`.
+- Commits: `1399292`, `4622b3a`, `fe412d2`, `9303988`, `eeeb096`,
+  `279c109`, `e9139c0`, `077d3bc`, `da45c0f`, `9b484f9`, `934b06c`,
+  `d095ec4`.
+- Root: `creative_core.c:81-88,316-390,3910-3990,4040-4220`.
+- Code: `cards/z/z_core.c`, `z_seq.c`, `z_fx.c`, `z_dsp.c`,
+  `zse/zse.c`, `zxr/*`; `cards/common/creative_board.h`.
+- Tests: `tests/z-family-{probe,smoke,controls,config}.sh`; ZxR
+  acceptance.
+- Plans: `05m-zse-matrix.md`, `05n-probe-test.md`,
+  `05j-c5-pcm.md`, `05g-next-extraction.md`, `05k-zse-probe.md`,
+  `05l-zse-skeleton.md`.

@@ -2,8 +2,8 @@
 
 Status: **scaffolding**. The Z SE is the 2020-new Z3-family card (Z / Zx /
 Z SE); it has no ACM and adds the 33-file SpeakerEq model list and 11
-microphone-EQ presets. A build-only `cards/z/zse/zse.c` skeleton exists
-(ops stubs return `-EOPNOTSUPP`), but it is not bound by
+microphone-EQ presets. A probe skeleton `cards/z/zse/zse.c` exists
+(`zse_bringup` returns `-EOPNOTSUPP`); it is not supported by
 `snd-hda-codec-creative`; do not treat the current tree as Z SE support.
 Readiness: [READINESS.md](../dev/reverse/READINESS.md).
 
@@ -173,21 +173,19 @@ Tests: [z-family-config.sh](../../tests/z-family-config.sh) and
 [z-family-controls.sh](../../tests/z-family-controls.sh); both skip until a
 bound Z-family card is present.
 
-## Opt-in hand-over (after Z support lands)
+## Opt-in hand-over (probe path, not support)
 
-The driver in this tree still refuses `0x0028`; it does not advertise the
-`z_family` option. The helper refuses and changes nothing, and the in-tree
-`snd_hda_intel` + `ca0132` path keeps the card. It never unloads, unbinds or
-blacklists that driver.
+The module advertises `z_family` (C8a), but the Z SE probe is not complete:
+with `z_family=1` and a `0028` driver_override, the probe selects
+`creative_board_zse` and reaches `zse_bringup()`, which still returns
+`-EOPNOTSUPP`. No ALSA card/PCM is created. Do **not** enable the hand-over
+yet; the current `z-enable` guard only checks that the option exists.
 
 ```sh
-scripts/z/z-enable --card zse --dry-run   # read-only; says the real run would refuse
-scripts/z/z-enable --status
-
-# after a driver build with z_family support is installed
-sudo scripts/z/z-enable --card zse
-sudo reboot
-scripts/z/z-enable --status
+scripts/z/z-enable --status          # reports z_family support; safe
+scripts/z/z-enable --card zse --dry-run
+# enable only after C8b/C8c and S1/S2 pass:
+# sudo scripts/z/z-enable --card zse
 ```
 
 `--card zse` writes only subsystem `0x0028` into the generated
@@ -239,16 +237,16 @@ and [INSTALL-FROM-SOURCE](../INSTALL-FROM-SOURCE.md#sound-blaster-z-zx-and-z-se-
 | --- | --- |
 | `z_cards.c` descriptor | present: `Z_CARD_ZSE`, `0x0028`, `11020028`, `SB-ZSE`, `Z_PROFILE_Z_CAPS` |
 | `cards/z/z/z.c` | shared Z3 quirks |
-| `cards/z/zse/zse.c` | **present, build-only**: ops stubs return `-EOPNOTSUPP`; no root path |
+| `cards/z/zse/zse.c` | **present, probe skeleton**: C8a selects it; `zse_bringup` returns `-EOPNOTSUPP`; no card/PCM |
 | `cards/z/zse/` | created; no ACM/SpeakerEq quirks yet |
-| Probe/bring-up | not bound; current non-ZxR path is the AE path |
+| Probe/bring-up | `z_family=1` + override selects `creative_board_zse`; bring-up not implemented (C5–C8 pending) |
 | PCM/FX/capture | family code not yet wired for Z SE |
 | Tests | smoke/controls/config scripts exist; probe script SKIPs without a Z SE card; no Z SE card available here |
 
 The descriptor is in `cards/z/z_cards.c`; the family include order is
-`cards/z/z_family.c`. The current probe still uses `creative_is_zxr()` and
-routes non-ZxR cards through `ae_controls_add()`/AE FX, so Z SE is **not**
-supported despite the descriptor.
+`cards/z/z_family.c`. C8a added the `z_family` opt-in and the Z SE board
+selection; Z/Zx are still refused. Z SE is **not** supported until
+`zse_bringup`/PCM/controls land and S1–S4 pass.
 
 ## Unknowns
 

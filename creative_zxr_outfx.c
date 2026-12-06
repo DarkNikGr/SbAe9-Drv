@@ -103,6 +103,9 @@ struct zxr_outfx {
 	s16 saved_sv_mode;
 	bool saved_eq_on;
 	s16 saved_eq[ZXR_EQ_VALUES];
+	/* Per-output X-Bass (0x96/17,18,19): Windows keeps separate sets. */
+	s16 xbass_spk[3];
+	s16 xbass_hp[3];
 };
 
 static const struct zxr_outfx_param zxr_outfx_params[] = {
@@ -255,6 +258,16 @@ static int zxr_outfx_init(struct creative_chip *chip)
 	fx->settings.spk.full_range[0] = 0;
 	fx->settings.spk.full_range[1] = 0;
 	chip->zxr_speaker_cfg = ZXR_SPK_2_0;
+	/* Windows defaults: speakers 80 Hz/off/0.1, headphones 80 Hz/on/0.5. */
+	fx->xbass_spk[0] = 8;   /* 80 Hz */
+	fx->xbass_spk[1] = 0;   /* off */
+	fx->xbass_spk[2] = 10;  /* 0.1 */
+	fx->xbass_hp[0] = 8;    /* 80 Hz */
+	fx->xbass_hp[1] = 1;    /* on */
+	fx->xbass_hp[2] = 50;   /* 0.5 */
+	memcpy(&fx->settings.value[0x17],
+	       chip->zxr_output == ZXR_HEADPHONES ? fx->xbass_hp : fx->xbass_spk,
+	       sizeof(fx->xbass_hp));
 	chip->zxr_outfx = fx;
 	return 0;
 }
@@ -273,6 +286,42 @@ static unsigned int zxr_eq_preset(const struct zxr_outfx_state *fx)
 static bool zxr_outfx_on(const struct zxr_outfx_state *fx, unsigned int id)
 {
 	return fx->value[id] && (id == ZXR_EQ_SWITCH || fx->value[ZXR_SBX_MASTER]);
+}
+
+/*
+ * Per-output X-Bass: Windows keeps a separate set for speakers
+ * (80 Hz/off/0.1) and headphones (80 Hz/on/0.5) in 0x96/17,18,19.  The
+ * ALSA controls always read/write the current output's values; the output
+ * transition swaps the stored set.
+ */
+static void zxr_outfx_xbass_swap(struct creative_chip *chip, enum zxr_output from,
+			  enum zxr_output to)
+{
+	struct zxr_outfx *out = chip->zxr_outfx;
+	struct zxr_outfx_state *fx = &out->settings;
+
+	if (from == to)
+		return;
+	if (from == ZXR_HEADPHONES && to != ZXR_HEADPHONES) {
+		memcpy(out->xbass_hp, &fx->value[0x17], sizeof(out->xbass_hp));
+		memcpy(&fx->value[0x17], out->xbass_spk, sizeof(out->xbass_spk));
+	} else if (from != ZXR_HEADPHONES && to == ZXR_HEADPHONES) {
+		memcpy(out->xbass_spk, &fx->value[0x17], sizeof(out->xbass_spk));
+		memcpy(&fx->value[0x17], out->xbass_hp, sizeof(out->xbass_hp));
+	}
+}
+
+static int zxr_outfx_send_xbass(struct creative_chip *chip)
+{
+	const struct zxr_outfx_state *fx = &chip->zxr_outfx->settings;
+	int err;
+
+	err = zxr_effect_scp(chip, 0x96, 0x17,
+			     fx_f32((s32)fx->value[0x17] * 10, 1));
+	err = err ?: zxr_effect_scp(chip, 0x96, 0x18,
+				    fx_f32(fx->value[0x18], 1));
+	return err ?: zxr_effect_scp(chip, 0x96, 0x19,
+				     fx_f32(fx->value[0x19], 100));
 }
 
 /* Upstream ca0132_alt_select_out(): 2.0 with SBX off keeps the Windows

@@ -1123,6 +1123,7 @@ static int zxr_apply_output(struct creative_chip *chip, enum zxr_output output)
 	/* Headphones: 0 plain, 1.0 when SBX drives the virtualizer. */
 	if (output == ZXR_HEADPHONES)
 		err = err ?: zxr_headphone_config(chip);
+	err = err ?: zxr_outfx_send_xbass(chip);
 	return err ?: zxr_setup_output(chip, output == ZXR_SPEAKERS);
 }
 
@@ -1231,6 +1232,7 @@ retry:
 	else if (previous != ZXR_DIRECT)
 		chip->zxr_direct_hp = previous == ZXR_HEADPHONES;
 	/* Both processed outputs use the same DAC and DMA stream. */
+	zxr_outfx_xbass_swap(chip, previous, output);
 	err = zxr_apply_output(chip, output);
 	if (err) {
 		dev_warn_ratelimited(chip->dev,

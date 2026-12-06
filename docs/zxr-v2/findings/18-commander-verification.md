@@ -259,7 +259,7 @@ the EQ picker applies the actual curve via `set_eq_db`, profiles carry
 `fx`/`fx_hp`, and `card.apply()` selects the headphone set on that output.
 SBC tests: 594 OK.
 
-## 6.7 Per-output X-Bass (captured, pending)
+## 6.7 Per-output X-Bass (implemented)
 
 Windows keeps separate X-Bass values per output in the same block:
 
@@ -268,10 +268,13 @@ Windows keeps separate X-Bass values per output in the same block:
 | Speakers | 80 Hz | 0 | 0.1 |
 | Headphones | 80 Hz | 1 | 0.5 |
 
-Our driver still has one global pair (`FX Bass ...`); the headphone route
-writes the 8-channel block and `0x96/15=0` but reuses the global X-Bass.
-Swapping the two sets on the output transition is the remaining step; the
-values above are the exact payloads from the Windows capture.
+Implemented: the driver keeps both sets and swaps them on the output
+transition; the ALSA `FX Bass ...` controls always address the current
+output.  Verified on the card with a clean ALSA state:
+fresh **Headphones = on/50**, **Speakers = off/10**, and a custom headphone
+value survives a round trip through Speakers.  (A stale
+`/var/lib/alsa/asound.state` restored by udev can override the defaults;
+that is user state, not the driver.)
 
 ## 7. Remaining gaps (evidence-backed)
 
